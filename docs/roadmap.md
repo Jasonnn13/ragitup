@@ -18,16 +18,17 @@ A phase starts only when the previous one meets its exit criteria and the projec
 
 **Goal:** the app runs on one machine, and an admin can sign in and connect a model provider.
 
-- [ ] Set up the Python project with formatting, linting, type checks and tests
-- [ ] Add a `Dockerfile` and `docker-compose.yml` that start the app and Qdrant with `docker compose up`
-- [ ] Keep data in Docker volumes, and create the encryption key on first start if none is set
-- [ ] Apply versioned database migrations on start
-- [ ] Create the admin account on first start, then sign in and out
-- [ ] Build the dashboard layout and navigation
-- [ ] Add an OpenRouter connection: name, API key, connection test
-- [ ] Store credentials encrypted
-- [ ] Choose the default LLM, embedding and rerank models from OpenRouter's lists
-- [ ] Write `README.md` and `.env.example`
+- [x] Set up the Python project with formatting, linting, type checks and tests
+- [x] Add a `Dockerfile` and `docker-compose.yml` that start the app and Qdrant with `docker compose up`
+- [x] Keep data in Docker volumes, and create the encryption key on first start if none is set
+- [x] Apply versioned database migrations on start
+- [x] Create the admin account on first start, then sign in and out
+- [x] Build the dashboard layout and navigation
+- [x] Add an OpenRouter connection: name, API key, connection test
+- [x] Store credentials encrypted
+- [x] Choose the default LLM, embedding and rerank models from OpenRouter's lists
+- [x] Write `README.md`
+- [ ] Add `.env.example`
 
 **Exit criteria**
 

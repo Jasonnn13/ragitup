@@ -1,3 +1,57 @@
 # RagItUp
 
-A self-hosted dashboard where non-technical people build a RAG assistant from their own documents. See [IDEA.md](IDEA.md).
+A self-hosted dashboard where non-technical people build a RAG assistant from their own documents and embed it in their own application.
+
+**Status:** early development. You can create the admin account, connect OpenRouter and choose default models. Adding documents and asking questions come next; see the [roadmap](docs/roadmap.md).
+
+## Try it
+
+You need [Docker](https://docs.docker.com/get-docker/) and an [OpenRouter API key](https://openrouter.ai/keys).
+
+1. Clone this repository and open its folder.
+2. Run `docker compose up`. The first start takes a few minutes.
+3. Open <http://localhost:8000> and create the admin account.
+4. Open **Models**, enter the OpenRouter key and choose the default models.
+
+Your data is kept in Docker volumes when you stop or update the app. To stop it, run `docker compose down`. **Adding `-v` to that command deletes all data.**
+
+## Settings
+
+All settings are optional. To change one, put it in a file named `.env` next to `docker-compose.yml`, then run `docker compose up` again.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `RAGITUP_PORT` | `8000` | Port on this machine where the app opens |
+| `RAGITUP_SECRET_KEY` | created on first start | Encrypts saved API keys. Use at least 32 random characters |
+| `RAGITUP_ALLOWED_HOSTS` | `localhost,127.0.0.1` | Host names that may be used to open the app, separated by commas |
+
+Set `RAGITUP_SECRET_KEY` for anything beyond a trial. The key created on first start is stored next to the data it protects. If the key changes, saved API keys must be entered again.
+
+## Development
+
+You need [uv](https://docs.astral.sh/uv/) and Docker.
+
+```bash
+uv sync
+docker run --rm -p 127.0.0.1:6333:6333 qdrant/qdrant:v1.21.0
+uv run uvicorn --factory ragitup.main:create_app --reload
+```
+
+Without Docker Compose, the app stores its data in `data/`. Two more variables apply: `RAGITUP_DATA_DIR` and `RAGITUP_QDRANT_URL`.
+
+Run all checks before committing:
+
+```bash
+uv run ruff format --check .
+uv run ruff check .
+uv run mypy
+uv run pytest
+```
+
+## Documentation
+
+- [Idea and scope](IDEA.md)
+- [Roadmap](docs/roadmap.md)
+- [Architecture](docs/architecture.md)
+- [Decisions](docs/decisions)
+- [Problems](docs/problems)

@@ -1,6 +1,6 @@
 # Architecture
 
-**Status:** planned. The stack is agreed; the main choices link to their decision records. The [roadmap](roadmap.md) shows what is built so far.
+**Status:** partly built. This document describes the whole first version; the [roadmap](roadmap.md) shows which parts exist. The main choices link to their decision records.
 
 RagItUp runs as two containers, started together with Docker Compose:
 
@@ -47,6 +47,8 @@ Code is organized by feature. Each feature keeps its routes, logic and database 
 ```
 src/ragitup/
   main.py         starts the web app, the worker and the Discord bot
+  web.py          shared by all pages: templates, database access, request checks
+  overview.py     start page with setup steps and service status
   config.py       reads settings from the environment
   db.py           opens the database and applies migrations
   migrations/     numbered SQL files
@@ -59,6 +61,8 @@ src/ragitup/
   publishing/     widget, full-page chat, Discord channel
   sources/        data source connections and sync
   jobs/           job table and worker
+  templates/      HTML pages
+  static/         styles and scripts
 tests/
 ```
 
@@ -120,7 +124,8 @@ The Discord bot opens an outgoing connection, so it needs no public address. It 
 
 ## Security
 
-- **Sign-in:** passwords are hashed with Argon2. Sessions use `HttpOnly`, `SameSite` cookies, and forms that change data carry a CSRF token.
+- **Sign-in:** passwords are hashed with Argon2. Sessions use `HttpOnly`, `SameSite` cookies, and the server stores only a hash of each session token. Sign-in checks one password at a time and pauses for 30 seconds after five failures.
+- **Requests from other websites:** refused for anything that changes data ([0010](decisions/0010-csrf-by-request-headers.md)). Only known host names are accepted.
 - **Authorization:** checked on the server for every dashboard route, not only hidden in the page.
 - **Credentials:** encrypted with `RAGITUP_SECRET_KEY` from `.env`, or with a key created on first start if none is set ([0009](decisions/0009-docker-compose.md)). If the key is lost, saved credentials have to be entered again.
 - **Network:** the app listens only on the same machine by default. Qdrant is reachable only from the app, and its port is not published.
@@ -133,6 +138,8 @@ The Discord bot opens an outgoing connection, so it needs no public address. It 
 
 - **Embeddings exist only in Qdrant.** If its data is lost, the index can be rebuilt from SQLite, but every chunk has to be embedded again, which costs money.
 - **One app process only.** The worker and the Discord bot must not run twice, so the app cannot be scaled across several processes or machines.
+- **Sign-in can be blocked by others.** The pause after failed sign-ins applies to everyone, so someone who can reach the app can keep the admin from signing in. People who are already signed in are not affected. Revisit this when the app has more accounts.
+- **One OpenRouter connection.** The database allows more, but the dashboard manages one.
 - **Content leaves the machine.** Chunks and questions are sent to OpenRouter.
 
 ## Open questions

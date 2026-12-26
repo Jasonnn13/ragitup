@@ -1,13 +1,13 @@
 # Roadmap
 
-**Current phase: 1, Foundation.** Status: in progress. The stack is described in [architecture.md](architecture.md).
+**Current phase: 2, Knowledge.** Status: in progress. The stack is described in [architecture.md](architecture.md).
 
 Phases 1 to 5 make up the first version: one complete path from content to a published assistant. The reasons behind the project are in [IDEA.md](../IDEA.md).
 
 | Phase | Result | Status |
 | --- | --- | --- |
-| 1. Foundation | An admin signs in and connects OpenRouter | Current |
-| 2. Knowledge | Uploaded files become searchable passages | Planned |
+| 1. Foundation | An admin signs in and connects OpenRouter | Done, except for a test with a real OpenRouter key |
+| 2. Knowledge | Uploaded files become searchable passages | Current |
 | 3. Assistants | An assistant answers with sources | Planned |
 | 4. Publishing | The assistant works in a web page and in Discord | Planned |
 | 5. Data sources | Content syncs from a website and Notion | Planned |

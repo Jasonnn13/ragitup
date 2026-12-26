@@ -227,6 +227,8 @@ def test_file_interrupted_by_a_restart_is_finished(
     builder: TestClient, config: Config, outside: Outside, index: Index
 ) -> None:
     upload(builder, "rules.txt", RULES)
+    # Two workers on one database would remove each other's search entries.
+    builder.app.state.worker.stop()  # type: ignore[attr-defined]
     with closing(connect(config.database_path)) as db:
         # The state left behind when the app stops in the middle of processing.
         with db:

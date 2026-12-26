@@ -13,8 +13,8 @@ from ragitup.knowledge.routes import ToolsDep
 from ragitup.knowledge.service import Tools
 from ragitup.knowledge.store import list_knowledge_bases
 from ragitup.providers import service as providers
-from ragitup.providers.openrouter import ProviderError
-from ragitup.providers.store import get_default_models
+from ragitup.providers.client import ProviderError
+from ragitup.providers.store import get_default_models, model_label
 from ragitup.web import Db, templates
 
 PAGE_SIZE = 50
@@ -155,18 +155,20 @@ def _conversation(db: sqlite3.Connection, assistant: sqlite3.Row, token: str) ->
 def _settings_page(
     request: Request, db: sqlite3.Connection, tools: Tools, form: AssistantForm, **context: Any
 ) -> Response:
+    defaults = get_default_models(db)
     context |= {
         "form": form,
         "bases": list_knowledge_bases(db),
-        "defaults": get_default_models(db),
+        "defaults": {name: model_label(db, model) for name, model in defaults.items()},
+        "chosen": {name: model_label(db, getattr(form, name)) for name in ("llm", "rerank_model")},
         "models": {"llm": [], "rerank": []},
     }
+    # Everything except the choice of model still works after a problem.
     try:
-        client = providers.open_saved(db, tools.vault, tools.http)
-        context["models"] = {name: client.list_models(name) for name in context["models"]}
+        models = providers.open_saved(db, tools.vault, tools.http)
+        context["models"], context["models_problems"] = models.offered()
     except ProviderError as error:
-        # Everything except the choice of model still works.
-        context["models_error"] = str(error)
+        context["models_problems"] = [str(error)]
     status = 400 if "error" in context else 200
     return templates.TemplateResponse(
         request, "assistant_settings.html", context, status_code=status

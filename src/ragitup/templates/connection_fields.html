@@ -1,0 +1,11 @@
+<label>Name
+  <input name="name" value="{{ form.name }}" maxlength="100" required>
+</label>
+<label>{{ "New API key" if key else "API key" }}
+  <input name="api_key" type="password" autocomplete="off" aria-describedby="key-help" {% if provider.needs_key and not key %}required{% endif %}>
+  <small id="key-help">{% if key %}Saved key: {{ key }}. Enter another one only to replace it.{% elif provider.needs_key %}The key is checked first, then stored encrypted.{% else %}Leave this empty if the server does not ask for a key. It is stored encrypted.{% endif %}</small>
+</label>
+<label>Address
+  <input name="base_url" type="url" value="{{ form.base_url }}" maxlength="2000" placeholder="https://models.example.com/v1" aria-describedby="url-help" required>
+  <small id="url-help">{% if provider.needs_key %}Change this only if you use a proxy or a regional address.{% else %}Usually ends in /v1.{% endif %}{% if key %} After a change, enter the API key again.{% endif %}</small>
+</label>

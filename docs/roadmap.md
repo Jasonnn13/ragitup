@@ -1,18 +1,31 @@
 # Roadmap
 
-**Current phase: 5, Data sources.** Status: built, waiting for a test with a real Notion workspace. The stack is described in [architecture.md](architecture.md).
+**Current phase: 6, More models.** Status: providers are built, Langfuse is next. The stack is described in [architecture.md](architecture.md).
 
-Phases 1 to 5 make up the first version: one complete path from content to a published assistant. The reasons behind the project are in [IDEA.md](../IDEA.md).
+Phases 1 to 5 make up the first version: one complete path from content to a published assistant. Their [open tests](#open-tests) need real accounts or people. The reasons behind the project are in [IDEA.md](../IDEA.md).
 
 | Phase | Result | Status |
 | --- | --- | --- |
-| 1. Foundation | An admin signs in and connects OpenRouter | Done, except for a test with a real OpenRouter key |
-| 2. Knowledge | Uploaded files become searchable passages | Done, except for a test with a real OpenRouter key |
-| 3. Assistants | An assistant answers with sources | Done, except for tests with a real OpenRouter key and with a person who has not seen the app |
-| 4. Publishing | The assistant works in a web page and in Discord | Done, except for a test with a real Discord bot |
-| 5. Data sources | Content syncs from a website and Notion | Current |
+| 1. Foundation | An admin signs in and connects OpenRouter | Done, except for open tests |
+| 2. Knowledge | Uploaded files become searchable passages | Done, except for open tests |
+| 3. Assistants | An assistant answers with sources | Done, except for open tests |
+| 4. Publishing | The assistant works in a web page and in Discord | Done, except for open tests |
+| 5. Data sources | Content syncs from a website and Notion | Done, except for open tests |
+| 6. More models | Any common model provider works, and answers can be followed in Langfuse | Current |
+| 7. Quality and upkeep | A builder can measure answers and find out why one is bad | |
+| 8. Better answers | The remaining ways to read, split and search content | |
+| 9. More content | More file types and data sources | |
+| 10. People and API | Several people build together, and other programs can ask questions | |
+| 11. Channels and extras | More places to chat and more ways to answer | |
 
-A phase starts only when the previous one meets its exit criteria and the project owner agrees.
+A phase starts only when the previous one meets its exit criteria and the project owner agrees. The owner agreed to start phase 6 with these tests open.
+
+### Open tests
+
+- [ ] Phases 1 to 3: use the app with a real OpenRouter key
+- [ ] Phase 3: someone who has not seen the app builds an assistant in under 30 minutes
+- [ ] Phase 4: use a real Discord bot
+- [ ] Phase 5: sync a real Notion workspace
 
 ## Phase 1: Foundation
 
@@ -120,21 +133,45 @@ A phase starts only when the previous one meets its exit criteria and the projec
 - An unchanged page is not embedded again.
 - A failed sync keeps the existing content and shows the reason.
 
+## Phase 6: More models
+
+**Goal:** builders use the model providers they already have, and can see what happens in each answer.
+
+- [x] Connect several providers from a list: name, API key, address, connection test ([0018](decisions/0018-model-providers-over-http.md))
+- [x] OpenRouter, OpenAI, Anthropic, Google Gemini, Mistral, Cohere, DeepSeek, Groq, Voyage AI, Jina AI, Ollama, LM Studio, vLLM and other OpenAI-compatible services
+- [x] Show a saved key only masked
+- [x] Choose default models across all connections ([0019](decisions/0019-models-named-with-their-connection.md))
+- [x] Add a model that a provider does not list
+- [ ] Langfuse: host, keys and connection test
+- [ ] Langfuse: send the passages, answer, models and times of each question
+
+**Exit criteria**
+
+- Models of two providers work together in one assistant.
+- One provider that is down does not stop the others or the Models page.
+- After an update, existing connections, knowledge bases and assistants work without a change.
+- At least one hosted provider besides OpenRouter and one local model server work with real models.
+- A question shows up in Langfuse with its passages, answer, models and times. Answers do not wait for Langfuse and work when it is down.
+
+## Later phases
+
+Their tasks and exit criteria are agreed when they start.
+
+- **7. Quality and upkeep:** saved test questions with a score, guided diagnosis of bad answers, thumbs up and down, deleting conversations, backup and restore
+- **8. Better answers:** the remaining parsing methods, chunking and search settings, tables as separate passages, PDF reading options, file name weight
+- **9. More content:** Excel, PowerPoint and HTML files, more websites, files in Notion, GitHub, Google Drive, Slack, email, scans, images and audio
+- **10. People and API:** accounts, team sharing, description, language and picture of a knowledge base, public API, search page
+- **11. Channels and extras:** Telegram, more widget options, voice, web search, agentic mode, files in the chat
+
 ## Backlog
 
 Not scheduled. An item moves into a phase only by agreement. The full list of settings is in [IDEA.md](../IDEA.md#settings).
 
-- **Quality:** saved test questions, guided diagnosis of bad answers
-- **Parsing:** Excel, PowerPoint and HTML files, the remaining methods, tables as separate passages, PDF reading options, file name weight, heading-based chunking, sub-chunks, enrichment, table column roles, OCR, vision, audio, email
-- **Retrieval:** metadata filters, keyword analysis, cross-language search, knowledge base priority, decision model
-- **Model providers:** Ollama, OpenAI, Anthropic, Google Gemini and other OpenAI-compatible services
-- **Data sources:** websites without a sitemap or behind a sign-in, properties of Notion database entries, files in Notion, Google Drive, GitHub, Slack, databases and the other RAGFlow sources
-- **Chat apps:** Telegram, WhatsApp, Lark, DingTalk, WeCom and QQ
-- **Widget:** more colors, footer link, languages, sounds, uploaded pictures
-- **Conversations:** delete one conversation or all older than a set time
-- **Assistants:** agentic mode, web search, voice input and output
-- **Access:** more accounts, team sharing, public API with an OpenAI-compatible endpoint
-- **Other:** search page, ready-made Docker image, backup and restore
+- **Models:** Azure OpenAI, Amazon Bedrock, vision, speech and decision models, comparing two models side by side
+- **Data sources:** properties of Notion database entries, databases and the other RAGFlow sources
+- **Chat apps:** WhatsApp, Lark, DingTalk, WeCom and QQ
+- **Knowledge:** a page with all files
+- **Other:** ready-made Docker image
 
 ## Not planned
 

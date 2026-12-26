@@ -15,7 +15,7 @@ This is a personal project and a proof of concept, not a commercial product.
 | Model costs | Users add their own provider API keys and choose default models ([decision 0003](docs/decisions/0003-user-supplied-model-keys.md)) |
 | Running it | Docker Compose, so testers need only Docker ([decision 0009](docs/decisions/0009-docker-compose.md)) |
 | Knowledge search | Qdrant ([decision 0006](docs/decisions/0006-qdrant-for-knowledge-search.md)) |
-| First provider | OpenRouter ([decision 0004](docs/decisions/0004-openrouter-first.md)) |
+| Model providers | Many, called directly over HTTP ([decision 0018](docs/decisions/0018-model-providers-over-http.md)) |
 | First audience | Internal use |
 | Language | English first |
 
@@ -154,7 +154,7 @@ A search box over chosen knowledge bases, as an alternative to chat. It uses the
 
 ## Security
 
-- Provider keys, data source credentials and bot tokens are encrypted when stored, never shown again after saving, and never logged.
+- Provider keys, data source credentials and bot tokens are encrypted when stored and never logged. After saving, at most the first and last four characters are shown.
 - The embed snippet carries only a public assistant ID, never a secret key.
 - Internal content requires signed-in users. A list of allowed domains reduces casual reuse, but it is not access control.
 - Anyone who can message a connected bot can read what its assistant knows. The dashboard says so when a channel is connected.

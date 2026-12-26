@@ -189,7 +189,8 @@ def test_settings_reach_the_model(assistant: TestClient, outside: Outside) -> No
         ({"variables": "Acme"}, "must look like this"),
         ({"variables": "Big Name = x"}, "must look like this"),
         ({"variables": "tone = x"}, "already used"),
-        ({"llm": "acme/unknown"}, "not in OpenRouter"),
+        ({"llm": "1:acme/unknown"}, "not in the list of “OpenRouter”"),
+        ({"llm": "7:acme/chat"}, "connection of this model was deleted"),
     ],
 )
 def test_bad_settings_are_explained(
@@ -201,12 +202,12 @@ def test_bad_settings_are_explained(
 
 
 def test_settings_page_shows_what_was_saved(assistant: TestClient) -> None:
-    change(assistant, greeting="", temperature="", top_n="5", rerank="", llm="acme/chat")
+    change(assistant, greeting="", temperature="", top_n="5", rerank="", llm="1:acme/chat")
     page = assistant.get("/assistants/1/settings").text
     assert '<textarea name="greeting" rows="2" maxlength="1000"></textarea>' in page
     assert re.search(r'name="temperature"[^>]* value=""', page)
     assert re.search(r'name="top_n"[^>]* value="5"', page)
-    assert '<option value="acme/chat" selected>' in page
+    assert '<option value="1:acme/chat" selected>' in page
     assert not re.search(r'name="rerank" checked', page)
     assert re.search(r'name="knowledge" value="1" checked', page)
 
@@ -220,10 +221,10 @@ def test_two_assistants_cannot_share_a_name(assistant: TestClient) -> None:
 def test_settings_can_be_saved_while_openrouter_is_down(
     assistant: TestClient, outside: Outside
 ) -> None:
-    change(assistant, llm="acme/chat")
+    change(assistant, llm="1:acme/chat")
     outside.reply = lambda request: httpx.Response(503)
     assert "HTTP 503" in assistant.get("/assistants/1/settings").text
-    assert change(assistant, llm="acme/chat", tone="Brief").status_code == 303
+    assert change(assistant, llm="1:acme/chat", tone="Brief").status_code == 303
 
 
 def test_deleted_assistant_is_gone_but_its_knowledge_stays(assistant: TestClient) -> None:

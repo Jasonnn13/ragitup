@@ -6,17 +6,17 @@ A self-hosted dashboard where non-technical people build a RAG assistant from th
 
 ## Try it
 
-You need [Docker](https://docs.docker.com/get-docker/) and an [OpenRouter API key](https://openrouter.ai/keys).
+You need [Docker](https://docs.docker.com/get-docker/) and an API key of a model provider. The simplest is [OpenRouter](https://openrouter.ai/keys), because one key covers every type of model and some models are free.
 
 1. Clone this repository and open its folder.
 2. Run `docker compose up`. The first start takes a few minutes.
 3. Open <http://localhost:8000> and create the admin account.
-4. Open **Models**, enter the OpenRouter key and choose the default models. Free ones are at the top of each list.
+4. Open **Models**, add your provider and choose the default models. OpenRouter's free ones are at the top of each list.
 5. Open **Knowledge**, create a knowledge base and add files. Its **Sources** tab copies pages from a website or Notion and keeps them up to date.
 6. Open **Assistants**, create one and ask it something in **Test chat**.
 7. Open its **Publish** tab to get a link, a chat button for your website or a Discord bot.
 
-The text of your files, synced pages and questions is sent to OpenRouter, which charges your account for it.
+The text of your files, synced pages and questions is sent to the providers of the models you choose, which charge your account for it. With models on your own machine it stays there. See [Use local models](#use-local-models).
 
 Your data is kept in Docker volumes when you stop or update the app. To stop it, run `docker compose down`. **Adding `-v` to that command deletes all data.**
 
@@ -50,6 +50,14 @@ By default only the machine that runs RagItUp can open it. Do this to let collea
 
 **Use this on a private network only.** Anyone who can reach the app can ask a published assistant questions, without signing in. The connection is not encrypted unless you put an HTTPS proxy in front of it. A website that uses HTTPS cannot show the chat button without one.
 
+## Use local models
+
+RagItUp works with Ollama, LM Studio, vLLM and other servers that follow the OpenAI API format. You need an answer model and a search model, also called an embedding model.
+
+1. Start the server so that it accepts connections from outside itself. For Ollama, set `OLLAMA_HOST=0.0.0.0`. On a shared network, block its port for others.
+2. In Ollama, set the context length to 16,000 or more, for example with `OLLAMA_CONTEXT_LENGTH=16000`. With less, it drops passages without saying so.
+3. Open **Models**, add the server and keep `host.docker.internal` in the address if it runs on the same machine as Docker.
+
 ## Development
 
 You need [uv](https://docs.astral.sh/uv/) and Docker.
@@ -71,7 +79,7 @@ uv run mypy
 uv run pytest
 ```
 
-The tests need Qdrant on `127.0.0.1:6333`, started as shown above. They use stand-ins for OpenRouter, Discord, websites and Notion. To check search quality with real models, set `RAGITUP_TEST_OPENROUTER_KEY` and run `uv run pytest tests/test_search.py`. It uses a free embedding model unless `RAGITUP_TEST_EMBEDDING` names another one.
+The tests need Qdrant on `127.0.0.1:6333`, started as shown above. They use stand-ins for model providers, Discord, websites and Notion. To check search quality with real models of OpenRouter, set `RAGITUP_TEST_OPENROUTER_KEY` and run `uv run pytest tests/test_search.py`. It uses a free embedding model unless `RAGITUP_TEST_EMBEDDING` names another one.
 
 ## Documentation
 

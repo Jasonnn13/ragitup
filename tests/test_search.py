@@ -1,4 +1,5 @@
 import os
+import uuid
 
 import httpx
 import pytest
@@ -6,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from ragitup.config import Config
 from ragitup.main import create_app
-from ragitup.retrieval.index import Index
+from ragitup.retrieval.index import Entry, Index
 from ragitup.retrieval.keywords import important_words, keyword_score
 from tests.conftest import (
     ADMIN,
@@ -58,11 +59,11 @@ def test_right_passage_is_in_the_top_five(config: Config, outside: Outside, inde
     connection, defaults = CONNECTION, {**DEFAULTS, "rerank": ""}
     if key:
         connection = {**CONNECTION, "api_key": key}
-        defaults = {"llm": "openrouter/auto", "embedding": embedding, "rerank": ""}
+        defaults = {"llm": "1:openrouter/auto", "embedding": f"1:{embedding}", "rerank": ""}
     transport = None if key else httpx.MockTransport(outside)
     with TestClient(create_app(config, transport, index), follow_redirects=False) as client:
         client.post("/setup", data=ADMIN)
-        assert client.post("/models/connection", data=connection).status_code == 303
+        assert client.post("/models/new/openrouter", data=connection).status_code == 303
         saved = client.post("/models/defaults", data=defaults)
         assert saved.status_code == 303, saved.text
         client.post("/knowledge", data={"name": "Handbook"})
@@ -135,3 +136,9 @@ def test_questions_are_not_logged(
     caplog.set_level("DEBUG")
     ask(two_passages, "refunds for a very private matter")
     assert "private" not in caplog.text
+
+
+def test_index_from_before_several_connections_is_still_found(index: Index) -> None:
+    index.add("acme/embed", 1, [Entry(str(uuid.uuid4()), 1, "Refunds", [1.0, 0.0])])
+    assert index.find("1:acme/embed", [1], "refunds", [1.0, 0.0], 5)
+    assert index.find("2:acme/embed", [1], "refunds", [1.0, 0.0], 5) == {}

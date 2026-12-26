@@ -3,57 +3,65 @@
 {% block title %}Models{% endblock %}
 {% set help = {
   "llm": "Writes the answers.",
-  "embedding": "Finds passages by meaning. Its price applies to every document you add.",
+  "embedding": "Finds passages by meaning. Its price applies to every document you add. Knowledge bases you already have keep theirs.",
   "rerank": "Optional. Puts the best passages first, for better answers.",
 } %}
 {% block content %}
 {% if notice %}<p class="message good" role="status">{{ notice }}</p>{% endif %}
-
-<section>
-  <h2>OpenRouter connection</h2>
-  <p>RagItUp uses AI models through OpenRouter, billed to your own account. Create a key at <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">openrouter.ai/keys</a>. Questions and the text of your documents are sent there.</p>
-  {% if connection_error %}<p class="message problem" role="alert">{{ connection_error }}</p>{% endif %}
-  <form method="post" action="/models/connection" class="stack">
-    <label>Name
-      <input name="name" value="{{ name }}" maxlength="64" required>
-    </label>
-    <label>API key
-      <input name="api_key" type="password" autocomplete="off" aria-describedby="key-help" {% if not connected %}required{% endif %}>
-      <small id="key-help">{% if connected %}A key is saved. Leave this empty to keep it.{% else %}The key is checked first, then stored encrypted.{% endif %}</small>
-    </label>
-    <div class="actions">
-      <button>Save connection</button>
-      {% if connected %}<button class="quiet" formaction="/models/connection/test" formnovalidate>Test saved key</button>{% endif %}
+<p>RagItUp uses the AI models of the providers you connect here, billed to your own accounts.</p>
+{% if connections %}
+<ul class="rows">
+  {% for connection, key in connections %}
+  <li>
+    <div class="file">
+      <a href="/models/connections/{{ connection.id }}">{{ connection.name }}</a>
+      <p class="soft">{{ providers[connection.kind].label }}, {{ "key " ~ key if key else "no key" }}</p>
     </div>
-  </form>
-</section>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+<details {% if not connections %}open{% endif %}>
+  <summary>Add a provider</summary>
+  <ul class="rows">
+    {% for kind, provider in providers.items() %}
+    <li>
+      <div class="file">
+        <a href="/models/new/{{ kind }}">{{ provider.label }}</a>
+        <p class="soft">{{ provider.offers }}</p>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</details>
 
 <section id="defaults">
   <h2>Default models</h2>
-  {% if not connected %}
-  <p>Save the connection first. Then you can choose models here.</p>
+  {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
+  {% if not connections %}
+  <p>Connect a provider first. Then you can choose models here.</p>
   {% else %}
-  <p>Assistants use these models unless you choose others. The lists show what OpenRouter offers now.</p>
-  <p class="soft">Free models answer a limited number of requests per day, and some of their providers may train on what you send. You can forbid that in your OpenRouter privacy settings.</p>
-  {% if models_error %}<p class="message problem" role="alert">{{ models_error }}</p>{% endif %}
-  {% if available %}
+  <p>Assistants use these models unless you choose others. The lists show what your providers offer now.</p>
+  {% if connections | selectattr("0.kind", "equalto", "openrouter") | list %}
+  <p class="soft">Free models of OpenRouter answer a limited number of requests per day, and some of their providers may train on what you send. You can forbid that in your OpenRouter privacy settings.</p>
+  {% endif %}
+  {% for problem in problems if problem != error %}<p class="message problem">{{ problem }}</p>{% endfor %}
   <form method="post" action="/models/defaults" class="stack">
     {% for type, label in labels.items() %}
     <label>{{ label }}
       <select name="{{ type }}" aria-describedby="{{ type }}-help" {% if type != "rerank" %}required{% endif %}>
         <option value="">{{ "No ranking model" if type == "rerank" else "Choose a model" }}</option>
-        {{ model_options(available[type], chosen[type]) }}
+        {{ model_options(available[type], chosen[type], chosen_labels[type]) }}
       </select>
-      <small id="{{ type }}-help">{{ help[type] }}</small>
+      <small id="{{ type }}-help">{{ help[type] }}{% if not available[type] %} None of your providers offers one.{% endif %}</small>
     </label>
-    {% if problems and type in problems %}<p class="{{ 'problem' if problems[type] else 'good' }}" role="status">{{ problems[type] or "This model works." }}</p>{% endif %}
+    {% if results and type in results %}<p class="{{ 'problem' if results[type] else 'good' }}" role="status">{{ results[type] or "This model works." }}</p>{% endif %}
     {% endfor %}
     <div class="actions">
       <button>Save default models</button>
       <button class="quiet" formaction="/models/defaults/test#defaults">Test these models</button>
     </div>
   </form>
-  {% endif %}
   {% endif %}
 </section>
 {% endblock %}

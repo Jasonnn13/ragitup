@@ -20,8 +20,9 @@ from ragitup.retrieval.index import Index
 QDRANT = "http://127.0.0.1:6333"
 ADMIN = {"username": "ada", "password": "correct horse battery"}
 KEY = "sk-or-v1-valid"
-CONNECTION = {"name": "OpenRouter", "api_key": KEY}
-DEFAULTS = {"llm": "acme/chat", "embedding": "acme/embed", "rerank": "acme/rank"}
+OPENROUTER = "https://openrouter.ai/api/v1"
+CONNECTION = {"name": "OpenRouter", "api_key": KEY, "base_url": OPENROUTER}
+DEFAULTS = {"llm": "1:acme/chat", "embedding": "1:acme/embed", "rerank": "1:acme/rank"}
 MODELS = {"text": "acme/chat", "embeddings": "acme/embed", "rerank": "acme/rank"}
 
 LEAVE = b"Every employee has 25 vacation days a year."
@@ -125,7 +126,7 @@ def admin(visitor: TestClient) -> TestClient:
 
 @pytest.fixture
 def connected(admin: TestClient) -> TestClient:
-    assert admin.post("/models/connection", data=CONNECTION).status_code == 303
+    assert admin.post("/models/new/openrouter", data=CONNECTION).status_code == 303
     return admin
 
 

@@ -17,7 +17,7 @@ from ragitup.jobs import store as jobs
 from ragitup.jobs.worker import JobFailed
 from ragitup.knowledge import chunking, parsing, store
 from ragitup.providers import service as providers
-from ragitup.providers.openrouter import ProviderError
+from ragitup.providers.client import ProviderError
 from ragitup.providers.store import get_default_models
 from ragitup.retrieval.index import Entry, Index, IndexUnavailable
 
@@ -249,8 +249,8 @@ def _split(document: sqlite3.Row, text: str) -> list[str]:
 def _entries(
     db: sqlite3.Connection, tools: Tools, model: str, document_id: int, texts: list[str]
 ) -> list[Entry]:
-    router = providers.open_saved(db, tools.vault, tools.http)
-    vectors = router.embed(model, texts, "document")
+    models = providers.open_saved(db, tools.vault, tools.http)
+    vectors = models.embed(model, texts, "document")
     return [
         Entry(str(uuid.uuid4()), document_id, text, vector)
         for text, vector in zip(texts, vectors, strict=True)

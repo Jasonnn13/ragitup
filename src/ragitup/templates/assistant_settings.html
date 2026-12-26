@@ -63,11 +63,11 @@
       <small id="multi-help">Completes questions such as “And for managers?” before searching. Uses the answer model once more per follow-up.</small>
 
       <h2>Answer model</h2>
-      {% if models_error %}<p class="message problem">{{ models_error }}</p>{% endif %}
+      {% for problem in models_problems %}<p class="message problem">{{ problem }}</p>{% endfor %}
       <label>Model
         <select name="llm">
-          <option value="">Default{% if defaults.llm %} ({{ defaults.llm }}){% endif %}</option>
-          {{ model_options(models.llm, form.llm) }}
+          <option value="">Default{% if defaults.llm %}: {{ defaults.llm }}{% endif %}</option>
+          {{ model_options(models.llm, form.llm, chosen.llm) }}
         </select>
       </label>
       <p class="soft">Leave a field below empty to let the model decide. Some models ignore these settings.</p>
@@ -81,8 +81,8 @@
       <label class="check"><input type="checkbox" name="rerank" {% if form.rerank %}checked{% endif %}> Use a ranking model{% if not defaults.rerank %}, if one is chosen{% endif %}</label>
       <label>Ranking model
         <select name="rerank_model">
-          <option value="">Default{% if defaults.rerank %} ({{ defaults.rerank }}){% endif %}</option>
-          {{ model_options(models.rerank, form.rerank_model) }}
+          <option value="">Default{% if defaults.rerank %}: {{ defaults.rerank }}{% endif %}</option>
+          {{ model_options(models.rerank, form.rerank_model, chosen.rerank_model) }}
         </select>
       </label>
     </div>

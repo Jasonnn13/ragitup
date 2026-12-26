@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Connect {{ provider.label }}{% endblock %}
+{% block above %}<p><a href="/models">Models</a></p>{% endblock %}
+{% block content %}
+{% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
+<p>{{ provider.offers }}.{% if provider.key_url %} Create a key at <a href="{{ provider.key_url }}" target="_blank" rel="noreferrer">{{ provider.key_url | replace("https://", "") }}</a>. The provider bills your own account.{% endif %} Questions and the text of your documents are sent there.</p>
+{% if provider.note %}<p>{{ provider.note }}</p>{% endif %}
+<form method="post" class="stack">
+  {% include "connection_fields.html" %}
+  <button>Test and save</button>
+</form>
+{% endblock %}

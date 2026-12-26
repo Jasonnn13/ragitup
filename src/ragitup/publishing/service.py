@@ -17,7 +17,7 @@ from ragitup.crypto import DecryptError, Vault
 from ragitup.db import connect
 from ragitup.forms import FormError, whole_number
 from ragitup.knowledge.service import Tools
-from ragitup.providers.openrouter import ProviderError
+from ragitup.providers.client import ProviderError
 from ragitup.publishing import store
 from ragitup.retrieval.index import IndexUnavailable
 

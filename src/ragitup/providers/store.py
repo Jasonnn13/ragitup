@@ -1,21 +1,83 @@
 import sqlite3
 
 
-def get_provider(db: sqlite3.Connection) -> sqlite3.Row | None:
+def list_connections(db: sqlite3.Connection) -> list[sqlite3.Row]:
+    return db.execute("SELECT * FROM provider ORDER BY name").fetchall()
+
+
+def get_connection(db: sqlite3.Connection, connection_id: int) -> sqlite3.Row | None:
     row: sqlite3.Row | None = db.execute(
-        "SELECT id, name, api_key_encrypted FROM provider"
+        "SELECT * FROM provider WHERE id = ?", (connection_id,)
     ).fetchone()
     return row
 
 
-def save_provider(db: sqlite3.Connection, name: str, api_key_encrypted: bytes) -> None:
-    # shortcut: one connection only, extend when a second provider is supported
+def add_connection(
+    db: sqlite3.Connection, kind: str, name: str, base_url: str, api_key_encrypted: bytes | None
+) -> None:
     with db:
         db.execute(
-            "INSERT INTO provider (id, name, api_key_encrypted) VALUES (1, ?, ?)"
-            " ON CONFLICT (id) DO UPDATE SET"
-            " name = excluded.name, api_key_encrypted = excluded.api_key_encrypted",
-            (name, api_key_encrypted),
+            "INSERT INTO provider (kind, name, base_url, api_key_encrypted) VALUES (?, ?, ?, ?)",
+            (kind, name, base_url, api_key_encrypted),
+        )
+
+
+def update_connection(
+    db: sqlite3.Connection,
+    connection_id: int,
+    name: str,
+    base_url: str,
+    api_key_encrypted: bytes | None,
+) -> None:
+    with db:
+        db.execute(
+            "UPDATE provider SET name = ?, base_url = ?, api_key_encrypted = ? WHERE id = ?",
+            (name, base_url, api_key_encrypted, connection_id),
+        )
+
+
+def delete_connection(db: sqlite3.Connection, connection_id: int) -> None:
+    with db:
+        db.execute("DELETE FROM provider WHERE id = ?", (connection_id,))
+
+
+def list_uses(db: sqlite3.Connection, connection_id: int) -> list[str]:
+    """Return what uses a model of this connection, as text for the page."""
+    prefix = f"{connection_id}:%"
+    uses = []
+    if db.execute("SELECT 1 FROM default_model WHERE model LIKE ?", (prefix,)).fetchone():
+        uses.append("the default models")
+    bases = db.execute(
+        "SELECT name FROM knowledge_base WHERE embedding_model LIKE ? ORDER BY name", (prefix,)
+    )
+    uses += [f"the knowledge base “{row['name']}”" for row in bases]
+    assistants = db.execute(
+        "SELECT name FROM assistant WHERE llm LIKE ? OR rerank_model LIKE ? ORDER BY name",
+        (prefix, prefix),
+    )
+    return uses + [f"the assistant “{row['name']}”" for row in assistants]
+
+
+def list_added_models(db: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Return the models that were entered by hand."""
+    return db.execute(
+        "SELECT provider_id, type, model FROM provider_model ORDER BY type, model"
+    ).fetchall()
+
+
+def add_model(db: sqlite3.Connection, connection_id: int, model_type: str, model: str) -> None:
+    with db:
+        db.execute(
+            "INSERT OR IGNORE INTO provider_model (provider_id, type, model) VALUES (?, ?, ?)",
+            (connection_id, model_type, model),
+        )
+
+
+def remove_model(db: sqlite3.Connection, connection_id: int, model_type: str, model: str) -> None:
+    with db:
+        db.execute(
+            "DELETE FROM provider_model WHERE provider_id = ? AND type = ? AND model = ?",
+            (connection_id, model_type, model),
         )
 
 
@@ -25,10 +87,18 @@ def get_default_models(db: sqlite3.Connection) -> dict[str, str]:
     }
 
 
-def save_default_models(db: sqlite3.Connection, provider_id: int, models: dict[str, str]) -> None:
+def save_default_models(db: sqlite3.Connection, models: dict[str, str]) -> None:
     with db:
         db.execute("DELETE FROM default_model")
         db.executemany(
-            "INSERT INTO default_model (type, provider_id, model) VALUES (?, ?, ?)",
-            [(model_type, provider_id, model) for model_type, model in models.items()],
+            "INSERT INTO default_model (type, model) VALUES (?, ?)", list(models.items())
         )
+
+
+def model_label(db: sqlite3.Connection, ref: str | None) -> str:
+    """Return a model's name for a page, such as "openrouter/free (OpenRouter)"."""
+    if not ref:
+        return ""
+    connection_id, _, model = ref.partition(":")
+    row = db.execute("SELECT name FROM provider WHERE id = ?", (connection_id,)).fetchone()
+    return f"{model} ({row['name'] if row else 'deleted connection'})"

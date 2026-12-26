@@ -2,8 +2,16 @@
 {% block title %}Overview{% endblock %}
 {% block content %}
 {% if search_ready %}
-<p class="message good">The search service is running.</p>
+<p>The search service is running.</p>
 {% else %}
 <p class="message problem" role="alert">The search service (Qdrant) is not responding, so knowledge cannot be added or searched. Check that its container is running, then reload this page.</p>
 {% endif %}
+<section>
+  <h2>Set up RagItUp</h2>
+  <ol class="steps">
+    {% for done, label in [(connected, "Connect OpenRouter"), (models_chosen, "Choose the default models")] %}
+    <li><a href="/models">{{ label }}</a> {% if done %}<span class="good">Done</span>{% else %}<span class="todo">To do</span>{% endif %}</li>
+    {% endfor %}
+  </ol>
+</section>
 {% endblock %}

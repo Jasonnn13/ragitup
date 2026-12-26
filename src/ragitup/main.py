@@ -9,7 +9,9 @@ from fastapi.staticfiles import StaticFiles
 from ragitup import overview
 from ragitup.accounts import routes as accounts
 from ragitup.config import Config
+from ragitup.crypto import open_vault
 from ragitup.db import connect, migrate
+from ragitup.providers import routes as providers
 from ragitup.web import PACKAGE, SECURITY_HEADERS, RedirectTo, is_cross_site
 
 
@@ -22,6 +24,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         config.data_dir.mkdir(parents=True, exist_ok=True)
+        app.state.vault = open_vault(config.secret_key, config.data_dir)
         connection = connect(config.database_path)
         try:
             migrate(connection)
@@ -37,6 +40,7 @@ def create_app(
     app.include_router(accounts.public)
     app.include_router(accounts.private)
     app.include_router(overview.router)
+    app.include_router(providers.router)
 
     @app.exception_handler(RedirectTo)
     async def redirect(request: Request, exc: RedirectTo) -> Response:

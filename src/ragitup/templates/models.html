@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Models{% endblock %}
+{% set help = {
+  "llm": "Writes the answers.",
+  "embedding": "Finds passages by meaning. Its price applies to every document you add.",
+  "rerank": "Optional. Puts the best passages first, for better answers.",
+} %}
+{% block content %}
+{% if notice %}<p class="message good" role="status">{{ notice }}</p>{% endif %}
+
+<section>
+  <h2>OpenRouter connection</h2>
+  <p>RagItUp uses AI models through OpenRouter, billed to your own account. Create a key at <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">openrouter.ai/keys</a>. Questions and the text of your documents are sent there.</p>
+  {% if connection_error %}<p class="message problem" role="alert">{{ connection_error }}</p>{% endif %}
+  <form method="post" action="/models/connection" class="stack">
+    <label>Name
+      <input name="name" value="{{ name }}" maxlength="64" required>
+    </label>
+    <label>API key
+      <input name="api_key" type="password" autocomplete="off" aria-describedby="key-help" {% if not connected %}required{% endif %}>
+      <small id="key-help">{% if connected %}A key is saved. Leave this empty to keep it.{% else %}The key is checked first, then stored encrypted.{% endif %}</small>
+    </label>
+    <div class="actions">
+      <button>Save connection</button>
+      {% if connected %}<button class="quiet" formaction="/models/connection/test" formnovalidate>Test saved key</button>{% endif %}
+    </div>
+  </form>
+</section>
+
+<section>
+  <h2>Default models</h2>
+  {% if not connected %}
+  <p>Save the connection first. Then you can choose models here.</p>
+  {% else %}
+  <p>Assistants use these models unless you choose others. Click a field and type to search the list.</p>
+  {% if models_error %}<p class="message problem" role="alert">{{ models_error }}</p>{% endif %}
+  {% if available %}
+  <form method="post" action="/models/defaults" class="stack">
+    {% for type, label in labels.items() %}
+    <label>{{ label }}
+      <input name="{{ type }}" list="{{ type }}-models" value="{{ chosen[type] }}" autocomplete="off" aria-describedby="{{ type }}-help" {% if type != "rerank" %}required{% endif %}>
+      <small id="{{ type }}-help">{{ help[type] }}</small>
+    </label>
+    <datalist id="{{ type }}-models">
+      {% for model in available[type] %}<option value="{{ model.id }}">{{ model.name }}</option>
+      {% endfor %}
+    </datalist>
+    {% endfor %}
+    <button>Save default models</button>
+  </form>
+  {% endif %}
+  {% endif %}
+</section>
+{% endblock %}

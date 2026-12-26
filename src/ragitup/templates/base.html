@@ -11,8 +11,8 @@
   <header class="side">
     <a class="brand" href="/">RagItUp</a>
     <nav aria-label="Main">
-      {% for url, label in [("/", "Overview")] %}
-      <a href="{{ url }}" {% if request.url.path == url %}aria-current="page"{% endif %}>{{ label }}</a>
+      {% for url, label in [("/", "Overview"), ("/models", "Models")] %}
+      <a href="{{ url }}" {% if request.url.path == url or (url != "/" and request.url.path.startswith(url)) %}aria-current="page"{% endif %}>{{ label }}</a>
       {% endfor %}
     </nav>
     <form method="post" action="/logout">

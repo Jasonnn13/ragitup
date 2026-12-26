@@ -85,6 +85,11 @@ button.quiet { background: none; color: var(--accent); }
 .problem { color: var(--problem); }
 .good { color: var(--good); }
 
+.actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+.steps { display: grid; gap: .6rem; margin: 0; padding-left: 1.4rem; }
+.steps span { margin-left: .5rem; }
+.todo { color: var(--soft); }
+
 @media (max-width: 45rem) {
   .with-nav { display: block; }
   .side { gap: 1rem; padding: 1rem 1.25rem; border-right: 0; border-bottom: 1px solid var(--line); }

@@ -1,5 +1,6 @@
 """Reads the pages of a website that are listed in its sitemap."""
 
+import codecs
 import html
 import re
 import zlib
@@ -13,6 +14,11 @@ MAX_SITEMAPS = 50
 MAX_SITEMAP_BYTES = 10 * 1024 * 1024
 MAX_PAGE_BYTES = 5 * 1024 * 1024
 MAX_REDIRECTS = 5
+# Python knows many more, and some of those are very slow for long texts.
+_WEB_ENCODING = re.compile(
+    r"utf-8|utf-16(-[lb]e)?|ascii|iso8859-\d+|cp125\d|cp874|cp949|koi8-[ru]|mac-roman"
+    r"|shift_jis|euc_jp|euc_kr|iso2022_jp|gb2312|gbk|gb18030|big5"
+)
 # A pattern instead of an XML parser, because XML can be built to expand without limit.
 _LOCATION = re.compile(r"<loc>\s*(?:<!\[CDATA\[)?([^<\]]+)")
 
@@ -140,6 +146,7 @@ def _decode(reply: Reply) -> str:
         pattern, start, re.I
     )
     try:
-        return reply.body.decode(found[1] if found else "utf-8", errors="replace")
-    except (LookupError, UnicodeError):
-        return reply.body.decode(errors="replace")
+        name = codecs.lookup(found[1]).name if found else "utf-8"
+    except LookupError:
+        name = "utf-8"
+    return reply.body.decode(name if _WEB_ENCODING.fullmatch(name) else "utf-8", errors="replace")

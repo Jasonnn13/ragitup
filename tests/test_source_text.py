@@ -47,6 +47,10 @@ def test_text_is_found_in_unusual_pages(page: str) -> None:
         ("text/html", '<meta charset="windows-1252">für'.encode("cp1252"), "für"),
         ("text/html", "für".encode(), "für"),
         ("text/html; charset=unknown", "für".encode(), "für"),
+        ("text/html; charset=Shift_JIS", "日本".encode("shift_jis"), "日本"),
+        # Python knows these too, but they are no web encodings, and some are very slow.
+        ("text/html; charset=punycode", b"fr-hia", "fr-hia"),
+        ("text/html; charset=utf-7", b"+APw-", "+APw-"),
     ],
 )
 def test_character_encodings(content_type: str, body: bytes, text: str) -> None:

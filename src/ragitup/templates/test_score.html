@@ -1,0 +1,13 @@
+{% macro score(run) %}
+{% if run.status == "failed" %}<span class="problem">Stopped by a problem</span>{% elif run.status == "stopped" %}<span class="soft">Stopped</span>{% endif %}
+{% if run.asked %}
+<p>
+  {%- if run.judged %}<strong>{{ run.correct | int }} of {{ run.judged }} answers correct</strong>
+  {%- if run.files %}, right file found for {{ run.files_found | int }} of {{ run.files }}{% endif %}. {% endif %}
+  {%- if run.asked > run.judged %}{{ run.asked - run.judged }} could not be checked.{% endif %}</p>
+{% if run.better or run.worse %}
+<p>Compared with the run before: {% if run.better %}<span class="good">{{ run.better | int }} better</span>{% endif %}{% if run.better and run.worse %}, {% endif %}{% if run.worse %}<span class="problem">{{ run.worse | int }} worse</span>{% endif %}</p>
+{% endif %}
+{% endif %}
+{% if run.message %}<p class="problem">{{ run.message }}</p>{% endif %}
+{% endmacro %}

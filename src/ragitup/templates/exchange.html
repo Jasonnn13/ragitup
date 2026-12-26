@@ -23,5 +23,6 @@
       {% endfor %}
     </div>
     {% elif message.rating %}<p class="soft">Rated as a {{ "good" if message.rating == 1 else "bad" }} answer.</p>{% endif %}
+    {% if not public %}<p><a href="/assistants/{{ message.assistant_id }}/tests/new?message={{ message.id }}">Save as test</a></p>{% endif %}
   </div>
 </article>

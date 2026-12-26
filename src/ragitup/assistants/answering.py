@@ -21,6 +21,8 @@ class Answer:
     unanswered: bool = False
     # The passages the answer refers to, by their number in the text.
     sources: dict[int, Passage] = field(default_factory=dict)
+    # Everything the search found, also what the answer does not use.
+    passages: list[Passage] = field(default_factory=list)
 
 
 def answer(
@@ -34,18 +36,13 @@ def answer(
     question: str,
 ) -> Generator[str | Answer]:
     """Yield pieces of the answer as they are written, then the finished answer."""
-    defaults = get_default_models(db)
-    model = assistant["llm"] or defaults.get("llm")
-    if not model:
-        raise ProviderError("Choose the default models first, on the Models page.")
-
+    model = answer_model(db, assistant)
     search_question = question
     if history and assistant["multi_turn"]:
         request = prompts.rewrite_messages(history, question)
         search_question = "".join(models.chat(model, request, {"temperature": 0})).strip()
 
-    nothing_found = Answer(assistant["empty_reply"], unanswered=True)
-    settings = _search_settings(assistant, defaults.get("rerank"))
+    settings = _search_settings(assistant, get_default_models(db).get("rerank"))
     search_question = search_question or question
     with trace.step("Search", "retriever", search_question) as step:
         passages = search(db, index, models, knowledge_base_ids, search_question, settings)
@@ -53,6 +50,7 @@ def answer(
             {"document": item.document_name, "score": round(item.score, 3), "text": item.text}
             for item in passages
         ]
+    nothing_found = Answer(assistant["empty_reply"], unanswered=True, passages=passages)
     if not passages:
         yield nothing_found
         return
@@ -77,7 +75,14 @@ def answer(
         return
     text = prompts.keep_citations(text, len(passages) if assistant["show_citations"] else 0)
     sources = {number: passages[number - 1] for number in prompts.cited_numbers(text)}
-    yield Answer(text, sources=sources)
+    yield Answer(text, sources=sources, passages=passages)
+
+
+def answer_model(db: sqlite3.Connection, assistant: sqlite3.Row) -> str:
+    model: str = assistant["llm"] or get_default_models(db).get("llm", "")
+    if not model:
+        raise ProviderError("Choose the default models first, on the Models page.")
+    return model
 
 
 def _system_prompt(assistant: sqlite3.Row, passages: list[Passage]) -> str:

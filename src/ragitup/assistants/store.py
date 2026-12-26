@@ -96,9 +96,22 @@ def find_conversation(db: sqlite3.Connection, assistant_id: int, token: str) -> 
 
 
 def list_messages(db: sqlite3.Connection, conversation_id: int) -> list[sqlite3.Row]:
+    """Return the messages of a conversation, each with its assistant's ID."""
     return db.execute(
-        "SELECT * FROM message WHERE conversation_id = ? ORDER BY id", (conversation_id,)
+        "SELECT message.*, assistant_id FROM message"
+        " JOIN conversation ON conversation.id = conversation_id"
+        " WHERE conversation_id = ? ORDER BY message.id",
+        (conversation_id,),
     ).fetchall()
+
+
+def find_message(db: sqlite3.Connection, assistant_id: int, message_id: int) -> sqlite3.Row | None:
+    row: sqlite3.Row | None = db.execute(
+        "SELECT message.* FROM message JOIN conversation ON conversation.id = conversation_id"
+        " WHERE message.id = ? AND assistant_id = ?",
+        (message_id, assistant_id),
+    ).fetchone()
+    return row
 
 
 def list_citations(db: sqlite3.Connection, message_id: int) -> list[sqlite3.Row]:
@@ -155,9 +168,9 @@ def rate_message(
 
 
 def get_message(db: sqlite3.Connection, message_id: int) -> sqlite3.Row:
-    """Return a message with the token of its conversation."""
+    """Return a message with its assistant's ID and the token of its conversation."""
     row: sqlite3.Row = db.execute(
-        "SELECT message.*, token FROM message"
+        "SELECT message.*, assistant_id, token FROM message"
         " JOIN conversation ON conversation.id = conversation_id WHERE message.id = ?",
         (message_id,),
     ).fetchone()

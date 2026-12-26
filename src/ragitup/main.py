@@ -29,6 +29,8 @@ from ragitup.retrieval.index import Index
 from ragitup.sources import routes as sources
 from ragitup.sources.store import restart_interrupted
 from ragitup.sources.syncer import Syncer
+from ragitup.testing import routes as testing
+from ragitup.testing.tester import Tester
 from ragitup.tracing import routes as tracing
 from ragitup.tracing.tracer import Tracer
 from ragitup.web import (
@@ -82,14 +84,17 @@ def create_app(
                 create=create_bot,
             )
             app.state.syncer = Syncer(config.database_path, tools)
+            app.state.tester = Tester(config.database_path, tools)
             tracer.start()
             app.state.worker.start()
             app.state.syncer.start()
+            app.state.tester.start()
             await app.state.bots.start()
             try:
                 yield
             finally:
                 await app.state.bots.stop()
+                app.state.tester.stop()
                 app.state.syncer.stop()
                 app.state.worker.stop()
                 tracer.stop()
@@ -107,6 +112,7 @@ def create_app(
     app.include_router(knowledge.router)
     app.include_router(sources.router)
     app.include_router(assistants.router)
+    app.include_router(testing.router)
     app.include_router(publishing.public)
     app.include_router(publishing.private)
 

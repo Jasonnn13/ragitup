@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}{{ document.name }}{% endblock %}
+{% block above %}<p><a href="/knowledge/{{ document.knowledge_base_id }}">{{ document.knowledge_base_name }}</a></p>{% endblock %}
+{% block content %}
+{% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
+{% if document.status != "ready" %}<p class="message">{{ document.error or "This file is still being read. Reload the page in a moment." }}</p>{% endif %}
+<p>These are the passages RagItUp took from this file. Search finds passages, not whole files, so correct anything that was read badly.</p>
+<form method="get" class="inline" role="search">
+  <label>Find in passages
+    <input type="search" name="q" value="{{ q }}">
+  </label>
+  <button class="quiet">Find</button>
+</form>
+<p class="soft">{{ total }} {{ "passage" if total == 1 else "passages" }}{% if q %} with “{{ q }}”{% endif %}</p>
+<ol class="results">
+  {% for chunk in chunks %}
+  <li id="passage-{{ chunk.id }}" {% if not chunk.enabled %}class="off"{% endif %}>
+    {% if not chunk.enabled %}<p class="soft">Turned off. Search ignores this passage.</p>{% endif %}
+    <p class="passage">{{ chunk.text }}</p>
+    <form method="post" action="/passages/{{ chunk.id }}">
+      <input type="hidden" name="q" value="{{ q }}">
+      <input type="hidden" name="page" value="{{ page }}">
+      <details {% if edited and chunk.id in edited %}open{% endif %}>
+        <summary>Change</summary>
+        <div class="stack">
+          <label>Text
+            <textarea name="text" rows="8" maxlength="20000">{{ edited[chunk.id] if edited and chunk.id in edited else chunk.text }}</textarea>
+          </label>
+          <div class="actions">
+            <button name="action" value="save">Save text</button>
+            {% if chunk.enabled %}<button class="quiet" name="action" value="disable">Turn off</button>
+            {% else %}<button class="quiet" name="action" value="enable">Turn on</button>{% endif %}
+            <button class="danger" name="action" value="delete">Delete passage</button>
+          </div>
+        </div>
+      </details>
+    </form>
+  </li>
+  {% endfor %}
+</ol>
+{% if pages > 1 %}
+<nav class="tabs" aria-label="Pages">
+  {% if page > 1 %}<a href="?{{ {'q': q, 'page': page - 1} | urlencode }}">Previous</a>{% endif %}
+  <span>Page {{ page }} of {{ pages }}</span>
+  {% if page < pages %}<a href="?{{ {'q': q, 'page': page + 1} | urlencode }}">Next</a>{% endif %}
+</nav>
+{% endif %}
+<section>
+  <h2>Add a passage</h2>
+  <form method="post" action="/documents/{{ document.id }}/passages" class="stack">
+    <label>Text
+      <textarea name="text" rows="5" maxlength="20000" required>{{ new_text }}</textarea>
+    </label>
+    <button>Add passage</button>
+  </form>
+</section>
+<section>
+  <h2>This file</h2>
+  <p>Processing it again replaces passages you edited, added or turned off by hand.</p>
+  <form method="post" action="/documents/{{ document.id }}/process"><button class="quiet">Process again</button></form>
+  <details>
+    <summary>Delete this file</summary>
+    <p>This deletes “{{ document.name }}” and its passages. It cannot be undone.</p>
+    <form method="post" action="/documents/{{ document.id }}/delete"><button class="danger">Delete file</button></form>
+  </details>
+</section>
+{% endblock %}

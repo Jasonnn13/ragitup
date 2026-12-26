@@ -9,8 +9,12 @@
 <section>
   <h2>Set up RagItUp</h2>
   <ol class="steps">
-    {% for done, label in [(connected, "Connect OpenRouter"), (models_chosen, "Choose the default models")] %}
-    <li><a href="/models">{{ label }}</a> {% if done %}<span class="good">Done</span>{% else %}<span class="todo">To do</span>{% endif %}</li>
+    {% for done, url, label in [
+      (connected, "/models", "Connect OpenRouter"),
+      (models_chosen, "/models", "Choose the default models"),
+      (has_files, "/knowledge", "Add files to a knowledge base"),
+    ] %}
+    <li><a href="{{ url }}">{{ label }}</a> {% if done %}<span class="good">Done</span>{% else %}<span class="todo">To do</span>{% endif %}</li>
     {% endfor %}
   </ol>
 </section>

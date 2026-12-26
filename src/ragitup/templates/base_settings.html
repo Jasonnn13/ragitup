@@ -1,0 +1,50 @@
+{% extends "base_page.html" %}
+{% set tab = "Settings" %}
+{% block tab_content %}
+{% if saved %}<p class="message good" role="status">Settings saved. They apply to files you add from now on.</p>{% endif %}
+{% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
+<form method="post" class="stack">
+  <label>Name
+    <input name="name" value="{{ form.name }}" maxlength="100" required>
+  </label>
+  <label>How files are split
+    <select name="parser" aria-describedby="parser-help">
+      {% for value, label in parsers.items() %}<option value="{{ value }}" {% if form.parser == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <small id="parser-help">General suits most files. Questions and answers keeps each pair together: write “Q: ...” and “A: ...”, or use a table with two columns.</small>
+  </label>
+  <details>
+    <summary>Advanced</summary>
+    <div class="stack">
+      <label>Passage size
+        <input name="chunk_size" type="number" min="50" max="2048" value="{{ form.chunk_size }}" aria-describedby="size-help" required>
+        <small id="size-help">In tokens; 100 tokens are about 75 English words. Smaller passages are more precise, larger ones keep more context.</small>
+      </label>
+      <label>Overlap (%)
+        <input name="overlap" type="number" min="0" max="50" value="{{ form.overlap }}" aria-describedby="overlap-help" required>
+        <small id="overlap-help">How much of each passage is repeated in the next. Raise it if answers miss text at the edges.</small>
+      </label>
+      <label>Split at
+        <input name="delimiters" value="{{ form.delimiters }}" aria-describedby="split-help" required>
+        <small id="split-help">Separate entries with spaces. \n means a new line.</small>
+      </label>
+      <p class="soft">These three apply to General only.</p>
+      <p class="soft">Search model: {{ base.embedding_model }}. It was set when this knowledge base was created and cannot be changed yet.</p>
+    </div>
+  </details>
+  <button>Save settings</button>
+</form>
+<section>
+  <h2>Process all files again</h2>
+  <p>Applies the current settings to files you already added. Passages you edited, added or turned off by hand are replaced, and the search model is charged again.</p>
+  <form method="post" action="/knowledge/{{ base.id }}/process"><button class="quiet">Process all files again</button></form>
+</section>
+<section>
+  <h2>Delete</h2>
+  <details>
+    <summary>Delete this knowledge base</summary>
+    <p>This deletes “{{ base.name }}” with all its files and passages. It cannot be undone.</p>
+    <form method="post" action="/knowledge/{{ base.id }}/delete"><button class="danger">Delete knowledge base</button></form>
+  </details>
+</section>
+{% endblock %}

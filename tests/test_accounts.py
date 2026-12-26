@@ -1,3 +1,4 @@
+import re
 import time
 
 import pytest
@@ -41,7 +42,8 @@ def test_every_private_page_redirects_a_signed_out_visitor(admin: TestClient) ->
     assert {"/", "/logout"} <= {route.path for route in private}
     for route in private:
         for method in route.methods or ():
-            response = admin.request(method, route.path)
+            assert route.path is not None
+            response = admin.request(method, re.sub(r"{\w+}", "1", route.path))
             assert (response.status_code, response.headers["location"]) == (303, "/login")
 
 
@@ -69,7 +71,7 @@ def test_session_expires(admin: TestClient, monkeypatch: pytest.MonkeyPatch) -> 
 def test_password_and_session_token_are_not_stored_as_plain_text(
     admin: TestClient, config: Config
 ) -> None:
-    stored = b"".join(file.read_bytes() for file in config.data_dir.iterdir())
+    stored = b"".join(file.read_bytes() for file in config.data_dir.iterdir() if file.is_file())
     assert b"ada" in stored
     assert ADMIN["password"].encode() not in stored
     assert admin.cookies["ragitup_session"].encode() not in stored

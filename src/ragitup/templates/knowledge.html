@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Knowledge{% endblock %}
+{% block content %}
+<p>A knowledge base is a set of files on one subject. Assistants answer from the knowledge bases you give them.</p>
+{% if bases %}
+<ul class="rows">
+  {% for base in bases %}
+  <li><a href="/knowledge/{{ base.id }}">{{ base.name }}</a> <span class="soft">{{ base.files }} {{ "file" if base.files == 1 else "files" }}</span></li>
+  {% endfor %}
+</ul>
+{% endif %}
+<section>
+  <h2>New knowledge base</h2>
+  {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
+  {% if ready %}
+  <form method="post" action="/knowledge" class="stack">
+    <label>Name
+      <input name="name" value="{{ name }}" maxlength="100" placeholder="Employee handbook" required>
+    </label>
+    <button>Create knowledge base</button>
+  </form>
+  {% else %}
+  <p>First <a href="/models">connect OpenRouter and choose the default models</a>.</p>
+  {% endif %}
+</section>
+{% endblock %}

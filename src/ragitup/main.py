@@ -2,10 +2,11 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
 import httpx
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
+from qdrant_client import QdrantClient
 
 from ragitup import overview
 from ragitup.accounts import routes as accounts
@@ -13,28 +14,50 @@ from ragitup.accounts.service import SignInGuard
 from ragitup.config import Config
 from ragitup.crypto import open_vault
 from ragitup.db import connect, migrate
+from ragitup.jobs.worker import Worker
+from ragitup.knowledge import routes as knowledge
+from ragitup.knowledge.service import Tools, process_document
+from ragitup.knowledge.store import set_status
 from ragitup.providers import routes as providers
-from ragitup.web import PACKAGE, SECURITY_HEADERS, RedirectTo, is_cross_site
+from ragitup.retrieval.index import Index
+from ragitup.web import PACKAGE, SECURITY_HEADERS, RedirectTo, is_cross_site, templates
 
 
 def create_app(
-    config: Config | None = None, transport: httpx.BaseTransport | None = None
+    config: Config | None = None,
+    transport: httpx.BaseTransport | None = None,
+    index: Index | None = None,
 ) -> FastAPI:
-    """Build the app. Tests pass a transport that stands in for outside services."""
+    """Build the app. Tests pass a stand-in for OpenRouter and their own search index."""
     config = config or Config.from_env()
+    index = index or Index(
+        QdrantClient(url=config.qdrant_url, timeout=30, check_compatibility=False)
+    )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        config.data_dir.mkdir(parents=True, exist_ok=True)
+        files = config.data_dir / "files"
+        files.mkdir(parents=True, exist_ok=True)
         app.state.vault = open_vault(config.secret_key, config.data_dir)
         connection = connect(config.database_path)
         try:
             migrate(connection)
         finally:
             connection.close()
-        with httpx.Client(transport=transport, timeout=20) as client:
+        with httpx.Client(transport=transport, timeout=60) as client:
             app.state.http = client
-            yield
+            tools = Tools(files, app.state.vault, client, index)
+            app.state.tools = tools
+            app.state.worker = Worker(
+                config.database_path,
+                process=lambda db, document_id: process_document(db, tools, document_id),
+                report=set_status,
+            )
+            app.state.worker.start()
+            try:
+                yield
+            finally:
+                app.state.worker.stop()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.config = config
@@ -44,10 +67,15 @@ def create_app(
     app.include_router(accounts.private)
     app.include_router(overview.router)
     app.include_router(providers.router)
+    app.include_router(knowledge.router)
 
     @app.exception_handler(RedirectTo)
     async def redirect(request: Request, exc: RedirectTo) -> Response:
         return RedirectResponse(exc.url, status_code=303)
+
+    @app.exception_handler(404)
+    async def not_found(request: Request, exc: HTTPException) -> Response:
+        return templates.TemplateResponse(request, "not_found.html", status_code=404)
 
     @app.middleware("http")
     async def protect(

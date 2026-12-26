@@ -1,0 +1,321 @@
+import sqlite3
+from typing import Annotated, Any
+from urllib.parse import urlencode
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
+from fastapi.responses import RedirectResponse, Response
+
+from ragitup.accounts.routes import require_account
+from ragitup.knowledge import parsing, service, store
+from ragitup.knowledge.service import KnowledgeError, Tools
+from ragitup.providers import service as providers
+from ragitup.providers.openrouter import ProviderError
+from ragitup.providers.store import get_default_models
+from ragitup.retrieval.index import IndexUnavailable
+from ragitup.retrieval.search import search
+from ragitup.web import Db, templates
+
+PAGE_SIZE = 25
+PROBLEMS = (KnowledgeError, ProviderError, IndexUnavailable)
+TEST_DEFAULTS = {"threshold": "20", "keyword_weight": "30", "candidates": "64", "top_n": "8"}
+
+router = APIRouter(dependencies=[Depends(require_account)])
+
+
+def get_base(db: Db, base_id: int) -> sqlite3.Row:
+    base = store.get_knowledge_base(db, base_id)
+    if base is None:
+        raise HTTPException(404)
+    return base
+
+
+def get_document(db: Db, document_id: int) -> sqlite3.Row:
+    document = store.get_document(db, document_id)
+    if document is None:
+        raise HTTPException(404)
+    return document
+
+
+def get_chunk(db: Db, chunk_id: int) -> sqlite3.Row:
+    chunk = store.get_chunk(db, chunk_id)
+    if chunk is None:
+        raise HTTPException(404)
+    return chunk
+
+
+def get_tools(request: Request) -> Tools:
+    tools: Tools = request.app.state.tools
+    return tools
+
+
+Base = Annotated[sqlite3.Row, Depends(get_base)]
+Document = Annotated[sqlite3.Row, Depends(get_document)]
+Chunk = Annotated[sqlite3.Row, Depends(get_chunk)]
+ToolsDep = Annotated[Tools, Depends(get_tools)]
+Text = Annotated[str, Form()]
+
+
+@router.get("/knowledge")
+def show_bases(request: Request, db: Db) -> Response:
+    return _bases_page(request, db)
+
+
+@router.post("/knowledge")
+def create_base(request: Request, db: Db, name: Text = "") -> Response:
+    try:
+        base_id = service.create_knowledge_base(db, name)
+    except KnowledgeError as error:
+        return _bases_page(request, db, error=str(error), name=name)
+    return _go(f"/knowledge/{base_id}")
+
+
+@router.get("/knowledge/{base_id}")
+def show_files(request: Request, db: Db, base: Base) -> Response:
+    return _files_page(request, db, base)
+
+
+@router.get("/knowledge/{base_id}/files")
+def show_file_list(request: Request, db: Db, base: Base) -> Response:
+    context = {"base": base, "documents": store.list_documents(db, base["id"])}
+    return templates.TemplateResponse(request, "file_list.html", context)
+
+
+@router.post("/knowledge/{base_id}/files")
+def add_files(
+    request: Request, db: Db, tools: ToolsDep, base: Base, files: list[UploadFile] | None = None
+) -> Response:
+    problems = []
+    for file in files or []:
+        try:
+            service.add_file(db, tools, base["id"], file.filename or "", file.file)
+        except KnowledgeError as error:
+            problems.append(str(error))
+    request.app.state.worker.wake()
+    if problems or not files:
+        return _files_page(request, db, base, problems=problems or ["Choose at least one file."])
+    return _go(f"/knowledge/{base['id']}")
+
+
+@router.post("/knowledge/{base_id}/process")
+def process_all_files(request: Request, db: Db, base: Base) -> Response:
+    service.process_again(db, [row["id"] for row in store.list_documents(db, base["id"])])
+    request.app.state.worker.wake()
+    return _go(f"/knowledge/{base['id']}")
+
+
+@router.get("/knowledge/{base_id}/settings")
+def show_settings(request: Request, base: Base, saved: bool = False) -> Response:
+    return _settings_page(request, base, form=dict(base), saved=saved)
+
+
+@router.post("/knowledge/{base_id}/settings")
+def save_settings(
+    request: Request,
+    db: Db,
+    base: Base,
+    name: Text = "",
+    parser: Text = "",
+    chunk_size: Text = "",
+    overlap: Text = "",
+    delimiters: Text = "",
+) -> Response:
+    form = {
+        "name": name,
+        "parser": parser,
+        "chunk_size": chunk_size,
+        "overlap": overlap,
+        "delimiters": delimiters,
+    }
+    try:
+        service.save_settings(db, base["id"], **form)
+    except KnowledgeError as error:
+        return _settings_page(request, base, form=form, error=str(error))
+    return _go(f"/knowledge/{base['id']}/settings?saved=1")
+
+
+@router.post("/knowledge/{base_id}/delete")
+def delete_base(request: Request, db: Db, tools: ToolsDep, base: Base) -> Response:
+    try:
+        service.delete_knowledge_base(db, tools, base)
+    except IndexUnavailable as error:
+        return _settings_page(request, base, form=dict(base), error=f"{error} Nothing was deleted.")
+    return _go("/knowledge")
+
+
+@router.get("/knowledge/{base_id}/test")
+def show_test(request: Request, db: Db, base: Base) -> Response:
+    ranking_model = get_default_models(db).get("rerank")
+    form = TEST_DEFAULTS | {"rerank": "on" if ranking_model else ""}
+    context = {"base": base, "ranking_model": ranking_model, "form": form}
+    return templates.TemplateResponse(request, "search_test.html", context)
+
+
+# POST, although nothing changes, because questions must not end up in the access log.
+@router.post("/knowledge/{base_id}/test")
+def run_test(
+    request: Request,
+    db: Db,
+    tools: ToolsDep,
+    base: Base,
+    question: Text = "",
+    threshold: Text = "",
+    keyword_weight: Text = "",
+    candidates: Text = "",
+    top_n: Text = "",
+    rerank: Text = "",
+) -> Response:
+    ranking_model = get_default_models(db).get("rerank")
+    context: dict[str, Any] = {
+        "base": base,
+        "ranking_model": ranking_model,
+        "form": {
+            "question": question,
+            "threshold": threshold,
+            "keyword_weight": keyword_weight,
+            "candidates": candidates,
+            "top_n": top_n,
+            "rerank": rerank,
+        },
+    }
+    try:
+        settings = service.search_settings(
+            threshold, keyword_weight, candidates, top_n, ranking_model if rerank else None
+        )
+        if not question.strip():
+            raise KnowledgeError("Enter a question.")
+        model = providers.open_saved(db, tools.vault, tools.http)
+        context["passages"] = search(
+            db, tools.index, model, [base["id"]], question.strip(), settings
+        )
+    except PROBLEMS as error:
+        context["error"] = str(error)
+    status = 400 if "error" in context else 200
+    return templates.TemplateResponse(request, "search_test.html", context, status_code=status)
+
+
+@router.get("/documents/{document_id}")
+def show_document(
+    request: Request, db: Db, document: Document, q: str = "", page: int = 1
+) -> Response:
+    return _document_page(request, db, document, q=q, page=page)
+
+
+@router.post("/documents/{document_id}/process")
+def process_document_again(request: Request, db: Db, document: Document) -> Response:
+    service.process_again(db, [document["id"]])
+    request.app.state.worker.wake()
+    return _go(f"/knowledge/{document['knowledge_base_id']}")
+
+
+@router.post("/documents/{document_id}/delete")
+def delete_document(request: Request, db: Db, tools: ToolsDep, document: Document) -> Response:
+    try:
+        service.delete_document(db, tools, document)
+    except IndexUnavailable as error:
+        return _document_page(request, db, document, error=f"{error} Nothing was deleted.")
+    return _go(f"/knowledge/{document['knowledge_base_id']}")
+
+
+@router.post("/documents/{document_id}/passages")
+def add_chunk(
+    request: Request, db: Db, tools: ToolsDep, document: Document, text: Text = ""
+) -> Response:
+    try:
+        service.add_chunk(db, tools, document, text)
+    except PROBLEMS as error:
+        return _document_page(request, db, document, error=str(error), new_text=text)
+    return _go(f"/documents/{document['id']}?page={_last_page(db, document['id'])}")
+
+
+@router.post("/passages/{chunk_id}")
+def change_chunk(
+    request: Request,
+    db: Db,
+    tools: ToolsDep,
+    chunk: Chunk,
+    action: Text = "",
+    text: Text = "",
+    q: Text = "",
+    page: Annotated[int, Form()] = 1,
+) -> Response:
+    edited = {}
+    try:
+        if action == "save":
+            edited = {chunk["id"]: text}
+            service.edit_chunk(db, tools, chunk, text)
+        elif action in {"enable", "disable"}:
+            service.set_chunk_enabled(db, tools, chunk, action == "enable")
+        elif action == "delete":
+            service.delete_chunk(db, tools, chunk)
+        else:
+            raise HTTPException(400)
+    except PROBLEMS as error:
+        document = get_document(db, chunk["document_id"])
+        return _document_page(
+            request, db, document, q=q, page=page, error=str(error), edited=edited
+        )
+    query = urlencode({"q": q, "page": page})
+    return _go(f"/documents/{chunk['document_id']}?{query}#passage-{chunk['id']}")
+
+
+def _go(url: str) -> Response:
+    return RedirectResponse(url, status_code=303)
+
+
+def _last_page(db: sqlite3.Connection, document_id: int) -> int:
+    _, total = store.list_chunks(db, document_id, "", 0, 0)
+    return max(1, -(-total // PAGE_SIZE))
+
+
+def _bases_page(request: Request, db: sqlite3.Connection, **context: Any) -> Response:
+    context |= {
+        "bases": store.list_knowledge_bases(db),
+        "ready": "embedding" in get_default_models(db),
+    }
+    status = 400 if "error" in context else 200
+    return templates.TemplateResponse(request, "knowledge.html", context, status_code=status)
+
+
+def _files_page(
+    request: Request, db: sqlite3.Connection, base: sqlite3.Row, problems: list[str] | None = None
+) -> Response:
+    context = {
+        "base": base,
+        "documents": store.list_documents(db, base["id"]),
+        "problems": problems or [],
+        "accept": ",".join(parsing.KINDS),
+        "max_megabytes": service.MAX_FILE_BYTES // 1024**2,
+    }
+    status = 400 if problems else 200
+    return templates.TemplateResponse(request, "files.html", context, status_code=status)
+
+
+def _settings_page(request: Request, base: sqlite3.Row, **context: Any) -> Response:
+    context |= {"base": base, "parsers": service.PARSERS}
+    status = 400 if "error" in context else 200
+    return templates.TemplateResponse(request, "base_settings.html", context, status_code=status)
+
+
+def _document_page(
+    request: Request,
+    db: sqlite3.Connection,
+    document: sqlite3.Row,
+    q: str = "",
+    page: int = 1,
+    **context: Any,
+) -> Response:
+    page = min(max(page, 1), 1_000_000)
+    chunks, total = store.list_chunks(
+        db, document["id"], q.strip(), PAGE_SIZE, (page - 1) * PAGE_SIZE
+    )
+    context |= {
+        "document": document,
+        "chunks": chunks,
+        "total": total,
+        "q": q.strip(),
+        "page": page,
+        "pages": max(1, -(-total // PAGE_SIZE)),
+        "section": "/knowledge",
+    }
+    status = 400 if "error" in context else 200
+    return templates.TemplateResponse(request, "document.html", context, status_code=status)

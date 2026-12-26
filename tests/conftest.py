@@ -1,23 +1,66 @@
+import json
+import math
+import re
+import time
+import uuid
+import zlib
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from qdrant_client import QdrantClient
 
 from ragitup.config import Config
 from ragitup.main import create_app
+from ragitup.retrieval.index import Index
 
+QDRANT = "http://127.0.0.1:6333"
 ADMIN = {"username": "ada", "password": "correct horse battery"}
+KEY = "sk-or-v1-valid"
+CONNECTION = {"name": "OpenRouter", "api_key": KEY}
+DEFAULTS = {"llm": "acme/chat", "embedding": "acme/embed", "rerank": "acme/rank"}
+MODELS = {"text": "acme/chat", "embeddings": "acme/embed", "rerank": "acme/rank"}
+
+
+def fake_vector(text: str) -> list[float]:
+    """Texts that share words get similar vectors, a rough stand-in for shared meaning."""
+    vector = [0.01] * 256
+    for word in re.findall(r"\w{3,}", text.lower()):
+        vector[zlib.crc32(word[:5].encode()) % 256] += 1
+    length = math.sqrt(sum(value * value for value in vector))
+    return [value / length for value in vector]
+
+
+def openrouter(request: httpx.Request) -> httpx.Response:
+    if request.headers["authorization"] != f"Bearer {KEY}":
+        return httpx.Response(401, json={"error": {"message": "User not found."}})
+    path = request.url.path
+    if path.endswith("/key"):
+        return httpx.Response(200, json={"data": {}})
+    if path.endswith("/models"):
+        model = MODELS[request.url.params["output_modalities"]]
+        return httpx.Response(200, json={"data": [{"id": model, "name": model.title()}]})
+    body = json.loads(request.content)
+    if path.endswith("/embeddings"):
+        items = [{"index": n, "embedding": fake_vector(t)} for n, t in enumerate(body["input"])]
+        return httpx.Response(200, json={"data": items[::-1]})
+    assert path.endswith("/rerank")
+    # Prefers short texts, so a test can tell reranked results from others.
+    scores = [{"index": n, "relevance_score": 1 / len(t)} for n, t in enumerate(body["documents"])]
+    return httpx.Response(200, json={"results": scores})
 
 
 class Outside:
-    """Stands in for Qdrant and OpenRouter. Tests replace `reply` to change the answers."""
+    """Stands in for OpenRouter. Tests replace `reply` to change the answers."""
 
     def __init__(self) -> None:
-        self.reply: Callable[[httpx.Request], httpx.Response] = lambda request: httpx.Response(200)
+        self.reply: Callable[[httpx.Request], httpx.Response] = openrouter
+        self.requests: list[httpx.Request] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
         return self.reply(request)
 
 
@@ -28,16 +71,31 @@ def outside() -> Outside:
 
 @pytest.fixture
 def config(tmp_path: Path) -> Config:
-    return Config(
-        data_dir=tmp_path / "data",
-        qdrant_url="http://qdrant:6333",
-        allowed_hosts=("testserver",),
-    )
+    return Config(data_dir=tmp_path / "data", qdrant_url=QDRANT, allowed_hosts=("testserver",))
 
 
 @pytest.fixture
-def visitor(config: Config, outside: Outside) -> Iterator[TestClient]:
-    app = create_app(config, httpx.MockTransport(outside))
+def index() -> Iterator[Index]:
+    """A search index in a real Qdrant server, because its local mode lacks keyword search."""
+    client = QdrantClient(url=QDRANT, check_compatibility=False)
+    prefix = f"test-{uuid.uuid4().hex[:12]}"
+    yield Index(client, prefix)
+    for collection in client.get_collections().collections:
+        if collection.name.startswith(prefix):
+            client.delete_collection(collection.name)
+    client.close()
+
+
+@pytest.fixture
+def broken_index() -> Iterator[Index]:
+    client = QdrantClient(url="http://127.0.0.1:9", timeout=2, check_compatibility=False)
+    yield Index(client)
+    client.close()
+
+
+@pytest.fixture
+def visitor(config: Config, outside: Outside, index: Index) -> Iterator[TestClient]:
+    app = create_app(config, httpx.MockTransport(outside), index)
     with TestClient(app, follow_redirects=False) as client:
         yield client
 
@@ -46,3 +104,44 @@ def visitor(config: Config, outside: Outside) -> Iterator[TestClient]:
 def admin(visitor: TestClient) -> TestClient:
     assert visitor.post("/setup", data=ADMIN).status_code == 303
     return visitor
+
+
+@pytest.fixture
+def connected(admin: TestClient) -> TestClient:
+    assert admin.post("/models/connection", data=CONNECTION).status_code == 303
+    return admin
+
+
+@pytest.fixture
+def builder(connected: TestClient) -> TestClient:
+    """An admin with default models and one empty knowledge base, which has the ID 1."""
+    assert connected.post("/models/defaults", data=DEFAULTS).status_code == 303
+    assert connected.post("/knowledge", data={"name": "Handbook"}).status_code == 303
+    return connected
+
+
+def upload(client: TestClient, name: str, content: bytes) -> str:
+    """Upload a file to knowledge base 1, wait until it is processed, and return the file list."""
+    response = client.post("/knowledge/1/files", files={"files": (name, content)})
+    assert response.status_code == 303, response.text
+    return wait_for_files(client)
+
+
+def wait_for_files(client: TestClient) -> str:
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        page: str = client.get("/knowledge/1/files").text
+        if "hx-get" not in page:
+            return page
+        time.sleep(0.05)
+    raise AssertionError(f"Still working: {page}")
+
+
+def ask(client: TestClient, question: str, **settings: str) -> str:
+    form = {"threshold": "20", "keyword_weight": "30", "candidates": "64", "top_n": "8"}
+    page: str = client.post("/knowledge/1/test", data=form | settings | {"question": question}).text
+    return page
+
+
+def passages(page: str) -> list[str]:
+    return re.findall(r'<p class="passage">(.*?)</p>', page, re.DOTALL)

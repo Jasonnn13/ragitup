@@ -7,42 +7,18 @@ from fastapi.testclient import TestClient
 
 from ragitup.config import Config
 from ragitup.main import create_app
-from tests.conftest import ADMIN, Outside
-
-KEY = "sk-or-v1-valid"
-CONNECTION = {"name": "OpenRouter", "api_key": KEY}
-DEFAULTS = {"llm": "acme/chat", "embedding": "acme/embed", "rerank": "acme/rank"}
-MODELS = {"text": "acme/chat", "embeddings": "acme/embed", "rerank": "acme/rank"}
+from ragitup.retrieval.index import Index
+from tests.conftest import ADMIN, CONNECTION, DEFAULTS, KEY, Outside
 
 
-def openrouter(request: httpx.Request) -> httpx.Response:
-    if request.url.host != "openrouter.ai":
-        return httpx.Response(200)
-    if request.headers["authorization"] != f"Bearer {KEY}":
-        return httpx.Response(401, json={"error": {"message": "User not found."}})
-    if request.url.path.endswith("/key"):
-        return httpx.Response(200, json={"data": {}})
-    model = MODELS[request.url.params["output_modalities"]]
-    return httpx.Response(200, json={"data": [{"id": model, "name": model.title()}]})
-
-
-@pytest.fixture
-def connected(admin: TestClient, outside: Outside) -> TestClient:
-    outside.reply = openrouter
-    assert admin.post("/models/connection", data=CONNECTION).status_code == 303
-    return admin
-
-
-def test_models_can_be_chosen_only_after_connecting(admin: TestClient, outside: Outside) -> None:
-    outside.reply = openrouter
+def test_models_can_be_chosen_only_after_connecting(admin: TestClient) -> None:
     assert "Save the connection first" in admin.get("/models").text
     assert admin.post("/models/defaults", data=DEFAULTS).status_code == 400
     admin.post("/models/connection", data=CONNECTION)
     assert "Acme/Embed" in admin.get("/models").text
 
 
-def test_rejected_key_is_explained_and_not_saved(admin: TestClient, outside: Outside) -> None:
-    outside.reply = openrouter
+def test_rejected_key_is_explained_and_not_saved(admin: TestClient) -> None:
     response = admin.post("/models/connection", data={**CONNECTION, "api_key": "sk-wrong"})
     assert response.status_code == 400
     assert "did not accept this API key" in response.text
@@ -98,13 +74,12 @@ def test_problems_with_openrouter_are_explained(
 
 
 def test_saved_key_never_appears_as_plain_text(
-    admin: TestClient, outside: Outside, config: Config, caplog: pytest.LogCaptureFixture
+    admin: TestClient, config: Config, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.DEBUG)
-    outside.reply = openrouter
     admin.post("/models/connection", data=CONNECTION)
     pages = admin.get("/models").text + admin.get("/").text
-    stored = b"".join(file.read_bytes() for file in config.data_dir.iterdir())
+    stored = b"".join(file.read_bytes() for file in config.data_dir.iterdir() if file.is_file())
     assert b"OpenRouter" in stored
     assert KEY.encode() not in stored
     assert KEY not in pages
@@ -112,10 +87,10 @@ def test_saved_key_never_appears_as_plain_text(
 
 
 def test_default_models_survive_a_restart(
-    connected: TestClient, outside: Outside, config: Config
+    connected: TestClient, outside: Outside, config: Config, index: Index
 ) -> None:
     assert connected.post("/models/defaults", data=DEFAULTS).status_code == 303
-    with TestClient(create_app(config, httpx.MockTransport(outside))) as restarted:
+    with TestClient(create_app(config, httpx.MockTransport(outside), index)) as restarted:
         restarted.post("/login", data=ADMIN)
         page = restarted.get("/models").text
     for model in DEFAULTS.values():
@@ -142,16 +117,16 @@ def test_ranking_model_is_optional(connected: TestClient) -> None:
 
 
 def test_changed_secret_key_asks_for_the_api_key_again(
-    connected: TestClient, outside: Outside, config: Config
+    connected: TestClient, outside: Outside, config: Config, index: Index
 ) -> None:
     (config.data_dir / "secret.key").write_text("a different secret")
-    with TestClient(create_app(config, httpx.MockTransport(outside))) as restarted:
+    with TestClient(create_app(config, httpx.MockTransport(outside), index)) as restarted:
         restarted.post("/login", data=ADMIN)
         assert "Enter the API key again" in restarted.get("/models").text
 
 
 def test_overview_shows_what_is_left_to_set_up(connected: TestClient) -> None:
     page = connected.get("/").text
-    assert (page.count("Done"), page.count("To do")) == (1, 1)
+    assert (page.count("Done"), page.count("To do")) == (1, 2)
     connected.post("/models/defaults", data=DEFAULTS)
     assert connected.get("/").text.count("Done") == 2

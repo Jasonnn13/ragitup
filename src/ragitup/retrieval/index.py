@@ -1,8 +1,175 @@
-import httpx
+"""The search index in Qdrant. Only this module talks to Qdrant."""
+
+import hashlib
+import re
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+
+from qdrant_client import QdrantClient, models
+from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
+
+UPSERT_BATCH = 128
 
 
-def is_reachable(client: httpx.Client, qdrant_url: str) -> bool:
+class IndexUnavailable(Exception):
+    """Qdrant did not answer or refused a request. The message is shown on the page."""
+
+
+@dataclass(frozen=True)
+class Entry:
+    point_id: str
+    document_id: int
+    text: str
+    vector: list[float]
+
+
+@contextmanager
+def _reported() -> Iterator[None]:
     try:
-        return client.get(f"{qdrant_url}/readyz", timeout=2).is_success
-    except httpx.HTTPError:
-        return False
+        yield
+    except ResponseHandlingException as error:
+        raise IndexUnavailable("The search service (Qdrant) is not responding.") from error
+    except UnexpectedResponse as error:
+        raise IndexUnavailable(
+            f"The search service (Qdrant) refused a request (HTTP {error.status_code})."
+        ) from error
+
+
+class Index:
+    def __init__(self, client: QdrantClient, prefix: str = "ragitup") -> None:
+        self._client = client
+        self._prefix = prefix
+        self._creating = threading.Lock()
+
+    def is_reachable(self) -> bool:
+        try:
+            with _reported():
+                self._client.get_collections()
+        except IndexUnavailable:
+            return False
+        return True
+
+    def add(self, model: str, knowledge_base_id: int, entries: list[Entry]) -> None:
+        if not entries:
+            return
+        points = [
+            models.PointStruct(
+                id=entry.point_id,
+                vector=entry.vector,
+                payload={
+                    "knowledge_base_id": knowledge_base_id,
+                    "document_id": entry.document_id,
+                    "enabled": True,
+                    "text": entry.text,
+                },
+            )
+            for entry in entries
+        ]
+        with _reported():
+            self._create_collection(model, len(entries[0].vector))
+            for start in range(0, len(points), UPSERT_BATCH):
+                batch = points[start : start + UPSERT_BATCH]
+                self._client.upsert(self._collection(model), batch, wait=True)
+
+    def set_enabled(self, model: str, point_id: str, enabled: bool) -> None:
+        with _reported():
+            self._client.set_payload(
+                self._collection(model), {"enabled": enabled}, points=[point_id], wait=True
+            )
+
+    def remove_points(self, model: str, point_ids: list[str]) -> None:
+        self._delete(model, models.PointIdsList(points=list(point_ids)))
+
+    def remove_document(self, model: str, document_id: int, keep: list[str] | None = None) -> None:
+        """Remove a document's entries, except the ones to keep."""
+        kept: list[models.Condition] = [models.HasIdCondition(has_id=list(keep or []))]
+        condition = models.Filter(must=[_equals("document_id", document_id)], must_not=kept)
+        self._delete(model, models.FilterSelector(filter=condition))
+
+    def remove_knowledge_base(self, model: str, knowledge_base_id: int) -> None:
+        condition = models.Filter(must=[_equals("knowledge_base_id", knowledge_base_id)])
+        self._delete(model, models.FilterSelector(filter=condition))
+
+    def find(
+        self,
+        model: str,
+        knowledge_base_ids: list[int],
+        question: str,
+        vector: list[float],
+        limit: int,
+    ) -> dict[str, float]:
+        """Return entries found by meaning or by keyword, with their vector similarity."""
+        allowed = models.Filter(
+            must=[
+                models.FieldCondition(
+                    key="knowledge_base_id", match=models.MatchAny(any=knowledge_base_ids)
+                ),
+                models.FieldCondition(key="enabled", match=models.MatchValue(value=True)),
+            ]
+        )
+        name = self._collection(model)
+        with _reported():
+            if not self._client.collection_exists(name):
+                return {}
+            by_meaning = self._client.query_points(
+                name, query=vector, query_filter=allowed, limit=limit, with_payload=False
+            ).points
+            by_keyword = self._client.query_points(
+                name,
+                query=models.TextQuery(text=question),
+                using="text",
+                query_filter=allowed,
+                limit=limit,
+                with_payload=False,
+            ).points
+            scores = {str(point.id): point.score for point in by_meaning}
+            missing = [point.id for point in by_keyword if str(point.id) not in scores]
+            if missing:
+                only = models.Filter(must=[models.HasIdCondition(has_id=missing)])
+                rest = self._client.query_points(
+                    name, query=vector, query_filter=only, limit=len(missing), with_payload=False
+                ).points
+                scores |= {str(point.id): point.score for point in rest}
+        return scores
+
+    def _delete(self, model: str, selector: models.PointsSelector) -> None:
+        with _reported():
+            if self._client.collection_exists(self._collection(model)):
+                self._client.delete(self._collection(model), selector, wait=True)
+
+    def _collection(self, model: str) -> str:
+        """One collection per embedding model, because vector sizes differ between models."""
+        readable = re.sub(r"[^a-z0-9]+", "-", model.lower())
+        return f"{self._prefix}-{readable}-{hashlib.sha256(model.encode()).hexdigest()[:8]}"
+
+    def _create_collection(self, model: str, vector_size: int) -> None:
+        name = self._collection(model)
+        with self._creating:
+            if self._client.collection_exists(name):
+                return
+            self._client.create_collection(
+                name,
+                vectors_config=models.VectorParams(
+                    size=vector_size, distance=models.Distance.COSINE
+                ),
+            )
+            for field in ("knowledge_base_id", "document_id"):
+                self._client.create_payload_index(name, field, models.PayloadSchemaType.INTEGER)
+            self._client.create_payload_index(
+                name,
+                "text",
+                models.TextIndexParams(
+                    type=models.TextIndexType.TEXT,
+                    stemmer=models.SnowballParams(
+                        type=models.Snowball.SNOWBALL, language=models.SnowballLanguage.ENGLISH
+                    ),
+                    stopwords=models.Language.ENGLISH,
+                    scoring=True,
+                ),
+            )
+
+
+def _equals(field: str, value: int) -> models.Condition:
+    return models.FieldCondition(key=field, match=models.MatchValue(value=value))

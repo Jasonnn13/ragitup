@@ -1,0 +1,14 @@
+{% extends "base_page.html" %}
+{% set tab = "Files" %}
+{% block head %}<script src="/static/htmx.min.js" defer></script>{% endblock %}
+{% block tab_content %}
+{% for problem in problems %}<p class="message problem" role="alert">{{ problem }}</p>{% endfor %}
+<form method="post" action="/knowledge/{{ base.id }}/files" enctype="multipart/form-data" class="stack">
+  <label>Add files
+    <input type="file" name="files" accept="{{ accept }}" aria-describedby="files-help" multiple required>
+    <small id="files-help">PDF with selectable text, Word (.docx) or plain text. Up to {{ max_megabytes }} MB each.</small>
+  </label>
+  <button>Add files</button>
+</form>
+{% include "file_list.html" %}
+{% endblock %}

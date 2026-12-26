@@ -19,7 +19,8 @@ class Config:
         hosts = os.environ.get("RAGITUP_ALLOWED_HOSTS") or "localhost,127.0.0.1"
         return cls(
             data_dir=Path(os.environ.get("RAGITUP_DATA_DIR", "data")),
-            qdrant_url=os.environ.get("RAGITUP_QDRANT_URL", "http://localhost:6333"),
+            # Not "localhost": on Windows that name adds a delay to every connection.
+            qdrant_url=os.environ.get("RAGITUP_QDRANT_URL", "http://127.0.0.1:6333"),
             # Docker Compose passes an empty string when the variable is not set.
             secret_key=os.environ.get("RAGITUP_SECRET_KEY") or None,
             allowed_hosts=tuple(host.strip() for host in hosts.split(",")),

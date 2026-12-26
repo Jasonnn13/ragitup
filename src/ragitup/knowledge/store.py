@@ -131,6 +131,14 @@ def get_chunk(db: sqlite3.Connection, chunk_id: int) -> sqlite3.Row | None:
     )
 
 
+def count_chunks_before(db: sqlite3.Connection, chunk: sqlite3.Row) -> int:
+    count: int = db.execute(
+        "SELECT count(*) FROM chunk WHERE document_id = ? AND position < ?",
+        (chunk["document_id"], chunk["position"]),
+    ).fetchone()[0]
+    return count
+
+
 def add_chunk(db: sqlite3.Connection, document_id: int, point_id: str, text: str) -> None:
     with db:
         db.execute(

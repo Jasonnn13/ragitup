@@ -237,6 +237,13 @@ def add_chunk(
     return _go(f"/documents/{document['id']}?page={_last_page(db, document['id'])}")
 
 
+@router.get("/passages/{chunk_id}")
+def show_chunk(db: Db, chunk: Chunk) -> Response:
+    """Open the page of the document that shows this passage."""
+    page = store.count_chunks_before(db, chunk) // PAGE_SIZE + 1
+    return _go(f"/documents/{chunk['document_id']}?page={page}#passage-{chunk['id']}")
+
+
 @router.post("/passages/{chunk_id}")
 def change_chunk(
     request: Request,

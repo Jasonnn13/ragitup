@@ -29,6 +29,8 @@ from ragitup.retrieval.index import Index
 from ragitup.sources import routes as sources
 from ragitup.sources.store import restart_interrupted
 from ragitup.sources.syncer import Syncer
+from ragitup.tracing import routes as tracing
+from ragitup.tracing.tracer import Tracer
 from ragitup.web import (
     PACKAGE,
     SECURITY_HEADERS,
@@ -64,7 +66,8 @@ def create_app(
             connection.close()
         with httpx.Client(transport=transport, timeout=60) as client:
             app.state.http = client
-            tools = Tools(files, app.state.vault, client, index, config.private_sites)
+            tracer = Tracer(app.state.vault, client)
+            tools = Tools(files, app.state.vault, client, index, config.private_sites, tracer)
             app.state.tools = tools
             app.state.worker = Worker(
                 config.database_path,
@@ -79,6 +82,7 @@ def create_app(
                 create=create_bot,
             )
             app.state.syncer = Syncer(config.database_path, tools)
+            tracer.start()
             app.state.worker.start()
             app.state.syncer.start()
             await app.state.bots.start()
@@ -88,6 +92,7 @@ def create_app(
                 await app.state.bots.stop()
                 app.state.syncer.stop()
                 app.state.worker.stop()
+                tracer.stop()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.config = config
@@ -98,6 +103,7 @@ def create_app(
     app.include_router(accounts.private)
     app.include_router(overview.router)
     app.include_router(providers.router)
+    app.include_router(tracing.router)
     app.include_router(knowledge.router)
     app.include_router(sources.router)
     app.include_router(assistants.router)

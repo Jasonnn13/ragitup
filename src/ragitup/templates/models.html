@@ -64,4 +64,8 @@
   </form>
   {% endif %}
 </section>
+<section>
+  <h2>Follow the answers</h2>
+  <p>{% if langfuse %}Every question is sent to <a href="/models/langfuse">Langfuse</a>.{% else %}<a href="/models/langfuse">Connect Langfuse</a> to see how each answer came about and how long it took.{% endif %}</p>
+</section>
 {% endblock %}

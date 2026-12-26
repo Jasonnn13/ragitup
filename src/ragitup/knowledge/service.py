@@ -20,6 +20,7 @@ from ragitup.providers import service as providers
 from ragitup.providers.client import ProviderError
 from ragitup.providers.store import get_default_models
 from ragitup.retrieval.index import Entry, Index, IndexUnavailable
+from ragitup.tracing.tracer import Tracer
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +31,7 @@ PARSERS = {"general": "General", "qa": "Questions and answers"}
 
 @dataclass(frozen=True)
 class Tools:
-    """What knowledge work needs besides the database."""
+    """What knowledge work and answers need besides the database."""
 
     files: Path
     vault: Vault
@@ -38,6 +39,7 @@ class Tools:
     index: Index
     # Host names in a private network from which data sources may read.
     private_sites: tuple[str, ...]
+    tracer: Tracer
 
 
 @dataclass(frozen=True)

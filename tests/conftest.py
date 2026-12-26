@@ -145,6 +145,13 @@ def assistant(builder: TestClient) -> TestClient:
     return builder
 
 
+def stored_data(config: Config) -> bytes:
+    """Return everything the app has saved, to check that a secret is not in it."""
+    # SQLite locks its "-shm" file, which Windows then refuses to read. It never holds any data.
+    files = [file for file in config.data_dir.rglob("*") if file.is_file()]
+    return b"".join(file.read_bytes() for file in files if not file.name.endswith("-shm"))
+
+
 def upload(client: TestClient, name: str, content: bytes) -> str:
     """Upload a file to knowledge base 1, wait until it is processed, and return the file list."""
     response = client.post("/knowledge/1/files", files={"files": (name, content)})

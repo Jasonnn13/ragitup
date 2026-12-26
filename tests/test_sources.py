@@ -22,7 +22,7 @@ from ragitup.sources.download import Downloader
 from ragitup.sources.origin import SourceError
 from ragitup.sources.sitemap import Sitemap
 from ragitup.sources.syncer import MAX_FAILURES_IN_A_ROW, Syncer
-from tests.conftest import Outside, ask, openrouter, passages, wait_for_files
+from tests.conftest import Outside, ask, openrouter, passages, stored_data, wait_for_files
 
 SITE = "https://www.example.com"
 SITEMAP = f"{SITE}/sitemap.xml"
@@ -515,8 +515,7 @@ def test_saved_token_is_used_and_never_shown(notion: TestClient, config: Config)
     assert notion.post("/sources/1", data=form).status_code == 303
     page = notion.get("/sources/1").text
     assert "Our wiki" in page and TOKEN not in page
-    for file in config.data_dir.glob("*.db*"):
-        assert TOKEN.encode() not in file.read_bytes()
+    assert TOKEN.encode() not in stored_data(config)
 
 
 def test_connection_test_does_not_wait_for_a_busy_server(notion: TestClient, world: World) -> None:

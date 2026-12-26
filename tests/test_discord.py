@@ -16,7 +16,7 @@ from ragitup.main import create_app
 from ragitup.publishing import discord_bot
 from ragitup.publishing.discord_bot import AnswerFunction, Bot, Bots, split_message
 from ragitup.retrieval.index import Index
-from tests.conftest import ADMIN, CONNECTION, DEFAULTS, FORM, LEAVE, Outside, upload
+from tests.conftest import ADMIN, CONNECTION, DEFAULTS, FORM, LEAVE, Outside, stored_data, upload
 
 TOKEN = "discord-token-for-tests"
 OTHER_TOKEN = "another-token-for-tests"
@@ -170,8 +170,7 @@ def test_bot_connects_again_after_a_restart_and_token_is_encrypted(
 ) -> None:
     save_token(client)
     eventually(lambda: tokens() == [TOKEN])
-    for file in config.data_dir.glob("ragitup.db*"):
-        assert TOKEN.encode() not in file.read_bytes()
+    assert TOKEN.encode() not in stored_data(config)
     FakeBot.running.clear()
     app = create_app(config, httpx.MockTransport(outside), index, FakeBot)
     with TestClient(app):

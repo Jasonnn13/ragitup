@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from ragitup.config import Config
 from ragitup.main import create_app
 from ragitup.retrieval.index import Index
-from tests.conftest import ADMIN, CONNECTION, DEFAULTS, KEY, Outside
+from tests.conftest import ADMIN, CONNECTION, DEFAULTS, KEY, Outside, stored_data
 
 
 def test_models_can_be_chosen_only_after_connecting(admin: TestClient) -> None:
@@ -79,7 +79,7 @@ def test_saved_key_never_appears_as_plain_text(
     caplog.set_level(logging.DEBUG)
     admin.post("/models/connection", data=CONNECTION)
     pages = admin.get("/models").text + admin.get("/").text
-    stored = b"".join(file.read_bytes() for file in config.data_dir.iterdir() if file.is_file())
+    stored = stored_data(config)
     assert b"OpenRouter" in stored
     assert KEY.encode() not in stored
     assert KEY not in pages

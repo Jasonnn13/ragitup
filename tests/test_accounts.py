@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from ragitup.accounts import service
 from ragitup.config import Config
 from ragitup.web import MAX_BODY_BYTES
-from tests.conftest import ADMIN
+from tests.conftest import ADMIN, stored_data
 
 PUBLIC = {
     "/static",
@@ -79,7 +79,7 @@ def test_session_expires(admin: TestClient, monkeypatch: pytest.MonkeyPatch) -> 
 def test_password_and_session_token_are_not_stored_as_plain_text(
     admin: TestClient, config: Config
 ) -> None:
-    stored = b"".join(file.read_bytes() for file in config.data_dir.iterdir() if file.is_file())
+    stored = stored_data(config)
     assert b"ada" in stored
     assert ADMIN["password"].encode() not in stored
     assert admin.cookies["ragitup_session"].encode() not in stored

@@ -29,6 +29,7 @@ A phase starts only when the previous one meets its exit criteria and the projec
 - [x] Phase 6: use a second hosted provider. Google Gemini answered questions about a real PDF correctly, with sources
 - [ ] Phase 6: use a local model server
 - [ ] Phase 6: send a question to a real Langfuse project
+- [ ] Phase 7: let a real model judge test answers
 
 ## Phase 1: Foundation
 
@@ -161,10 +162,10 @@ A phase starts only when the previous one meets its exit criteria and the projec
 
 **Goal:** a builder can measure how good the answers are, find out why one is bad, and keep the data tidy and safe.
 
-- [ ] Thumbs up and down in the test chat and on web pages, and a list of disliked answers
-- [ ] Test questions with the expected answer and file, also from a question that was really asked
-- [ ] Run all tests and score them: was the right file found, and is the answer correct
-- [ ] Compare the last 10 runs, and show the number of model requests before a run
+- [x] Thumbs up and down in the test chat and on web pages, and a list of disliked answers
+- [x] Test questions with the expected answer and file, also from a question that was really asked
+- [x] Run all tests and score them: was the right file found, and is the answer correct ([0022](decisions/0022-answer-model-judges-tests.md))
+- [x] Compare the last 10 runs, and show the number of model requests before a run
 - [ ] Explain step by step why an answer is bad, and suggest a fix
 - [ ] Delete one conversation, all of them, or automatically after a number of days
 - [ ] Back up and restore the database, files and search index in one file

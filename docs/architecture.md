@@ -4,7 +4,7 @@ This document describes the first version. The main choices link to their decisi
 
 RagItUp runs as two containers, started together with Docker Compose:
 
-- **App:** one Python process that serves the dashboard and the embedded chat, processes documents and syncs data sources in the background, and runs the Discord bot. Its data is in one SQLite file and a folder of uploaded files.
+- **App:** one Python process that serves the dashboard and the embedded chat, processes documents, syncs data sources and runs test questions in the background, and runs the Discord bot. Its data is in one SQLite file and a folder of uploaded files.
 - **Qdrant:** the search index over all knowledge.
 
 The only outside services it calls are the connected model providers, Discord, the connected data sources and, if connected, Langfuse.
@@ -18,6 +18,7 @@ flowchart LR
         Bot[Discord bot] --> Core
         Worker[Worker] --> Core
         Syncer --> Core
+        Tester --> Core
         Core --> Store[(SQLite and uploaded files)]
     end
     Discord <--> Bot
@@ -35,7 +36,7 @@ flowchart LR
 | Web and dashboard | FastAPI, Jinja2 templates, HTMX | [0005](decisions/0005-server-rendered-dashboard.md) |
 | Knowledge search | Qdrant server with qdrant-client, for vectors and keywords | [0006](decisions/0006-qdrant-for-knowledge-search.md) |
 | App data | SQLite | [0007](decisions/0007-sqlite-for-app-data.md) |
-| Background work | A job table, one worker thread and one sync thread inside the app | [0008](decisions/0008-single-app-process.md) |
+| Background work | A job table, and one thread each for files, syncs and tests inside the app | [0008](decisions/0008-single-app-process.md) |
 | Running it | Docker Compose | [0009](decisions/0009-docker-compose.md) |
 | Models | The providers' HTTP APIs, using httpx | [0018](decisions/0018-model-providers-over-http.md) |
 | File reading | pypdf, python-docx | |
@@ -48,7 +49,7 @@ Code is organized by feature. Each feature keeps its routes, logic and database 
 
 ```
 src/ragitup/
-  main.py         starts the web app, the worker, the sync and the Discord bot
+  main.py         starts the web app, the background threads and the Discord bot
   web.py          shared by all pages: templates, database access, request checks
   overview.py     start page with setup steps and service status
   config.py       reads settings from the environment
@@ -62,6 +63,7 @@ src/ragitup/
   knowledge/      knowledge bases, files, parsing, chunking, chunk editing
   retrieval/      Qdrant index, keyword scores, hybrid search and reranking
   assistants/     assistant settings, prompts, answers, conversations
+  testing/        test questions, runs, judging answers
   publishing/     widget, full-page chat, Discord channel
   sources/        data source settings, website and Notion readers, sync
   jobs/           job table and worker
@@ -88,8 +90,10 @@ SQLite is the source of truth:
 | `document` | File or synced page, its type, status and error. A synced page also has its source, its address, a hash of its text and a mark if the text is not processed yet |
 | `chunk` | Text, position in the document, enabled flag and the ID of its Qdrant entry |
 | `assistant`, `assistant_knowledge_base` | Assistant settings and the knowledge bases it may use |
-| `conversation`, `message` | Questions with their answers and an unanswered flag. A conversation knows its channel, and has a random token with which a visitor continues it |
+| `conversation`, `message` | Questions with their answers, an unanswered flag and a thumbs up or down. A conversation knows its channel, and has a random token with which a visitor continues it |
 | `citation` | The passages an answer refers to, with a copy of their text |
+| `test_question` | A question with its expected answer and, by name, the file it should come from |
+| `test_run`, `test_result` | The last 10 test runs of each assistant, with a copy of each test, the answer and the verdict |
 | `publication` | Whether an assistant is published, its public ID, look, allowed websites and question limit |
 | `discord_bot` | The encrypted bot token of an assistant |
 | `source`, `sync_run` | Data source settings with encrypted credentials, the time of the next sync, and the last 50 syncs of each source |
@@ -149,6 +153,17 @@ Keyword scores must be comparable between questions, or the similarity threshold
 
 The defaults are a threshold of 20%, a keyword weight of 30%, 64 candidates and the best 8 chunks. The dashboard's test search uses the same search. Its settings apply to that one test and are not saved.
 
+## How answers are tested
+
+A run asks all test questions of an assistant with its current settings, using the same answer function as every channel. Tests are not saved as conversations and not sent to Langfuse.
+
+1. Starting a run copies all tests into it. One thread checks one test at a time, so a run continues after a restart where it stopped.
+2. The right file was found if one of its passages was given to the answer model, whether or not the answer mentions it. The file is compared by name.
+3. The answer model compares the answer with the expected one ([0022](decisions/0022-answer-model-judges-tests.md)).
+4. After a temporary problem, the test is tried again after 5, 20 and 60 seconds. After three tests in a row that could not be checked, the run stops.
+
+A result counts as better or worse if the same, unchanged test had another verdict in the run before.
+
 ## Publishing
 
 An assistant answers outside the dashboard only while it is published. Every question from outside checks this again.
@@ -162,7 +177,7 @@ An assistant answers outside the dashboard only while it is published. Every que
 
 - **Sign-in:** passwords are hashed with Argon2. Sessions use `HttpOnly`, `SameSite` cookies, and the server stores only a hash of each session token. Sign-in checks one password at a time and pauses for 30 seconds after five failures.
 - **Requests from other websites:** refused for anything that changes data ([0010](decisions/0010-csrf-by-request-headers.md)). Only known host names are accepted.
-- **Published assistants:** have no sign-in and rely on the private network ([0014](decisions/0014-private-network-for-embedded-users.md)). Visitors see the text of cited passages, but no links to the dashboard and no technical errors. An hourly limit per assistant caps the cost.
+- **Published assistants:** have no sign-in and rely on the private network ([0014](decisions/0014-private-network-for-embedded-users.md)). Visitors see the text of cited passages, but no links to the dashboard and no technical errors. An hourly limit per assistant caps the cost. A visitor can rate only answers in a conversation whose token they have.
 - **Authorization:** checked on the server for every dashboard route, not only hidden in the page. Public are only sign-in, first-time setup, `/chat/…` and `/embed/…`.
 - **Credentials:** encrypted with `RAGITUP_SECRET_KEY` from `.env`, or with a key created on first start if none is set ([0009](decisions/0009-docker-compose.md)). If the key is lost, saved credentials have to be entered again. The dashboard shows only the first and last four characters of an API key.
 - **Network:** the app listens only on the same machine by default. Qdrant is reachable only from the app, and its port is not published.
@@ -175,11 +190,12 @@ An assistant answers outside the dashboard only while it is published. Every que
 ## Known limits
 
 - **Embeddings exist only in Qdrant.** If its data is lost, the index can be rebuilt from SQLite, but every chunk has to be embedded again, which costs money.
-- **One app process only.** The worker, the sync and the Discord bot must not run twice, so the app cannot be scaled across several processes or machines.
+- **One app process only.** The background threads and the Discord bot must not run twice, so the app cannot be scaled across several processes or machines.
 - **Sign-in can be blocked by others.** The pause after failed sign-ins applies to everyone, so someone who can reach the app can keep the admin from signing in. People who are already signed in are not affected. Revisit this when the app has more accounts.
 - **A file built to be slow can delay the others.** Reading a file has no time limit, and files are processed one at a time. The dashboard stays usable.
 - **A website sync reads every page every time.** Dates in sitemaps are often wrong, so they are not trusted. `robots.txt` is not checked, because the builder chooses the website.
 - **Some content is not synced:** pages that need a browser or a sign-in to show their text, and the properties, comments and files of Notion pages.
 - **The question limit restarts with the app.** It is counted in memory.
 - **Model types are guessed.** Most providers only list names, so a model with an unusual name can be missing or in the wrong list. It can be added by hand.
+- **Test verdicts can be wrong.** A model gives them, and a weak model judges weakly. The run shows the reason and both answers.
 - **Content leaves the machine.** Chunks and questions are sent to the model providers, unless all models run locally. If Langfuse is connected, full questions, passages and answers go there too.

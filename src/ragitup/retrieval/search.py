@@ -1,6 +1,7 @@
 import sqlite3
 from dataclasses import dataclass
 
+from ragitup.forms import FormError, whole_number
 from ragitup.providers.openrouter import OpenRouter
 from ragitup.retrieval.index import Index
 from ragitup.retrieval.keywords import important_words, keyword_score
@@ -25,6 +26,22 @@ class Passage:
     keyword_score: float
     # From the rerank model if there is one, otherwise the vector similarity.
     meaning_score: float
+
+
+def search_settings(
+    threshold: str, keyword_weight: str, candidates: str, top_n: str, rerank_model: str | None
+) -> Settings:
+    """Check settings from a form, where shares are whole percentages."""
+    settings = Settings(
+        threshold=whole_number("Lowest score", threshold, 0, 100) / 100,
+        keyword_weight=whole_number("Keyword weight", keyword_weight, 0, 100) / 100,
+        candidates=whole_number("Passages to compare", candidates, 1, 256),
+        top_n=whole_number("Passages to return", top_n, 1, 50),
+        rerank_model=rerank_model,
+    )
+    if settings.top_n > settings.candidates:
+        raise FormError("Compare at least as many passages as you return.")
+    return settings
 
 
 def search(

@@ -8,17 +8,18 @@ from fastapi.responses import RedirectResponse, Response
 from starlette.datastructures import UploadFile
 
 from ragitup.accounts.routes import require_account
+from ragitup.forms import FormError
 from ragitup.knowledge import parsing, service, store
-from ragitup.knowledge.service import KnowledgeError, Tools
+from ragitup.knowledge.service import Tools
 from ragitup.providers import service as providers
 from ragitup.providers.openrouter import ProviderError
 from ragitup.providers.store import get_default_models
 from ragitup.retrieval.index import IndexUnavailable
-from ragitup.retrieval.search import search
+from ragitup.retrieval.search import search, search_settings
 from ragitup.web import MAX_UPLOAD_BYTES, Db, templates
 
 PAGE_SIZE = 25
-PROBLEMS = (KnowledgeError, ProviderError, IndexUnavailable)
+PROBLEMS = (FormError, ProviderError, IndexUnavailable)
 TEST_DEFAULTS = {"threshold": "20", "keyword_weight": "30", "candidates": "64", "top_n": "8"}
 
 router = APIRouter(dependencies=[Depends(require_account)])
@@ -75,7 +76,7 @@ def show_bases(request: Request, db: Db) -> Response:
 def create_base(request: Request, db: Db, name: Text = "") -> Response:
     try:
         base_id = service.create_knowledge_base(db, name)
-    except KnowledgeError as error:
+    except FormError as error:
         return _bases_page(request, db, error=str(error), name=name)
     return _go(f"/knowledge/{base_id}")
 
@@ -97,7 +98,7 @@ def add_files(request: Request, db: Db, tools: ToolsDep, base: Base, files: Uplo
     for file in files:
         try:
             service.add_file(db, tools, base["id"], file.filename or "", file.file)
-        except KnowledgeError as error:
+        except FormError as error:
             problems.append(str(error))
     request.app.state.worker.wake()
     if problems or not files:
@@ -137,7 +138,7 @@ def save_settings(
     }
     try:
         service.save_settings(db, base["id"], **form)
-    except KnowledgeError as error:
+    except FormError as error:
         return _settings_page(request, base, form=form, error=str(error))
     return _go(f"/knowledge/{base['id']}/settings?saved=1")
 
@@ -187,11 +188,11 @@ def run_test(
         },
     }
     try:
-        settings = service.search_settings(
+        settings = search_settings(
             threshold, keyword_weight, candidates, top_n, ranking_model if rerank else None
         )
         if not question.strip():
-            raise KnowledgeError("Enter a question.")
+            raise FormError("Enter a question.")
         model = providers.open_saved(db, tools.vault, tools.http)
         context["passages"] = search(
             db, tools.index, model, [base["id"]], question.strip(), settings

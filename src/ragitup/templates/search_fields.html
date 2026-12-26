@@ -1,0 +1,15 @@
+<label>Lowest score (%)
+  <input name="threshold" type="number" min="0" max="100" value="{{ form.threshold }}" aria-describedby="threshold-help" required>
+  <small id="threshold-help">Passages below this are left out. Raise it if unrelated passages appear, lower it if good ones are missing.</small>
+</label>
+<label>Keyword weight (%)
+  <input name="keyword_weight" type="number" min="0" max="100" value="{{ form.keyword_weight }}" aria-describedby="weight-help" required>
+  <small id="weight-help">How much exact words count compared with meaning. Raise it for product codes and names.</small>
+</label>
+<label>Passages to compare
+  <input name="candidates" type="number" min="1" max="256" value="{{ form.candidates }}" aria-describedby="candidates-help" required>
+  <small id="candidates-help">How many likely passages are looked at closely. More is slower.</small>
+</label>
+<label>Passages to return
+  <input name="top_n" type="number" min="1" max="50" value="{{ form.top_n }}" required>
+</label>

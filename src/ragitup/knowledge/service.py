@@ -10,6 +10,7 @@ from typing import BinaryIO
 import httpx
 
 from ragitup.crypto import Vault
+from ragitup.forms import FormError, valid_name, whole_number
 from ragitup.jobs import store as jobs
 from ragitup.jobs.worker import JobFailed
 from ragitup.knowledge import chunking, parsing, store
@@ -17,18 +18,12 @@ from ragitup.providers import service as providers
 from ragitup.providers.openrouter import ProviderError
 from ragitup.providers.store import get_default_models
 from ragitup.retrieval.index import Entry, Index, IndexUnavailable
-from ragitup.retrieval.search import Settings
 
 logger = logging.getLogger(__name__)
 
-MAX_NAME = 100
 MAX_FILE_BYTES = 50 * 1024 * 1024
 MAX_CHUNK_CHARACTERS = 20_000
 PARSERS = {"general": "General", "qa": "Questions and answers"}
-
-
-class KnowledgeError(Exception):
-    """A problem the builder can fix. The message is shown on the page."""
 
 
 @dataclass(frozen=True)
@@ -44,11 +39,11 @@ class Tools:
 def create_knowledge_base(db: sqlite3.Connection, name: str) -> int:
     embedding_model = get_default_models(db).get("embedding")
     if embedding_model is None:
-        raise KnowledgeError("Choose the default models first, on the Models page.")
+        raise FormError("Choose the default models first, on the Models page.")
     try:
-        return store.add_knowledge_base(db, _valid_name(name), embedding_model)
+        return store.add_knowledge_base(db, valid_name(name), embedding_model)
     except sqlite3.IntegrityError as error:
-        raise KnowledgeError("There is already a knowledge base with this name.") from error
+        raise FormError("There is already a knowledge base with this name.") from error
 
 
 def save_settings(
@@ -61,12 +56,12 @@ def save_settings(
     delimiters: str,
 ) -> None:
     if parser not in PARSERS:
-        raise KnowledgeError("Choose how files are split.")
+        raise FormError("Choose how files are split.")
     ends = delimiters.split()
     if not ends or len(ends) > 20:
-        raise KnowledgeError("Enter 1 to 20 places to split at, separated by spaces.")
+        raise FormError("Enter 1 to 20 places to split at, separated by spaces.")
     settings: dict[str, str | int] = {
-        "name": _valid_name(name),
+        "name": valid_name(name),
         "parser": parser,
         "chunk_size": whole_number("Passage size", chunk_size, 50, 2048),
         "overlap": whole_number("Overlap", overlap, 0, 50),
@@ -75,7 +70,7 @@ def save_settings(
     try:
         store.update_knowledge_base(db, knowledge_base_id, settings)
     except sqlite3.IntegrityError as error:
-        raise KnowledgeError("There is already a knowledge base with this name.") from error
+        raise FormError("There is already a knowledge base with this name.") from error
 
 
 def delete_knowledge_base(db: sqlite3.Connection, tools: Tools, base: sqlite3.Row) -> None:
@@ -93,11 +88,11 @@ def add_file(
     name = PurePath(filename.replace("\\", "/")).name[-255:]
     kind = parsing.KINDS.get(PurePath(name).suffix.lower())
     if kind is None:
-        raise KnowledgeError(f"{name}: only PDF, Word (.docx) and text (.txt) files can be added.")
+        raise FormError(f"{name}: only PDF, Word (.docx) and text (.txt) files can be added.")
     size = content.seek(0, 2)
     content.seek(0)
     if size > MAX_FILE_BYTES:
-        raise KnowledgeError(f"{name}: the file is larger than {MAX_FILE_BYTES // 1024**2} MB.")
+        raise FormError(f"{name}: the file is larger than {MAX_FILE_BYTES // 1024**2} MB.")
     # The transaction ends after the file is saved, so the worker never sees a missing file.
     with db:
         document_id = store.add_document(db, knowledge_base_id, name, kind, size)
@@ -170,21 +165,6 @@ def delete_chunk(db: sqlite3.Connection, tools: Tools, chunk: sqlite3.Row) -> No
     store.delete_chunk(db, chunk["id"])
 
 
-def search_settings(
-    threshold: str, keyword_weight: str, candidates: str, top_n: str, rerank_model: str | None
-) -> Settings:
-    settings = Settings(
-        threshold=whole_number("Lowest score", threshold, 0, 100) / 100,
-        keyword_weight=whole_number("Keyword weight", keyword_weight, 0, 100) / 100,
-        candidates=whole_number("Passages to compare", candidates, 1, 256),
-        top_n=whole_number("Passages to return", top_n, 1, 50),
-        rerank_model=rerank_model,
-    )
-    if settings.top_n > settings.candidates:
-        raise KnowledgeError("Compare at least as many passages as you return.")
-    return settings
-
-
 def _split(document: sqlite3.Row, text: str) -> list[str]:
     if document["parser"] == "qa":
         chunks = chunking.split_questions(text)
@@ -221,25 +201,8 @@ def _file(tools: Tools, document_id: int) -> Path:
     return tools.files / str(document_id)
 
 
-def _valid_name(name: str) -> str:
-    name = name.strip()
-    if not name or len(name) > MAX_NAME:
-        raise KnowledgeError(f"Enter a name of 1 to {MAX_NAME} characters.")
-    return name
-
-
 def _valid_chunk(text: str) -> str:
     text = text.replace("\r\n", "\n").strip()
     if not text or len(text) > MAX_CHUNK_CHARACTERS:
-        raise KnowledgeError(f"Enter a passage of 1 to {MAX_CHUNK_CHARACTERS:,} characters.")
+        raise FormError(f"Enter a passage of 1 to {MAX_CHUNK_CHARACTERS:,} characters.")
     return text
-
-
-def whole_number(label: str, text: str, low: int, high: int) -> int:
-    try:
-        number = int(text)
-    except ValueError:
-        number = low - 1
-    if not low <= number <= high:
-        raise KnowledgeError(f"{label} must be a whole number from {low} to {high}.")
-    return number

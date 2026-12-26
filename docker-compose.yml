@@ -5,8 +5,9 @@ services:
     depends_on:
       - qdrant
     ports:
-      # Only this machine can open the app, because the first visitor creates the admin account.
-      - "127.0.0.1:${RAGITUP_PORT:-8000}:8000"
+      # By default only this machine can open the app, because the first visitor creates the
+      # admin account.
+      - "${RAGITUP_BIND:-127.0.0.1}:${RAGITUP_PORT:-8000}:8000"
     environment:
       RAGITUP_QDRANT_URL: http://qdrant:6333
       RAGITUP_SECRET_KEY: ${RAGITUP_SECRET_KEY:-}

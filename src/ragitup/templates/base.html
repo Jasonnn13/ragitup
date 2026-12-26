@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} | RagItUp</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body class="{% block layout %}with-nav{% endblock %}">
+  {% block nav %}
+  <header class="side">
+    <a class="brand" href="/">RagItUp</a>
+    <nav aria-label="Main">
+      {% for url, label in [("/", "Overview")] %}
+      <a href="{{ url }}" {% if request.url.path == url %}aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+    <form method="post" action="/logout">
+      <span>{{ request.state.username }}</span>
+      <button class="quiet">Sign out</button>
+    </form>
+  </header>
+  {% endblock %}
+  <main>
+    <h1>{{ self.title() }}</h1>
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

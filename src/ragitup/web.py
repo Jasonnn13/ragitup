@@ -1,0 +1,53 @@
+"""Pieces shared by every page: templates, the database dependency and request checks."""
+
+import sqlite3
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Annotated
+from urllib.parse import urlsplit
+
+from fastapi import Depends, Request
+from fastapi.templating import Jinja2Templates
+
+from ragitup.db import connect
+
+PACKAGE = Path(__file__).parent
+templates = Jinja2Templates(directory=PACKAGE / "templates")
+
+SECURITY_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    ),
+    "Referrer-Policy": "same-origin",
+    "X-Content-Type-Options": "nosniff",
+}
+
+
+class RedirectTo(Exception):
+    """Stops a request and sends the visitor to another page."""
+
+    def __init__(self, url: str) -> None:
+        self.url = url
+
+
+def get_db(request: Request) -> Iterator[sqlite3.Connection]:
+    connection = connect(request.app.state.config.database_path)
+    try:
+        yield connection
+    finally:
+        connection.close()
+
+
+Db = Annotated[sqlite3.Connection, Depends(get_db)]
+
+
+def is_cross_site(request: Request) -> bool:
+    """Tell whether another website caused this change request (CSRF)."""
+    if request.method in {"GET", "HEAD", "OPTIONS"}:
+        return False
+    fetch_site = request.headers.get("sec-fetch-site")
+    if fetch_site is not None:
+        return fetch_site not in {"same-origin", "none"}
+    # Browsers leave out Sec-Fetch-Site on plain HTTP addresses other than localhost.
+    origin = request.headers.get("origin")
+    return origin is not None and urlsplit(origin).netloc != request.headers.get("host")

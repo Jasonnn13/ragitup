@@ -33,7 +33,11 @@ files = ["src", "tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-filterwarnings = ["error"]
+filterwarnings = [
+    "error",
+    # Starlette's test client prefers httpx2. The app uses httpx, and both work.
+    "ignore:Using `httpx` with `starlette.testclient`",
+]
 
 [dependency-groups]
 dev = [

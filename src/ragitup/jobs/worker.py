@@ -1,12 +1,11 @@
 import logging
 import sqlite3
-import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
 
-from ragitup.db import connect
 from ragitup.jobs import store
+from ragitup.jobs.loop import Loop
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +21,7 @@ class JobFailed(Exception):
         self.temporary = temporary
 
 
-class Worker:
+class Worker(Loop):
     """Processes one document at a time in a background thread."""
 
     def __init__(
@@ -32,42 +31,11 @@ class Worker:
         report: Callable[[sqlite3.Connection, int, str, str], None],
     ) -> None:
         """report receives the document ID, its new status and a message."""
-        self._database = database
+        super().__init__(database, idle_seconds=2)
         self._process = process
         self._report = report
-        self._wake = threading.Event()
-        self._stopping = threading.Event()
-        self._thread = threading.Thread(target=self._run, name="worker", daemon=True)
-
-    def start(self) -> None:
-        self._thread.start()
-
-    def wake(self) -> None:
-        self._wake.set()
-
-    def stop(self) -> None:
-        self._stopping.set()
-        self._wake.set()
-        # Unfinished work stays in the job table and starts again next time.
-        self._thread.join(timeout=5)
-
-    def _run(self) -> None:
-        db = connect(self._database)
-        try:
-            while not self._stopping.is_set():
-                self._wake.clear()
-                try:
-                    worked = self.run_next(db)
-                except sqlite3.Error:
-                    logger.exception("The job table could not be used")
-                    worked = False
-                if not worked:
-                    self._wake.wait(timeout=2)
-        finally:
-            db.close()
 
     def run_next(self, db: sqlite3.Connection) -> bool:
-        """Run one job. Return False if there was nothing to do."""
         job = store.start_next(db, int(time.time()))
         if job is None:
             return False

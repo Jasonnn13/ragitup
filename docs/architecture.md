@@ -53,6 +53,7 @@ src/ragitup/
   db.py           opens the database and applies migrations
   migrations/     numbered SQL files
   crypto.py       encrypts and decrypts stored credentials
+  forms.py        checks for form fields that several features share
   accounts/       first-time setup, sign-in, sessions
   providers/      provider connections, default models, OpenRouter adapter
   knowledge/      knowledge bases, files, parsing, chunking, chunk editing
@@ -80,7 +81,8 @@ SQLite is the source of truth:
 | `document` | File or synced page, its type, status and error, and a content hash for synced pages |
 | `chunk` | Text, position in the document, enabled flag and the ID of its Qdrant entry |
 | `assistant`, `assistant_knowledge_base` | Assistant settings and the knowledge bases it may use |
-| `conversation`, `message` | Questions, answers, cited chunks and an unanswered flag |
+| `conversation`, `message` | Questions with their answers and an unanswered flag |
+| `citation` | The passages an answer refers to, with a copy of their text |
 | `channel` | Discord connection and its assistant |
 | `source`, `sync_run` | Data source connections and their sync history |
 | `job` | Documents that still have to be processed. A row is deleted when its work ends |
@@ -107,14 +109,14 @@ Each knowledge base uses one embedding model, because vectors from different mod
 
 ## How a question is answered
 
-1. For a follow-up question, multi-turn optimization can rewrite it to stand on its own.
+1. For a follow-up question, multi-turn optimization can rewrite it to stand on its own. This is one extra call to the LLM. Up to six earlier questions of the conversation are taken into account.
 2. The question is embedded with the model of each assigned knowledge base.
 3. Qdrant returns candidates from a keyword search and a vector search, filtered to enabled chunks in those knowledge bases. The app then checks them against SQLite.
 4. Both scores are scaled from 0 to 1 and combined: `keyword weight × keyword score + (1 − keyword weight) × vector score`. If a rerank model is set, its score replaces the vector score.
 5. Chunks below the similarity threshold are dropped, and the best Top N are kept.
 6. If nothing is left, the configured reply is returned without calling the LLM, and the question is marked as unanswered.
-7. Otherwise the numbered chunks go into the system prompt and the LLM's answer is streamed back.
-8. Citation numbers that do not match a supplied chunk are removed, and the message is saved with its sources.
+7. Otherwise the numbered chunks go into the system prompt and the LLM's answer is streamed back ([0012](decisions/0012-stream-answers-as-json-lines.md)). If the LLM finds no answer in the chunks, the configured reply is given as in step 6 ([0013](decisions/0013-model-marks-missing-answers.md)).
+8. Citation numbers that do not match a supplied chunk are removed, and the message is saved with its sources. An answer that fails halfway is not saved.
 
 Keyword scores must be comparable between questions, or the similarity threshold means nothing. Qdrant's BM25 score has no fixed range, so it only selects candidates. The keyword score is the share of the question's important words found in the chunk, ignoring common words and English word endings.
 
@@ -134,7 +136,7 @@ The Discord bot opens an outgoing connection, so it needs no public address. It 
 - **Credentials:** encrypted with `RAGITUP_SECRET_KEY` from `.env`, or with a key created on first start if none is set ([0009](decisions/0009-docker-compose.md)). If the key is lost, saved credentials have to be entered again.
 - **Network:** the app listens only on the same machine by default. Qdrant is reachable only from the app, and its port is not published.
 - **Uploads:** type and size are checked on the server, and the request size before anything is read. Reading a file has limits on pages, text and unpacked size. Files are never executed or served as web pages.
-- **Untrusted text:** document text could contain instructions aimed at the model. Assistants have no tools, so the worst result is a wrong answer. Answers are sanitized before display.
+- **Untrusted text:** document text could contain instructions aimed at the model. Assistants have no tools, so the worst result is a wrong answer. The rule to ignore requests in passages is always added to the system prompt. Answers are shown as plain text, never as HTML.
 - **Sitemap sync:** only fetches pages on the sitemap's own host, with limits on page count and size.
 - **Logs:** never contain keys, passwords, questions or answers.
 

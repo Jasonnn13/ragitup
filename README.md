@@ -2,7 +2,7 @@
 
 A self-hosted dashboard where non-technical people build a RAG assistant from their own documents and embed it in their own application.
 
-**Status:** early development. You can connect OpenRouter, add documents and test what a search finds in them. Assistants that answer questions come next; see the [roadmap](docs/roadmap.md).
+**Status:** early development. You can add documents and create assistants that answer from them with sources. Publishing an assistant in a web page or in Discord comes next; see the [roadmap](docs/roadmap.md).
 
 ## Try it
 
@@ -12,7 +12,8 @@ You need [Docker](https://docs.docker.com/get-docker/) and an [OpenRouter API ke
 2. Run `docker compose up`. The first start takes a few minutes.
 3. Open <http://localhost:8000> and create the admin account.
 4. Open **Models**, enter the OpenRouter key and choose the default models.
-5. Open **Knowledge**, create a knowledge base, add files and try **Test search**.
+5. Open **Knowledge**, create a knowledge base and add files.
+6. Open **Assistants**, create one and ask it something in **Test chat**.
 
 The text of your files and questions is sent to OpenRouter, which charges your account for it.
 

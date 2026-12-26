@@ -1,14 +1,14 @@
 # Roadmap
 
-**Current phase: 2, Knowledge.** Status: built, waiting for a test with a real OpenRouter key. The stack is described in [architecture.md](architecture.md).
+**Current phase: 3, Assistants.** Status: built, waiting for a test with a real OpenRouter key and one with a person who has not seen the app. The stack is described in [architecture.md](architecture.md).
 
 Phases 1 to 5 make up the first version: one complete path from content to a published assistant. The reasons behind the project are in [IDEA.md](../IDEA.md).
 
 | Phase | Result | Status |
 | --- | --- | --- |
 | 1. Foundation | An admin signs in and connects OpenRouter | Done, except for a test with a real OpenRouter key |
-| 2. Knowledge | Uploaded files become searchable passages | Current |
-| 3. Assistants | An assistant answers with sources | Planned |
+| 2. Knowledge | Uploaded files become searchable passages | Done, except for a test with a real OpenRouter key |
+| 3. Assistants | An assistant answers with sources | Current |
 | 4. Publishing | The assistant works in a web page and in Discord | Planned |
 | 5. Data sources | Content syncs from a website and Notion | Planned |
 
@@ -65,14 +65,14 @@ A phase starts only when the previous one meets its exit criteria and the projec
 
 **Goal:** a builder creates an assistant that answers from chosen knowledge and shows its sources.
 
-- [ ] Create, edit and delete assistants: name, avatar, description, greeting, knowledge bases and LLM
-- [ ] Simple form for purpose and tone, with every other setting under "Advanced"
-- [ ] Model settings: temperature, top P, presence penalty and frequency penalty
-- [ ] Answer settings: system prompt, prompt variables, reply when nothing is found, show citations
-- [ ] Retrieval settings for each assistant
-- [ ] Multi-turn optimization
-- [ ] Test chat with streamed answers and clickable citations
-- [ ] Save conversations and mark unanswered questions
+- [x] Create, edit and delete assistants: name, avatar, description, greeting, knowledge bases and LLM
+- [x] Simple form for purpose and tone, with every other setting under "Advanced"
+- [x] Model settings: temperature, top P, presence penalty and frequency penalty
+- [x] Answer settings: system prompt, prompt variables, reply when nothing is found, show citations
+- [x] Retrieval settings for each assistant
+- [x] Multi-turn optimization
+- [x] Test chat with streamed answers and clickable citations
+- [x] Save conversations and mark unanswered questions
 
 **Exit criteria**
 

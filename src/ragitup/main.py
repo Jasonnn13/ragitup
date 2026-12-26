@@ -95,6 +95,8 @@ def create_app(
             return PlainTextResponse(message, status_code=status)
         response = await call_next(request)
         response.headers.update(SECURITY_HEADERS)
+        # Browsers ask whether a page or style changed, so an update never mixes old and new.
+        response.headers["Cache-Control"] = "no-cache"
         return response
 
     # Without this, another website could point its own domain at this app (DNS rebinding).

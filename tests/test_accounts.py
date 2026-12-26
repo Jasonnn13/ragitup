@@ -115,6 +115,10 @@ def test_large_requests_are_refused_before_they_are_read(visitor: TestClient) ->
     assert visitor.post("/login", content=iter([b"x"])).status_code == 411
 
 
+def test_browser_checks_for_new_styles(visitor: TestClient) -> None:
+    assert visitor.get("/static/app.css").headers["cache-control"] == "no-cache"
+
+
 def test_repeated_failures_pause_sign_in(
     admin: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

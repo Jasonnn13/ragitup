@@ -98,3 +98,17 @@ def test_changes_from_our_own_pages_are_accepted(
     admin: TestClient, headers: dict[str, str]
 ) -> None:
     assert admin.post("/logout", headers=headers).status_code == 303
+
+
+def test_repeated_failures_pause_sign_in(
+    admin: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wrong = {**ADMIN, "password": "wrong"}
+    for _ in range(service.MAX_FAILURES):
+        assert "not correct" in admin.post("/login", data=wrong).text
+    assert "Too many failed attempts" in admin.post("/login", data=ADMIN).text
+    assert admin.get("/").status_code == 200
+
+    later = time.monotonic() + service.PAUSE_SECONDS + 1
+    monkeypatch.setattr(time, "monotonic", lambda: later)
+    assert admin.post("/login", data=ADMIN).status_code == 303

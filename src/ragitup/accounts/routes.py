@@ -36,13 +36,13 @@ def set_up(
     password: Annotated[str, Form()] = "",
 ) -> Response:
     try:
-        created = service.create_admin(db, username, password)
+        token = service.create_admin(db, username, password)
     except service.AccountError as error:
         context = {"min": service.MIN_PASSWORD, "username": username, "error": str(error)}
         return templates.TemplateResponse(request, "setup.html", context, status_code=400)
-    if not created:
+    if token is None:
         raise RedirectTo("/login")
-    return _start_session(request, service.sign_in(db, username, password))
+    return _start_session(request, token)
 
 
 @public.get("/login")
@@ -60,7 +60,7 @@ def log_in(
     password: Annotated[str, Form()] = "",
 ) -> Response:
     try:
-        token = service.sign_in(db, username, password)
+        token = service.sign_in(db, request.app.state.sign_in_guard, username, password)
     except service.AccountError as error:
         context = {"username": username, "error": str(error)}
         return templates.TemplateResponse(request, "login.html", context, status_code=400)

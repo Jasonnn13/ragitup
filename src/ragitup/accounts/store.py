@@ -5,15 +5,18 @@ def account_exists(db: sqlite3.Connection) -> bool:
     return db.execute("SELECT 1 FROM account").fetchone() is not None
 
 
-def add_first_account(db: sqlite3.Connection, username: str, password_hash: str) -> bool:
-    """Add the account only if there is none yet, so two setup requests cannot both succeed."""
+def add_first_account(db: sqlite3.Connection, username: str, password_hash: str) -> int | None:
+    """Add the account and return its ID, or None if there is one already.
+
+    One statement does both, so two setup requests cannot both succeed.
+    """
     with db:
         cursor = db.execute(
             "INSERT INTO account (username, password_hash)"
             " SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM account)",
             (username, password_hash),
         )
-    return cursor.rowcount == 1
+    return cursor.lastrowid if cursor.rowcount == 1 else None
 
 
 def find_account(db: sqlite3.Connection, username: str) -> sqlite3.Row | None:

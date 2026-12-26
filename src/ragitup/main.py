@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 from ragitup import overview
 from ragitup.accounts import routes as accounts
+from ragitup.accounts.service import SignInGuard
 from ragitup.config import Config
 from ragitup.crypto import open_vault
 from ragitup.db import connect, migrate
@@ -36,6 +37,7 @@ def create_app(
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.config = config
+    app.state.sign_in_guard = SignInGuard()
     app.mount("/static", StaticFiles(directory=PACKAGE / "static"), name="static")
     app.include_router(accounts.public)
     app.include_router(accounts.private)

@@ -26,7 +26,7 @@ A phase starts only when the previous one meets its exit criteria and the projec
 - [x] Build the dashboard layout and navigation
 - [x] Add an OpenRouter connection: name, API key, connection test
 - [x] Store credentials encrypted
-- [x] Choose the default LLM, embedding and rerank models from OpenRouter's lists
+- [x] Choose the default LLM, embedding and rerank models from OpenRouter's lists, free ones first, and try them
 - [x] Write `README.md`
 - [x] Add `.env.example`
 
@@ -44,8 +44,9 @@ A phase starts only when the previous one meets its exit criteria and the projec
 **Goal:** a builder uploads files and can see what the assistant will find in them.
 
 - [x] Create, rename and delete knowledge bases
-- [x] Upload PDF (with a text layer), Word and plain text files
+- [x] Upload PDF (with a text layer), Word, plain text, Markdown and CSV files
 - [x] Process files in the background, with a status and a readable error for each file
+- [x] Choose how files are split when creating a knowledge base
 - [x] General chunking: size, overlap and delimiters
 - [x] Q&A parsing: one chunk for each question and answer
 - [x] Embed chunks and index them in Qdrant for vector and keyword search
@@ -124,7 +125,7 @@ A phase starts only when the previous one meets its exit criteria and the projec
 Not scheduled. An item moves into a phase only by agreement. The full list of settings is in [IDEA.md](../IDEA.md#settings).
 
 - **Quality:** saved test questions, guided diagnosis of bad answers
-- **Parsing:** the remaining methods, heading-based chunking, sub-chunks, enrichment, table column roles, OCR, vision, audio, email
+- **Parsing:** Excel, PowerPoint and HTML files, the remaining methods, tables as separate passages, PDF reading options, file name weight, heading-based chunking, sub-chunks, enrichment, table column roles, OCR, vision, audio, email
 - **Retrieval:** metadata filters, keyword analysis, cross-language search, knowledge base priority, decision model
 - **Model providers:** Ollama, OpenAI, Anthropic, Google Gemini and other OpenAI-compatible services
 - **Data sources:** websites without a sitemap or behind a sign-in, properties of Notion database entries, files in Notion, Google Drive, GitHub, Slack, databases and the other RAGFlow sources

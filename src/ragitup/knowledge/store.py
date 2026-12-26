@@ -14,11 +14,13 @@ def get_knowledge_base(db: sqlite3.Connection, knowledge_base_id: int) -> sqlite
     return _one(db, "SELECT * FROM knowledge_base WHERE id = ?", (knowledge_base_id,))
 
 
-def add_knowledge_base(db: sqlite3.Connection, name: str, embedding_model: str) -> int:
+def add_knowledge_base(
+    db: sqlite3.Connection, name: str, embedding_model: str, parser: str = "general"
+) -> int:
     with db:
         cursor = db.execute(
-            "INSERT INTO knowledge_base (name, embedding_model) VALUES (?, ?)",
-            (name, embedding_model),
+            "INSERT INTO knowledge_base (name, embedding_model, parser) VALUES (?, ?, ?)",
+            (name, embedding_model, parser),
         )
     assert cursor.lastrowid is not None  # noqa: S101
     return cursor.lastrowid

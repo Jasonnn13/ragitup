@@ -11,7 +11,7 @@ You need [Docker](https://docs.docker.com/get-docker/) and an [OpenRouter API ke
 1. Clone this repository and open its folder.
 2. Run `docker compose up`. The first start takes a few minutes.
 3. Open <http://localhost:8000> and create the admin account.
-4. Open **Models**, enter the OpenRouter key and choose the default models.
+4. Open **Models**, enter the OpenRouter key and choose the default models. Free ones are at the top of each list.
 5. Open **Knowledge**, create a knowledge base and add files. Its **Sources** tab copies pages from a website or Notion and keeps them up to date.
 6. Open **Assistants**, create one and ask it something in **Test chat**.
 7. Open its **Publish** tab to get a link, a chat button for your website or a Discord bot.

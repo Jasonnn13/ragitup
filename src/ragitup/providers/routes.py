@@ -65,6 +65,25 @@ def save_defaults(
     return RedirectResponse("/models?notice=chosen", status_code=303)
 
 
+@router.post("/defaults/test")
+def test_defaults(
+    request: Request,
+    db: Db,
+    llm: Annotated[str, Form()] = "",
+    embedding: Annotated[str, Form()] = "",
+    rerank: Annotated[str, Form()] = "",
+) -> Response:
+    """Try the models in the form without saving them."""
+    state = request.app.state
+    chosen = {"llm": llm, "embedding": embedding, "rerank": rerank}
+    try:
+        client = service.open_saved(db, state.vault, state.http)
+        problems = service.try_models(client, service.list_models(client), chosen)
+    except ProviderError as error:
+        return _page(request, db, models_error=str(error), chosen=chosen)
+    return _page(request, db, chosen=chosen, problems=problems)
+
+
 def _page(request: Request, db: Db, **context: Any) -> Response:
     """Show the page. An error in the context makes it a 400 response."""
     failed = "connection_error" in context or "models_error" in context

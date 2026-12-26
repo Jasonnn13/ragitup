@@ -1,0 +1,9 @@
+{% macro model_options(models, chosen) %}
+{% if chosen and chosen not in models | map(attribute="id") %}<option value="{{ chosen }}" selected>{{ chosen }}</option>{% endif %}
+{% for label, group in [("Free", models | selectattr("free") | list), ("Paid", models | rejectattr("free") | list)] if group %}
+<optgroup label="{{ label }}">
+  {% for model in group %}<option value="{{ model.id }}"{% if model.id == chosen %} selected{% endif %}>{{ model.name }}</option>
+  {% endfor %}
+</optgroup>
+{% endfor %}
+{% endmacro %}

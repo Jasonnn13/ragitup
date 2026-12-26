@@ -54,6 +54,30 @@ def choose_default_models(
     provider = store.get_provider(db)
     if provider is None:
         raise ProviderError("Connect OpenRouter first.")
+    store.save_default_models(db, provider["id"], _checked(available, chosen))
+
+
+def try_models(
+    router: OpenRouter, available: dict[str, list[Model]], chosen: dict[str, str]
+) -> dict[str, str]:
+    """Send each chosen model a small request. Return the problems; "" means that it works."""
+    problems = {}
+    for model_type, model in _checked(available, chosen).items():
+        try:
+            if model_type == "llm":
+                list(router.chat(model, [{"role": "user", "content": "Say OK."}], {}))
+            elif model_type == "embedding":
+                router.embed(model, ["OK"], "query")
+            else:
+                router.rerank(model, "OK", ["OK"])
+            problems[model_type] = ""
+        except ProviderError as error:
+            problems[model_type] = str(error)
+    return problems
+
+
+def _checked(available: dict[str, list[Model]], chosen: dict[str, str]) -> dict[str, str]:
+    """Return the chosen models without the empty ones, if OpenRouter offers them all."""
     models = {}
     for model_type, label in LABELS.items():
         model = chosen[model_type].strip()
@@ -63,4 +87,4 @@ def choose_default_models(
             raise ProviderError(f"“{model}” is not in OpenRouter's list for “{label}”.")
         if model:
             models[model_type] = model
-    store.save_default_models(db, provider["id"], models)
+    return models

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "model_options.html" import model_options %}
 {% block title %}Models{% endblock %}
 {% set help = {
   "llm": "Writes the answers.",
@@ -27,26 +28,30 @@
   </form>
 </section>
 
-<section>
+<section id="defaults">
   <h2>Default models</h2>
   {% if not connected %}
   <p>Save the connection first. Then you can choose models here.</p>
   {% else %}
-  <p>Assistants use these models unless you choose others. Click a field and type to search the list.</p>
+  <p>Assistants use these models unless you choose others. The lists show what OpenRouter offers now.</p>
+  <p class="soft">Free models answer a limited number of requests per day, and some of their providers may train on what you send. You can forbid that in your OpenRouter privacy settings.</p>
   {% if models_error %}<p class="message problem" role="alert">{{ models_error }}</p>{% endif %}
   {% if available %}
   <form method="post" action="/models/defaults" class="stack">
     {% for type, label in labels.items() %}
     <label>{{ label }}
-      <input name="{{ type }}" list="{{ type }}-models" value="{{ chosen[type] }}" autocomplete="off" aria-describedby="{{ type }}-help" {% if type != "rerank" %}required{% endif %}>
+      <select name="{{ type }}" aria-describedby="{{ type }}-help" {% if type != "rerank" %}required{% endif %}>
+        <option value="">{{ "No ranking model" if type == "rerank" else "Choose a model" }}</option>
+        {{ model_options(available[type], chosen[type]) }}
+      </select>
       <small id="{{ type }}-help">{{ help[type] }}</small>
     </label>
-    <datalist id="{{ type }}-models">
-      {% for model in available[type] %}<option value="{{ model.id }}">{{ model.name }}</option>
-      {% endfor %}
-    </datalist>
+    {% if problems and type in problems %}<p class="{{ 'problem' if problems[type] else 'good' }}" role="status">{{ problems[type] or "This model works." }}</p>{% endif %}
     {% endfor %}
-    <button>Save default models</button>
+    <div class="actions">
+      <button>Save default models</button>
+      <button class="quiet" formaction="/models/defaults/test#defaults">Test these models</button>
+    </div>
   </form>
   {% endif %}
   {% endif %}

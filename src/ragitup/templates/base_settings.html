@@ -7,12 +7,7 @@
   <label>Name
     <input name="name" value="{{ form.name }}" maxlength="100" required>
   </label>
-  <label>How files are split
-    <select name="parser" aria-describedby="parser-help">
-      {% for value, label in parsers.items() %}<option value="{{ value }}" {% if form.parser == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
-    </select>
-    <small id="parser-help">General suits most files. Questions and answers keeps each pair together: write “Q: ...” and “A: ...”, or use a table with two columns.</small>
-  </label>
+  {% include "parser_field.html" %}
   <details>
     <summary>Advanced</summary>
     <div class="stack">

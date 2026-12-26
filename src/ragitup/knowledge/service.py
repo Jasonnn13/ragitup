@@ -52,12 +52,14 @@ class SyncedPage:
     text: str
 
 
-def create_knowledge_base(db: sqlite3.Connection, name: str) -> int:
+def create_knowledge_base(db: sqlite3.Connection, name: str, parser: str) -> int:
+    if parser not in PARSERS:
+        raise FormError("Choose how files are split.")
     embedding_model = get_default_models(db).get("embedding")
     if embedding_model is None:
         raise FormError("Choose the default models first, on the Models page.")
     try:
-        return store.add_knowledge_base(db, valid_name(name), embedding_model)
+        return store.add_knowledge_base(db, valid_name(name), embedding_model, parser)
     except sqlite3.IntegrityError as error:
         raise FormError("There is already a knowledge base with this name.") from error
 
@@ -103,7 +105,10 @@ def add_file(
     name = PurePath(filename.replace("\\", "/")).name[-255:]
     kind = parsing.KINDS.get(PurePath(name).suffix.lower())
     if kind is None:
-        raise FormError(f"{name}: only PDF, Word (.docx) and text (.txt) files can be added.")
+        raise FormError(
+            f"{name}: only PDF, Word (.docx), text (.txt), Markdown (.md) and CSV files"
+            " can be added."
+        )
     size = content.seek(0, 2)
     content.seek(0)
     if size > MAX_FILE_BYTES:

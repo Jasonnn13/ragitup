@@ -317,6 +317,9 @@ def test_every_provider_has_a_form(admin: TestClient, kind: str) -> None:
     [
         ("169.254.169.254", False),
         ("::ffff:169.254.169.254", False),
+        ("64:ff9b::a9fe:a9fe", False),
+        ("2002:a9fe:a9fe::1", False),
+        ("64:ff9b::5db8:d70e", True),
         ("fd00:ec2::254", False),
         ("0.0.0.0", False),  # noqa: S104
         ("127.0.0.1", True),
@@ -332,3 +335,19 @@ def test_cloud_metadata_is_not_a_model_server(
     assert response.status_code == (303 if allowed else 400)
     assert ("This address cannot be used" in response.text) is not allowed
     assert bool(outside.requests) is allowed
+
+
+def test_checked_name_is_the_one_that_is_connected_to(
+    admin: TestClient, outside: Outside, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    looked_up = []
+
+    def look_up(host: str, *args: object, **options: object) -> list[object]:
+        looked_up.append(host)
+        return [(0, 0, 0, "", ("169.254.169.254", 0))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", look_up)
+    # Python itself would look up "strasse.test" for this name, which is another server.
+    form = {**LOCAL, "base_url": "http://xn--strae-oqa.test/v1"}
+    assert admin.post("/models/new/compatible", data=form).status_code == 400
+    assert looked_up == ["xn--strae-oqa.test"]

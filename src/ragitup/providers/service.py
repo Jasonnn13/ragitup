@@ -18,6 +18,8 @@ MAX_MODEL = 200
 REQUIRED = {"llm", "embedding"}
 # Where cloud machines read their own credentials. The usual one, 169.254.169.254, is link-local.
 _METADATA = {ipaddress.ip_address("fd00:ec2::254"), ipaddress.ip_address("100.100.100.200")}
+# Wraps an IPv4 address. Some networks reach every IPv4 server this way, so look inside it.
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
 
 
 class ConnectionForm(BaseModel):
@@ -152,7 +154,12 @@ def _valid_url(text: str) -> str:
         raise problem from error
     if not url.host or url.userinfo or "?" in text or "#" in text:
         raise problem
-    if any(_is_forbidden(address) for address in _look_up(url.host)):
+    try:
+        # Not url.host, which can lead Python to another server than the one httpx connects to.
+        addresses = _look_up(url.raw_host.decode("ascii"))
+    except UnicodeError as error:
+        raise problem from error
+    if any(_is_forbidden(address) for address in addresses):
         raise FormError("This address cannot be used for a model server.")
     return text
 
@@ -162,14 +169,17 @@ def _look_up(host: str) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
     # is not noticed. Pin the IP as in sources/network.py when others than the admin can save one.
     try:
         found = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
-    except (OSError, UnicodeError):
+    except OSError:
         return []  # The connection test that follows explains it.
     return [ipaddress.ip_address(str(entry[4][0]).partition("%")[0]) for entry in found]
 
 
 def _is_forbidden(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
-        address = address.ipv4_mapped
+    if isinstance(address, ipaddress.IPv6Address):
+        if address in _NAT64:
+            address = ipaddress.IPv4Address(address.packed[-4:])
+        else:
+            address = address.ipv4_mapped or address.sixtofour or address
     return (
         address.is_link_local
         or address.is_multicast

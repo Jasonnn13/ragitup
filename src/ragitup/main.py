@@ -11,6 +11,7 @@ from qdrant_client import QdrantClient
 from ragitup import overview
 from ragitup.accounts import routes as accounts
 from ragitup.accounts.service import SignInGuard
+from ragitup.assistants import routes as assistants
 from ragitup.config import Config
 from ragitup.crypto import open_vault
 from ragitup.db import connect, migrate
@@ -75,6 +76,7 @@ def create_app(
     app.include_router(overview.router)
     app.include_router(providers.router)
     app.include_router(knowledge.router)
+    app.include_router(assistants.router)
 
     @app.exception_handler(RedirectTo)
     async def redirect(request: Request, exc: RedirectTo) -> Response:

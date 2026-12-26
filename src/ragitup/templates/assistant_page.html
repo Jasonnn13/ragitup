@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}{{ assistant.name }}{% endblock %}
+{% block above %}<p><a href="/assistants">All assistants</a></p>{% endblock %}
+{% block content %}
+{% set root = "/assistants/" ~ assistant.id %}
+<nav class="tabs" aria-label="Assistant">
+  {% for url, label in [(root, "Test chat"), (root ~ "/conversations", "Conversations"), (root ~ "/settings", "Settings")] %}
+  <a href="{{ url }}" {% if tab == label %}aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+{% block tab_content %}{% endblock %}
+{% endblock %}

@@ -1,0 +1,104 @@
+"""Answers a question from an assistant's knowledge. Every channel uses this."""
+
+import sqlite3
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+
+from ragitup.assistants import prompts
+from ragitup.providers.openrouter import OpenRouter, ProviderError
+from ragitup.providers.store import get_default_models
+from ragitup.retrieval.index import Index
+from ragitup.retrieval.search import Passage, Settings, search
+
+MODEL_OPTIONS = ("temperature", "top_p", "presence_penalty", "frequency_penalty")
+
+
+@dataclass(frozen=True)
+class Answer:
+    text: str
+    unanswered: bool = False
+    # The passages the answer refers to, by their number in the text.
+    sources: dict[int, Passage] = field(default_factory=dict)
+
+
+def answer(
+    db: sqlite3.Connection,
+    index: Index,
+    router: OpenRouter,
+    assistant: sqlite3.Row,
+    knowledge_base_ids: list[int],
+    history: list[prompts.Turn],
+    question: str,
+) -> Iterator[str | Answer]:
+    """Yield pieces of the answer as they are written, then the finished answer."""
+    defaults = get_default_models(db)
+    model = assistant["llm"] or defaults.get("llm")
+    if not model:
+        raise ProviderError("Choose the default models first, on the Models page.")
+
+    search_question = question
+    if history and assistant["multi_turn"]:
+        request = prompts.rewrite_messages(history, question)
+        search_question = "".join(router.chat(model, request, {"temperature": 0})).strip()
+
+    nothing_found = Answer(assistant["empty_reply"], unanswered=True)
+    settings = _search_settings(assistant, defaults.get("rerank"))
+    passages = search(db, index, router, knowledge_base_ids, search_question or question, settings)
+    if not passages:
+        yield nothing_found
+        return
+
+    messages = prompts.answer_messages(_system_prompt(assistant, passages), history, question)
+    options = {name: assistant[name] for name in MODEL_OPTIONS if assistant[name] is not None}
+    text = ""
+    shown = 0
+    for piece in router.chat(model, messages, options):
+        text += piece
+        # Hold back a possible NO_ANSWER, which must not appear on the page.
+        if not prompts.NO_ANSWER.startswith(text.strip()[: len(prompts.NO_ANSWER)]):
+            yield text[shown:]
+            shown = len(text)
+    if not text.strip():
+        raise ProviderError("The model sent an empty answer. Try again or choose another model.")
+
+    said_no = prompts.NO_ANSWER in text
+    text = text.replace(prompts.NO_ANSWER, "").strip()
+    if said_no and len(text) < 3:  # Some models add a full stop.
+        yield nothing_found
+        return
+    text = prompts.keep_citations(text, len(passages) if assistant["show_citations"] else 0)
+    sources = {number: passages[number - 1] for number in prompts.cited_numbers(text)}
+    yield Answer(text, sources=sources)
+
+
+def _system_prompt(assistant: sqlite3.Row, passages: list[Passage]) -> str:
+    knowledge = "\n\n".join(
+        f"[{number}] From “{passage.document_name}”:\n{passage.text}"
+        for number, passage in enumerate(passages, 1)
+    )
+    values = parse_variables(assistant["variables"]) | {
+        "name": assistant["name"],
+        "purpose": assistant["purpose"] or "Answer questions about the passages.",
+        "tone": assistant["tone"] or "Friendly and clear.",
+        "knowledge": knowledge,
+    }
+    return prompts.system_prompt(
+        assistant["system_prompt"], values, cite=bool(assistant["show_citations"])
+    )
+
+
+def _search_settings(assistant: sqlite3.Row, default_rerank_model: str | None) -> Settings:
+    rerank_model = assistant["rerank_model"] or default_rerank_model
+    return Settings(
+        threshold=assistant["threshold"] / 100,
+        keyword_weight=assistant["keyword_weight"] / 100,
+        candidates=assistant["candidates"],
+        top_n=assistant["top_n"],
+        rerank_model=rerank_model if assistant["rerank"] else None,
+    )
+
+
+def parse_variables(text: str) -> dict[str, str]:
+    """Read lines like "company = Acme"."""
+    pairs = (line.partition("=") for line in text.splitlines() if line.strip())
+    return {name.strip(): value.strip() for name, _, value in pairs}

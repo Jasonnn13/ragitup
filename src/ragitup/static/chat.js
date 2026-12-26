@@ -1,0 +1,78 @@
+// Sends a question and shows the answer while it is written.
+// The server sends one JSON object per line: {text}, then {html, conversation} or {error}.
+const chat = document.querySelector("#chat");
+const form = document.querySelector("#ask");
+const problem = document.querySelector("#chat-problem");
+const button = form.querySelector("button");
+
+async function* readLines(response) {
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let rest = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    const lines = (rest + value).split("\n");
+    rest = lines.pop();
+    for (const line of lines) yield JSON.parse(line);
+  }
+}
+
+async function ask(exchange) {
+  const answer = exchange.querySelector(".answer p");
+  const response = await fetch(form.action, { method: "POST", body: new URLSearchParams(new FormData(form)) });
+  if (response.redirected) {
+    location.reload(); // The sign-in has expired.
+    return;
+  }
+  if (!response.ok) throw new Error("The question could not be sent. Reload the page and try again.");
+  let started = false;
+  for await (const line of readLines(response)) {
+    if (line.error) throw new Error(line.error);
+    if (line.text) {
+      if (!started) answer.textContent = "";
+      answer.classList.remove("soft");
+      started = true;
+      answer.textContent += line.text;
+    }
+    if (line.html) {
+      exchange.outerHTML = line.html;
+      form.conversation.value = line.conversation;
+      history.replaceState(null, "", `?conversation=${line.conversation}`);
+      return;
+    }
+  }
+  throw new Error("The answer was cut off. Try again.");
+}
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const question = form.question.value;
+  if (!question.trim() || button.disabled) return;
+  const exchange = document.querySelector("#waiting").content.firstElementChild.cloneNode(true);
+  exchange.querySelector(".question").textContent = question;
+  chat.append(exchange);
+  exchange.scrollIntoView({ block: "nearest" });
+  button.disabled = true;
+  problem.hidden = true;
+  chat.setAttribute("aria-busy", "true");
+  try {
+    const sent = ask(exchange);
+    form.question.value = "";
+    await sent;
+  } catch (error) {
+    exchange.remove();
+    form.question.value = question;
+    problem.textContent = error instanceof TypeError ? "The connection to RagItUp was lost. Try again." : error.message;
+    problem.hidden = false;
+  } finally {
+    button.disabled = false;
+    chat.removeAttribute("aria-busy");
+    form.scrollIntoView({ block: "nearest" });
+    form.question.focus({ preventScroll: true });
+  }
+});
+
+chat.addEventListener("click", (event) => {
+  const link = event.target.closest(".cite");
+  if (link) document.querySelector(link.hash).open = true;
+});

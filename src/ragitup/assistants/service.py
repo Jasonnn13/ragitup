@@ -1,0 +1,189 @@
+import sqlite3
+from collections.abc import Iterator
+
+from pydantic import BaseModel
+
+from ragitup.assistants import prompts, store
+from ragitup.assistants.answering import Answer, answer, parse_variables
+from ragitup.forms import FormError, optional_decimal, valid_name
+from ragitup.knowledge.service import Tools
+from ragitup.knowledge.store import list_knowledge_bases
+from ragitup.providers import service as providers
+from ragitup.retrieval.search import search_settings
+
+MAX_QUESTION = 2000
+# Older questions are left out, so a long conversation does not get more and more expensive.
+MAX_HISTORY = 6
+TEXT_LIMITS = {
+    "avatar": ("Picture", 16),
+    "description": ("Description", 500),
+    "greeting": ("Greeting", 1000),
+    "purpose": ("Purpose", 2000),
+    "tone": ("Tone", 500),
+    "variables": ("Your own words", 5000),
+    "system_prompt": ("Instructions", 20_000),
+    "empty_reply": ("Reply when nothing is found", 1000),
+}
+
+
+class AssistantForm(BaseModel):
+    """The fields as text. An unchecked box is empty, like everything a browser leaves out."""
+
+    name: str = ""
+    avatar: str = ""
+    description: str = ""
+    greeting: str = ""
+    purpose: str = ""
+    tone: str = ""
+    knowledge: list[int] = []
+    llm: str = ""
+    temperature: str = ""
+    top_p: str = ""
+    presence_penalty: str = ""
+    frequency_penalty: str = ""
+    system_prompt: str = ""
+    variables: str = ""
+    empty_reply: str = ""
+    show_citations: str = ""
+    multi_turn: str = ""
+    threshold: str = ""
+    keyword_weight: str = ""
+    candidates: str = ""
+    top_n: str = ""
+    rerank: str = ""
+    rerank_model: str = ""
+
+
+NEW = AssistantForm(
+    greeting="Hello! What would you like to know?",
+    tone="Friendly and clear",
+    temperature="0.1",
+    system_prompt=prompts.DEFAULT_PROMPT,
+    empty_reply="I could not find an answer to that in my documents.",
+    show_citations="on",
+    multi_turn="on",
+    threshold="20",
+    keyword_weight="30",
+    candidates="64",
+    top_n="8",
+    rerank="on",
+)
+
+
+def form_of(db: sqlite3.Connection, assistant: sqlite3.Row) -> AssistantForm:
+    boxes = {"show_citations", "multi_turn", "rerank"}
+    fields: dict[str, str | list[int]] = {
+        name: ("on" if value else "") if name in boxes else "" if value is None else str(value)
+        for name, value in dict(assistant).items()
+        if name != "id"
+    }
+    fields["knowledge"] = store.assigned_knowledge(db, assistant["id"])
+    return AssistantForm.model_validate(fields)
+
+
+def save(
+    db: sqlite3.Connection, tools: Tools, assistant: sqlite3.Row | None, form: AssistantForm
+) -> int:
+    """Check and save the settings of a new or existing assistant. Return its ID."""
+    values = _checked(form)
+    known = {base["id"] for base in list_knowledge_bases(db)}
+    chosen = sorted(set(form.knowledge))
+    if not chosen or not known.issuperset(chosen):
+        raise FormError("Choose at least one knowledge base.")
+    for field, model_type in (("llm", "llm"), ("rerank_model", "rerank")):
+        model = str(values[field])
+        # A saved model is not checked again, so other settings can be saved while offline.
+        if model and (assistant is None or model != assistant[field]):
+            providers.open_saved(db, tools.vault, tools.http).require_model(model_type, model)
+    try:
+        return store.save_assistant(db, assistant["id"] if assistant else None, values, chosen)
+    except sqlite3.IntegrityError as error:
+        raise FormError("There is already an assistant with this name.") from error
+
+
+def ask(
+    db: sqlite3.Connection,
+    tools: Tools,
+    assistant: sqlite3.Row,
+    conversation_id: int | None,
+    question: str,
+) -> Iterator[str | sqlite3.Row]:
+    """Answer and save a question. Yield pieces of the answer, then the saved message."""
+    question = question.strip()
+    if not question or len(question) > MAX_QUESTION:
+        raise FormError(f"Enter a question of 1 to {MAX_QUESTION:,} characters.")
+    earlier = store.list_messages(db, conversation_id) if conversation_id else []
+    history = [
+        (message["question"], message["answer"]) for message in earlier if not message["unanswered"]
+    ]
+    pieces = answer(
+        db,
+        tools.index,
+        providers.open_saved(db, tools.vault, tools.http),
+        assistant,
+        store.assigned_knowledge(db, assistant["id"]),
+        history[-MAX_HISTORY:],
+        question,
+    )
+    for piece in pieces:
+        if isinstance(piece, Answer):
+            message_id = store.add_message(
+                db,
+                assistant["id"],
+                conversation_id,
+                question,
+                piece.text,
+                piece.unanswered,
+                piece.sources,
+            )
+            yield store.get_message(db, message_id)
+        else:
+            yield piece
+
+
+def _checked(form: AssistantForm) -> dict[str, store.Value]:
+    values: dict[str, store.Value] = {"name": valid_name(form.name)}
+    for field, (label, limit) in TEXT_LIMITS.items():
+        text = str(getattr(form, field)).replace("\r\n", "\n").strip()
+        if len(text) > limit:
+            raise FormError(f"{label} can have at most {limit:,} characters.")
+        values[field] = text
+    if not values["empty_reply"]:
+        raise FormError("Enter a reply for when nothing is found.")
+    _check_prompt(form.system_prompt, form.variables)
+    settings = search_settings(
+        form.threshold, form.keyword_weight, form.candidates, form.top_n, None
+    )
+    return values | {
+        "llm": form.llm.strip(),
+        "rerank_model": form.rerank_model.strip(),
+        "rerank": bool(form.rerank),
+        "temperature": optional_decimal("Temperature", form.temperature, 0, 2),
+        "top_p": optional_decimal("Top P", form.top_p, 0, 1),
+        "presence_penalty": optional_decimal("Presence penalty", form.presence_penalty, -2, 2),
+        "frequency_penalty": optional_decimal("Frequency penalty", form.frequency_penalty, -2, 2),
+        "show_citations": bool(form.show_citations),
+        "multi_turn": bool(form.multi_turn),
+        "threshold": int(form.threshold),
+        "keyword_weight": int(form.keyword_weight),
+        "candidates": settings.candidates,
+        "top_n": settings.top_n,
+    }
+
+
+def _check_prompt(system_prompt: str, variables: str) -> None:
+    for line in variables.splitlines():
+        name = line.partition("=")[0].strip()
+        if line.strip() and ("=" not in line or prompts.placeholders(f"{{{name}}}") != {name}):
+            raise FormError(
+                f"“{line.strip()}” must look like this: company = Acme."
+                " The name can have small letters, digits and _."
+            )
+    own = set(parse_variables(variables))
+    if taken := own & prompts.BUILT_IN:
+        raise FormError(f"“{min(taken)}” is already used by RagItUp. Choose another name.")
+    used = prompts.placeholders(system_prompt)
+    if "knowledge" not in used:
+        raise FormError("The instructions must contain {knowledge}, where the passages go.")
+    if unknown := used - own - prompts.BUILT_IN:
+        raise FormError(f"The instructions use {{{min(unknown)}}}, which is not defined.")

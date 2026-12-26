@@ -1,0 +1,107 @@
+{% extends "assistant_page.html" if assistant else "base.html" %}
+{% set tab = "Settings" %}
+{% block title %}{{ assistant.name if assistant else "New assistant" }}{% endblock %}
+{% block above %}<p><a href="/assistants">All assistants</a></p>{% endblock %}
+{% macro number(name, label, low, high, step, help) %}
+<label>{{ label }}
+  <input name="{{ name }}" type="number" min="{{ low }}" max="{{ high }}" step="{{ step }}" value="{{ form[name] }}" aria-describedby="{{ name }}-help">
+  <small id="{{ name }}-help">{{ help }}</small>
+</label>
+{% endmacro %}
+{% macro settings_form() %}
+{% if saved %}<p class="message good" role="status">Settings saved. The next question uses them.</p>{% endif %}
+{% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
+<form method="post" class="stack">
+  <label>Name
+    <input name="name" value="{{ form.name }}" maxlength="100" placeholder="HR helper" required>
+  </label>
+  <label>What is it for?
+    <textarea name="purpose" rows="3" maxlength="2000" placeholder="Helps new employees with questions about leave, expenses and equipment.">{{ form.purpose }}</textarea>
+  </label>
+  <label>How should it sound?
+    <input name="tone" value="{{ form.tone }}" maxlength="500">
+  </label>
+  <fieldset>
+    <legend>What may it use to answer?</legend>
+    {% for base in bases %}
+    <label class="check"><input type="checkbox" name="knowledge" value="{{ base.id }}" {% if base.id in form.knowledge or (not assistant and not error and bases | length == 1) %}checked{% endif %}> {{ base.name }}</label>
+    {% else %}
+    <p>First <a href="/knowledge">create a knowledge base</a>.</p>
+    {% endfor %}
+  </fieldset>
+  <details {% if error %}open{% endif %}>
+    <summary>Advanced</summary>
+    <div class="stack">
+      <h2>Appearance</h2>
+      <label>Picture
+        <input name="avatar" value="{{ form.avatar }}" maxlength="16" aria-describedby="avatar-help">
+        <small id="avatar-help">An emoji shown beside the greeting.</small>
+      </label>
+      <label>Description
+        <input name="description" value="{{ form.description }}" maxlength="500" aria-describedby="description-help">
+        <small id="description-help">Only for you, in the list of assistants.</small>
+      </label>
+      <label>Greeting
+        <textarea name="greeting" rows="2" maxlength="1000">{{ form.greeting }}</textarea>
+      </label>
+
+      <h2>Answers</h2>
+      <label>Instructions
+        <textarea name="system_prompt" rows="10" maxlength="20000" aria-describedby="prompt-help" required>{{ form.system_prompt }}</textarea>
+        <small id="prompt-help">What the answer model is told. {name}, {purpose} and {tone} are filled in from above, and {knowledge} with the passages found.</small>
+      </label>
+      <label>Your own words
+        <textarea name="variables" rows="3" maxlength="5000" placeholder="company = Acme" aria-describedby="variables-help">{{ form.variables }}</textarea>
+        <small id="variables-help">One per line. With “company = Acme”, {company} in the instructions becomes Acme.</small>
+      </label>
+      <label>Reply when nothing is found
+        <textarea name="empty_reply" rows="2" maxlength="1000" required>{{ form.empty_reply }}</textarea>
+      </label>
+      <label class="check"><input type="checkbox" name="show_citations" {% if form.show_citations %}checked{% endif %}> Show the sources of each answer</label>
+      <label class="check"><input type="checkbox" name="multi_turn" aria-describedby="multi-help" {% if form.multi_turn %}checked{% endif %}> Understand follow-up questions</label>
+      <small id="multi-help">Completes questions such as “And for managers?” before searching. Uses the answer model once more per follow-up.</small>
+
+      <h2>Answer model</h2>
+      {% if models_error %}<p class="message problem">{{ models_error }}</p>{% endif %}
+      <label>Model
+        <input name="llm" list="llm-models" value="{{ form.llm }}" placeholder="{{ defaults.llm }}" autocomplete="off" aria-describedby="llm-help">
+        <small id="llm-help">Leave empty to use the default model.</small>
+      </label>
+      <p class="soft">Leave a field below empty to let the model decide. Some models ignore these settings.</p>
+      {{ number("temperature", "Temperature", 0, 2, 0.01, "Higher gives more varied answers, lower more predictable ones. Keep it low for facts.") }}
+      {{ number("top_p", "Top P", 0, 1, 0.01, "Lower limits the model to its most likely words. Change this or the temperature, not both.") }}
+      {{ number("presence_penalty", "Presence penalty", -2, 2, 0.01, "Raise it if answers stay on one point for too long.") }}
+      {{ number("frequency_penalty", "Frequency penalty", -2, 2, 0.01, "Raise it if answers repeat the same words.") }}
+
+      <h2>Search</h2>
+      {% include "search_fields.html" %}
+      <label class="check"><input type="checkbox" name="rerank" {% if form.rerank %}checked{% endif %}> Use a ranking model{% if not defaults.rerank %}, if one is chosen{% endif %}</label>
+      <label>Ranking model
+        <input name="rerank_model" list="rerank-models" value="{{ form.rerank_model }}" placeholder="{{ defaults.rerank }}" autocomplete="off" aria-describedby="rerank-help">
+        <small id="rerank-help">Leave empty to use the default model.</small>
+      </label>
+      {% for type, list in models.items() %}
+      <datalist id="{{ type }}-models">
+        {% for model in list %}<option value="{{ model.id }}">{{ model.name }}</option>
+        {% endfor %}
+      </datalist>
+      {% endfor %}
+    </div>
+  </details>
+  <button>{{ "Save settings" if assistant else "Create assistant" }}</button>
+</form>
+{% endmacro %}
+{% block content %}
+{% if assistant %}{{ super() }}{% else %}{{ settings_form() }}{% endif %}
+{% endblock %}
+{% block tab_content %}
+{{ settings_form() }}
+<section>
+  <h2>Delete</h2>
+  <details>
+    <summary>Delete this assistant</summary>
+    <p>This deletes “{{ assistant.name }}” with all its conversations. Its knowledge bases stay. It cannot be undone.</p>
+    <form method="post" action="/assistants/{{ assistant.id }}/delete"><button class="danger">Delete assistant</button></form>
+  </details>
+</section>
+{% endblock %}

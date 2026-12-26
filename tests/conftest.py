@@ -33,6 +33,11 @@ def fake_vector(text: str) -> list[float]:
     return [value / length for value in vector]
 
 
+def chat_events(*pieces: str) -> str:
+    events = [json.dumps({"choices": [{"delta": {"content": piece}}]}) for piece in pieces]
+    return "".join(f"data: {event}\n\n" for event in [*events, "[DONE]"])
+
+
 def openrouter(request: httpx.Request) -> httpx.Response:
     if request.headers["authorization"] != f"Bearer {KEY}":
         return httpx.Response(401, json={"error": {"message": "User not found."}})
@@ -46,6 +51,8 @@ def openrouter(request: httpx.Request) -> httpx.Response:
     if path.endswith("/embeddings"):
         items = [{"index": n, "embedding": fake_vector(t)} for n, t in enumerate(body["input"])]
         return httpx.Response(200, json={"data": items[::-1]})
+    if path.endswith("/chat/completions"):
+        return httpx.Response(200, text=": OPENROUTER PROCESSING\n\n" + chat_events("Yes ", "[1]."))
     assert path.endswith("/rerank")
     # Prefers short texts, so a test can tell reranked results from others.
     scores = [{"index": n, "relevance_score": 1 / len(t)} for n, t in enumerate(body["documents"])]
@@ -127,10 +134,10 @@ def upload(client: TestClient, name: str, content: bytes) -> str:
     return wait_for_files(client)
 
 
-def wait_for_files(client: TestClient) -> str:
+def wait_for_files(client: TestClient, base: int = 1) -> str:
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
-        page: str = client.get("/knowledge/1/files").text
+        page: str = client.get(f"/knowledge/{base}/files").text
         if "hx-get" not in page:
             return page
         time.sleep(0.05)

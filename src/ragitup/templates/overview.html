@@ -13,6 +13,7 @@
       (connected, "/models", "Connect OpenRouter"),
       (models_chosen, "/models", "Choose the default models"),
       (has_files, "/knowledge", "Add files to a knowledge base"),
+      (has_assistant, "/assistants", "Create an assistant"),
     ] %}
     <li><a href="{{ url }}">{{ label }}</a> {% if done %}<span class="good">Done</span>{% else %}<span class="todo">To do</span>{% endif %}</li>
     {% endfor %}

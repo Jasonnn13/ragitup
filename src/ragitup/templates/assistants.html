@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Assistants{% endblock %}
+{% block content %}
+<p>An assistant answers questions from the knowledge bases you give it, and shows where each answer comes from.</p>
+{% if assistants %}
+<ul class="rows">
+  {% for assistant in assistants %}
+  <li>
+    <div class="file">
+      {% if assistant.avatar %}<span class="avatar" aria-hidden="true">{{ assistant.avatar }}</span>{% endif %}
+      <a href="/assistants/{{ assistant.id }}">{{ assistant.name }}</a>
+      {% if assistant.description %}<p class="soft">{{ assistant.description }}</p>{% endif %}
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% if ready %}
+<p><a class="button" href="/assistants/new">Create an assistant</a></p>
+{% else %}
+<p class="message">First <a href="/models">choose the default models</a> and <a href="/knowledge">create a knowledge base</a>.</p>
+{% endif %}
+{% endblock %}

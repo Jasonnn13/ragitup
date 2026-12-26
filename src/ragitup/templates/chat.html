@@ -1,0 +1,24 @@
+{% extends "assistant_page.html" %}
+{% set tab = "Test chat" %}
+{% block head %}<script src="/static/chat.js" defer></script>{% endblock %}
+{% block tab_content %}
+<div id="chat" role="log" aria-label="Conversation">
+  {% if assistant.greeting %}<p class="answer passage">{% if assistant.avatar %}<span class="avatar" aria-hidden="true">{{ assistant.avatar }}</span> {% endif %}{{ assistant.greeting }}</p>{% endif %}
+  {% for message, sources in exchanges %}{% include "exchange.html" %}{% endfor %}
+</div>
+<template id="waiting">
+  <article class="exchange">
+    <p class="question"></p>
+    <div class="answer"><p class="passage soft">Looking for an answer…</p></div>
+  </article>
+</template>
+<p id="chat-problem" class="message problem" role="alert" hidden></p>
+<form id="ask" method="post" action="/assistants/{{ assistant.id }}/chat" class="inline">
+  <input type="hidden" name="conversation" value="{{ conversation or '' }}">
+  <label>Question
+    <input name="question" maxlength="{{ max_question }}" autocomplete="off" autofocus required>
+  </label>
+  <button>Ask</button>
+</form>
+<p><a href="/assistants/{{ assistant.id }}">Start a new conversation</a></p>
+{% endblock %}

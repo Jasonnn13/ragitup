@@ -189,7 +189,10 @@ def sync(client: TestClient) -> str:
 
 
 def found(client: TestClient, question: str) -> str:
-    return " ".join(passages(ask(client, question, threshold="0")))
+    page = ask(client, question, threshold="0")
+    problem = re.search(r'role="alert">(.*?)<', page)
+    assert problem is None, problem
+    return " ".join(passages(page))
 
 
 def embedded(outside: Outside) -> int:

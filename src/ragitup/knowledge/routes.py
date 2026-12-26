@@ -144,6 +144,18 @@ def save_settings(
     return _go(f"/knowledge/{base['id']}/settings?saved=1")
 
 
+@router.post("/knowledge/{base_id}/model")
+def change_model(
+    request: Request, db: Db, tools: ToolsDep, base: Base, model: Text = ""
+) -> Response:
+    try:
+        service.change_model(db, tools, base, model)
+    except PROBLEMS as error:
+        return _settings_page(request, db, base, form=dict(base), error=str(error))
+    request.app.state.worker.wake()
+    return _go(f"/knowledge/{base['id']}")
+
+
 @router.post("/knowledge/{base_id}/delete")
 def delete_base(request: Request, db: Db, tools: ToolsDep, base: Base) -> Response:
     try:
@@ -334,6 +346,15 @@ def _settings_page(
 ) -> Response:
     search_model = model_label(db, base["embedding_model"])
     context |= {"base": base, "parsers": service.PARSERS, "search_model": search_model}
+    if store.can_change_model(db, base["id"]):
+        state = request.app.state
+        try:
+            models, context["models_problems"] = providers.open_saved(
+                db, state.vault, state.http
+            ).offered()
+            context["models"] = models["embedding"]
+        except ProviderError as error:
+            context["models_problems"] = [str(error)]
     status = 400 if "error" in context else 200
     return templates.TemplateResponse(request, "base_settings.html", context, status_code=status)
 

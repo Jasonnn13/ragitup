@@ -26,7 +26,8 @@ A phase starts only when the previous one meets its exit criteria and the projec
 - [ ] Phase 3: someone who has not seen the app builds an assistant in under 30 minutes
 - [ ] Phase 4: use a real Discord bot
 - [ ] Phase 5: sync a real Notion workspace
-- [ ] Phase 6: use a second hosted provider and a local model server
+- [x] Phase 6: use a second hosted provider. Google Gemini answered questions about a real PDF correctly, with sources
+- [ ] Phase 6: use a local model server
 - [ ] Phase 6: send a question to a real Langfuse project
 
 ## Phase 1: Foundation
@@ -144,6 +145,7 @@ A phase starts only when the previous one meets its exit criteria and the projec
 - [x] Show a saved key only masked
 - [x] Choose default models across all connections ([0019](decisions/0019-models-named-with-their-connection.md))
 - [x] Add a model that a provider does not list
+- [x] Change the search model of a knowledge base that has no passages yet ([0021](decisions/0021-search-model-changes-while-empty.md))
 - [x] Langfuse: host, keys and connection test ([0020](decisions/0020-langfuse-over-opentelemetry.md))
 - [x] Langfuse: send the passages, answer, models and times of each question
 

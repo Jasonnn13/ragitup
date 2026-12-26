@@ -93,6 +93,14 @@ def save_settings(
         raise FormError("There is already a knowledge base with this name.") from error
 
 
+def change_model(db: sqlite3.Connection, tools: Tools, base: sqlite3.Row, model: str) -> None:
+    """Use another search model, if there are no passages yet. Then process all files again."""
+    providers.open_saved(db, tools.vault, tools.http).require("embedding", model)
+    if not store.change_model(db, base["id"], model):
+        raise FormError("The search model can change only while there are no passages.")
+    process_again(db, store.list_document_ids(db, base["id"]))
+
+
 def delete_knowledge_base(db: sqlite3.Connection, tools: Tools, base: sqlite3.Row) -> None:
     # Qdrant goes first: if it is down, nothing is deleted and the builder can try again.
     tools.index.remove_knowledge_base(base["embedding_model"], base["id"])

@@ -1,6 +1,11 @@
 import sqlite3
 from typing import Any
 
+_UNUSED = (
+    "NOT EXISTS (SELECT 1 FROM document WHERE knowledge_base_id = knowledge_base.id"
+    " AND (id IN (SELECT document_id FROM chunk) OR id IN (SELECT document_id FROM job)))"
+)
+
 
 def list_knowledge_bases(db: sqlite3.Connection) -> list[sqlite3.Row]:
     return db.execute(
@@ -35,6 +40,19 @@ def update_knowledge_base(
             " overlap = :overlap, delimiters = :delimiters WHERE id = :id",
             {**settings, "id": knowledge_base_id},
         )
+
+
+def can_change_model(db: sqlite3.Connection, knowledge_base_id: int) -> bool:
+    """Tell whether nothing was embedded with the current model, or is about to be."""
+    query = f"SELECT 1 FROM knowledge_base WHERE id = ? AND {_UNUSED}"  # noqa: S608
+    return _one(db, query, (knowledge_base_id,)) is not None
+
+
+def change_model(db: sqlite3.Connection, knowledge_base_id: int, embedding_model: str) -> bool:
+    """Return whether the model was changed. See can_change_model."""
+    query = f"UPDATE knowledge_base SET embedding_model = ? WHERE id = ? AND {_UNUSED}"  # noqa: S608
+    with db:
+        return db.execute(query, (embedding_model, knowledge_base_id)).rowcount == 1
 
 
 def delete_knowledge_base(db: sqlite3.Connection, knowledge_base_id: int) -> None:

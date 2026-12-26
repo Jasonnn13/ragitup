@@ -301,3 +301,18 @@ def test_questions_and_answers_are_not_logged(
 )
 def test_only_citations_of_given_passages_are_kept(answer: str, expected: str) -> None:
     assert prompts.keep_citations(answer, 2) == expected
+
+
+def test_words_of_the_provider_are_shown_but_not_logged(
+    assistant: TestClient, outside: Outside, caplog: pytest.LogCaptureFixture
+) -> None:
+    def reply(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/completions"):
+            return httpx.Response(400, json={"error": {"message": "Bad input: vacation secret"}})
+        return openrouter(request)
+
+    outside.reply = reply
+    [last] = chat(assistant, "How many vacation days?")
+    assert "Bad input: vacation secret" in last["error"]
+    assert "could not be answered" in caplog.text
+    assert "vacation secret" not in caplog.text

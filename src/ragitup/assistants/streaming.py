@@ -40,7 +40,8 @@ def answer_lines(
         except FormError as error:
             yield _line(error=str(error))
         except (ProviderError, IndexUnavailable) as error:
-            logger.warning("A question could not be answered: %s", error)
+            # Not the provider's own words, which could repeat the question.
+            logger.warning("A question could not be answered: %s", error.args[0])
             yield _line(error=NOT_AVAILABLE if public else str(error))
         except Exception:
             logger.exception("A question could not be answered")

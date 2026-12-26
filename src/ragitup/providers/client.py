@@ -11,6 +11,7 @@ import httpx
 MODEL_TYPES = ("llm", "embedding", "rerank")
 # Seconds to wait for a connection, and for a list of models.
 CONNECT_TIMEOUT = 10
+MAX_REASON = 300
 
 # Providers rarely say what a model is for, but its name nearly always does.
 _WORDS = r"(?:^|[-_./: ])(?:{})(?:$|[-_./: ])"
@@ -25,11 +26,19 @@ _NOT_FOR_TEXT = re.compile(
 
 
 class ProviderError(Exception):
-    """A model provider could not be used. The message is shown on the page."""
+    """A model provider could not be used. The text is shown on the page.
 
-    def __init__(self, message: str, temporary: bool = False) -> None:
+    reason is the provider's own explanation. It could repeat what was sent, so logs use `message`.
+    """
+
+    def __init__(self, message: str, temporary: bool = False, reason: str = "") -> None:
         super().__init__(message)
+        self.message = message
         self.temporary = temporary
+        self.reason = reason
+
+    def __str__(self) -> str:
+        return f"{self.message} The provider says: “{self.reason}”" if self.reason else self.message
 
 
 class _NotAccepted(ProviderError):
@@ -148,6 +157,8 @@ class Client:
             with self._http.stream(
                 "POST", self._url(path), timeout=self._timeout(), **options
             ) as response:
+                if not response.is_success:
+                    response.read()
                 self._check_status(response)
                 for line in response.iter_lines():
                     # Other lines name the event or keep the connection open.
@@ -160,6 +171,8 @@ class Client:
                         yield self._piece(json.loads(data))
                     except (ValueError, KeyError, TypeError, AttributeError) as error:
                         raise self._unreadable("an answer") from error
+        except httpx.ReadTimeout as error:
+            raise self._too_slow() from error
         except httpx.HTTPError as error:
             raise ProviderError(
                 f"The connection to {self._name} was lost. Try again.", temporary=True
@@ -179,6 +192,8 @@ class Client:
             response = self._http.request(
                 method, self._url(path), headers=self._headers(), **options
             )
+        except httpx.ReadTimeout as error:
+            raise self._too_slow() from error
         except httpx.HTTPError as error:
             raise ProviderError(
                 f"{self._name} could not be reached. Check its address and this machine's"
@@ -192,7 +207,10 @@ class Client:
             raise self._unreadable("an answer") from error
 
     def _check_status(self, response: httpx.Response) -> None:
+        if response.is_success:
+            return
         status = response.status_code
+        reason = _reason(response, self._api_key)
         # Only lists are read with GET. Gemini answers 400 there when the key is wrong.
         is_list = response.request.method == "GET"
         if status in {401, 403} or (status == 400 and is_list):
@@ -200,29 +218,43 @@ class Client:
                 f"{self._name} did not accept this API key. Copy it again from the provider."
             )
         if status == 402:
-            raise ProviderError(f"Your {self._name} account has no credits left. Add some first.")
+            raise ProviderError(
+                f"Your {self._name} account has no credits left. Add some first.", reason=reason
+            )
         if status == 404 and is_list:
-            raise ProviderError(f"{self._name} was not found at this address. Check the address.")
+            raise ProviderError(
+                f"{self._name} was not found at this address. Check the address.", reason=reason
+            )
         if status == 404:
             raise ProviderError(
                 f"{self._name} cannot offer this model to your account. Choose another one, or"
-                " check your privacy settings there."
+                " check your privacy settings there.",
+                reason=reason,
             )
         if status == 429:
             raise ProviderError(
                 f"Too many requests to {self._name}. Wait a minute and try again. Free models"
                 " also have a limit per day.",
                 temporary=True,
+                reason=reason,
             )
         if status in {400, 422}:
             raise _NotAccepted(
-                f"{self._name} did not accept the request (HTTP {status}). Try another model."
+                f"{self._name} did not accept the request (HTTP {status}). Try another model.",
+                reason=reason,
             )
-        if not response.is_success:
-            raise ProviderError(
-                f"{self._name} answered with an error (HTTP {status}). Try again later.",
-                temporary=status >= 500,
-            )
+        raise ProviderError(
+            f"{self._name} answered with an error (HTTP {status}). Try again later.",
+            temporary=status >= 500,
+            reason=reason,
+        )
+
+    def _too_slow(self) -> ProviderError:
+        return ProviderError(
+            f"{self._name} did not answer in time. The model may be overloaded. Try again later or"
+            " choose another model.",
+            temporary=True,
+        )
 
     def _unreadable(self, what: str) -> ProviderError:
         return ProviderError(f"{self._name} sent {what} that could not be read.")
@@ -231,6 +263,26 @@ class Client:
         return ProviderError(
             "The model stopped before the answer was finished. Try again.", temporary=True
         )
+
+
+def _reason(response: httpx.Response, api_key: str) -> str:
+    """Return the provider's own explanation, shortened and without the key."""
+    try:
+        found = response.json()
+    except ValueError:
+        return ""
+    if isinstance(found, list) and found:
+        found = found[0]
+    # Providers write {"error": {"message": ...}}, {"error": ...}, {"message": ...} or a "detail".
+    for name in ("error", "message", "detail"):
+        if isinstance(found, dict):
+            found = found.get(name, found)
+    if not isinstance(found, str):
+        return ""
+    text = " ".join(found.split())
+    if api_key:
+        text = text.replace(api_key, "...")
+    return text if len(text) <= MAX_REASON else f"{text[:MAX_REASON]}..."
 
 
 def _type_of(model: str) -> str | None:

@@ -185,3 +185,56 @@ def test_redirect_does_not_receive_the_key() -> None:
     with pytest.raises(ProviderError, match="HTTP 302"):
         client("compatible", reply).check()
     assert hosts == ["models.test"]
+
+
+@pytest.mark.parametrize(
+    ("answer", "shown"),
+    [
+        ({"error": {"message": "DEGRADED function"}}, "The provider says: “DEGRADED function”"),
+        ([{"error": {"code": 400, "message": "Quota  used\nup"}}], "“Quota used up”"),
+        ({"error": "model not loaded"}, "“model not loaded”"),
+        ({"message": "too long"}, "“too long”"),
+        ({"detail": "no such model"}, "“no such model”"),
+        ({"message": "x" * 400}, "“" + "x" * 300 + "...”"),
+        ({"message": "your key k-secret is bad"}, "“your key ... is bad”"),
+        ({"detail": [{"loc": ["body"]}]}, "Try another model."),
+        ("text", "“text”"),
+    ],
+)
+def test_explanation_of_the_provider_is_shown(answer: Any, shown: str) -> None:
+    http = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(400, json=answer)))
+    failing = Client(http, "Acme", "http://models.test/v1", "k-secret")
+    for call in (
+        lambda: failing.embed("m", ["a"], "query"),
+        lambda: list(failing.chat("m", QUESTION, {})),
+    ):
+        with pytest.raises(ProviderError) as caught:
+            call()
+        assert str(caught.value).endswith(shown)
+        assert "The provider says" not in caught.value.args[0]
+
+
+def test_model_that_does_not_answer_is_not_called_unreachable() -> None:
+    def reply(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow", request=request)
+
+    slow = client("openrouter", reply)
+    for call in (lambda: slow.embed("m", ["a"], "query"), lambda: list(slow.chat("m", [], {}))):
+        with pytest.raises(ProviderError, match="did not answer in time") as caught:
+            call()
+        assert caught.value.temporary
+
+
+def test_gemini_lists_only_models_for_text() -> None:
+    names = ["gemini-flash-latest", "gemini-omni-1.2-flash", "gemini-4-live", "lyria-4", "aqa"]
+    names += ["nano-banana-pro-preview", "gemini-embedding-2", "gemma-4-31b-it"]
+    answer = {"data": [{"id": f"models/{name}"} for name in names]}
+    listed = client("gemini", lambda r: httpx.Response(200, json=answer)).list_models()
+    assert [model.id for model in listed["llm"]] == ["gemini-flash-latest", "gemma-4-31b-it"]
+    assert [model.id for model in listed["embedding"]] == ["gemini-embedding-2"]
+
+
+def test_gemini_leaves_out_the_first_number() -> None:
+    items = [{"embedding": [1.0]}, {"embedding": [2.0], "index": 1}]
+    gemini = client("gemini", lambda r: httpx.Response(200, json={"data": items}))
+    assert gemini.embed("m", ["a", "b"], "document") == [[1.0], [2.0]]

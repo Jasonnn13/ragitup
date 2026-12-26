@@ -11,7 +11,16 @@ from ragitup.db import connect
 from ragitup.jobs import store as jobs
 from ragitup.main import create_app
 from ragitup.retrieval.index import Index
-from tests.conftest import ADMIN, DEFAULTS, Outside, ask, passages, upload, wait_for_files
+from tests.conftest import (
+    ADMIN,
+    DEFAULTS,
+    Outside,
+    ask,
+    openrouter,
+    passages,
+    upload,
+    wait_for_files,
+)
 from tests.test_parsing import pdf_with_text, pdf_without_text, word_file
 
 SETTINGS = {
@@ -278,3 +287,43 @@ def test_long_file_list_is_split_into_pages(
     assert "Page 1 of 2" in page
     page = builder.get("/knowledge/1?page=2").text
     assert "first.txt" in page and "third.txt" not in page
+
+
+def test_search_model_can_change_until_there_are_passages(
+    builder: TestClient, outside: Outside
+) -> None:
+    builder.post("/models/connections/1/models", data={"type": "embedding", "model": "acme/new"})
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        if b'"acme/embed"' in request.content:
+            return httpx.Response(400, json={"error": {"message": "DEGRADED"}})
+        return openrouter(request)
+
+    outside.reply = reply
+    page = upload(builder, "rules.txt", RULES)
+    assert "The provider says: “DEGRADED”" in page
+    assert "Change search model" in builder.get("/knowledge/1/settings").text
+    unknown = builder.post("/knowledge/1/model", data={"model": "1:acme/unknown"})
+    assert "is not in the list" in unknown.text
+    # The failed file is processed again with the new model.
+    assert builder.post("/knowledge/1/model", data={"model": "1:acme/new"}).status_code == 303
+    assert "Ready" in wait_for_files(builder)
+    assert passages(ask(builder, "refunds"))
+
+    page = builder.get("/knowledge/1/settings").text
+    assert "acme/new (OpenRouter)" in page
+    assert "Change search model" not in page
+    outside.reply = openrouter
+    late = builder.post("/knowledge/1/model", data={"model": "1:acme/embed"})
+    assert "only while there are no passages" in late.text
+
+
+def test_search_model_cannot_change_during_processing(
+    builder: TestClient, outside: Outside
+) -> None:
+    outside.reply = lambda r: (
+        httpx.Response(503) if r.url.path.endswith("/embeddings") else openrouter(r)
+    )
+    builder.post("/knowledge/1/files", files={"files": ("rules.txt", RULES)})
+    response = builder.post("/knowledge/1/model", data={"model": "1:acme/embed"})
+    assert "only while there are no passages" in response.text

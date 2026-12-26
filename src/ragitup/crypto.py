@@ -30,6 +30,13 @@ class Vault:
             raise DecryptError from error
 
 
+def masked(secret: str) -> str:
+    """Return enough of a secret to recognize it, or "" if there is none."""
+    if not secret:
+        return ""
+    return f"{secret[:4]}********{secret[-4:]}" if len(secret) >= 16 else "********"
+
+
 def open_vault(secret: str | None, data_dir: Path) -> Vault:
     """Use the configured secret, or one that is created on first start and kept in data_dir."""
     if secret is None:

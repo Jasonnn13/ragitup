@@ -55,6 +55,7 @@ src/ragitup/
   migrations/     numbered SQL files
   crypto.py       encrypts and decrypts stored credentials
   forms.py        checks for form fields that several features share
+  addresses.py    checks the address of a service that the admin connects
   accounts/       first-time setup, sign-in, sessions
   providers/      provider connections, default models, one client per API format
   knowledge/      knowledge bases, files, parsing, chunking, chunk editing

@@ -1,25 +1,19 @@
-import ipaddress
 import re
-import socket
 import sqlite3
 
 import httpx
 from pydantic import BaseModel
 
-from ragitup.crypto import Vault
+from ragitup.addresses import valid_address
+from ragitup.crypto import Vault, masked
 from ragitup.forms import FormError, valid_name
 from ragitup.providers import store
 from ragitup.providers.catalog import PROVIDERS
 from ragitup.providers.client import ProviderError
 from ragitup.providers.models import LABELS, Models, open_client, read_key
 
-MAX_URL = 2000
 MAX_MODEL = 200
 REQUIRED = {"llm", "embedding"}
-# Where cloud machines read their own credentials. The usual one, 169.254.169.254, is link-local.
-_METADATA = {ipaddress.ip_address("fd00:ec2::254"), ipaddress.ip_address("100.100.100.200")}
-# Wraps an IPv4 address. Some networks reach every IPv4 server this way, so look inside it.
-_NAT64 = ipaddress.ip_network("64:ff9b::/96")
 
 
 class ConnectionForm(BaseModel):
@@ -49,7 +43,7 @@ def save_connection(
 ) -> None:
     """Check a new or changed connection with its provider, then save it."""
     name = valid_name(form.name)
-    base_url = _valid_url(form.base_url)
+    base_url = valid_address(form.base_url, example="https://models.example.com/v1")
     api_key = form.api_key.strip()
     if api_key and not re.fullmatch(r"[!-~]+", api_key):
         raise FormError("Enter the API key exactly as the provider shows it, without spaces.")
@@ -91,9 +85,7 @@ def masked_key(connection: sqlite3.Row, vault: Vault) -> str:
         key = read_key(connection, vault)
     except ProviderError:
         return "cannot be read"
-    if not key:
-        return ""
-    return f"{key[:4]}********{key[-4:]}" if len(key) >= 16 else "********"
+    return masked(key)
 
 
 def add_model(db: sqlite3.Connection, connection: sqlite3.Row, model_type: str, model: str) -> None:
@@ -140,49 +132,3 @@ def _without_empty(chosen: dict[str, str]) -> dict[str, str]:
         if not chosen[model_type].strip():
             raise FormError(f"Choose a model for “{LABELS[model_type]}”.")
     return {model_type: model.strip() for model_type, model in chosen.items() if model.strip()}
-
-
-def _valid_url(text: str) -> str:
-    """Private addresses are allowed, because model servers often run on the same machine."""
-    text = text.strip().rstrip("/")
-    problem = FormError("Enter an address such as https://models.example.com/v1.")
-    if len(text) > MAX_URL or not re.fullmatch(r"https?://[!-~]+", text):
-        raise problem
-    try:
-        url = httpx.URL(text)
-    except httpx.InvalidURL as error:
-        raise problem from error
-    if not url.host or url.userinfo or "?" in text or "#" in text:
-        raise problem
-    try:
-        # Not url.host, which can lead Python to another server than the one httpx connects to.
-        addresses = _look_up(url.raw_host.decode("ascii"))
-    except UnicodeError as error:
-        raise problem from error
-    if any(_is_forbidden(address) for address in addresses):
-        raise FormError("This address cannot be used for a model server.")
-    return text
-
-
-def _look_up(host: str) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
-    # shortcut: checked when saving, not for each request, so a name that later leads elsewhere
-    # is not noticed. Pin the IP as in sources/network.py when others than the admin can save one.
-    try:
-        found = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
-    except OSError:
-        return []  # The connection test that follows explains it.
-    return [ipaddress.ip_address(str(entry[4][0]).partition("%")[0]) for entry in found]
-
-
-def _is_forbidden(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    if isinstance(address, ipaddress.IPv6Address):
-        if address in _NAT64:
-            address = ipaddress.IPv4Address(address.packed[-4:])
-        else:
-            address = address.ipv4_mapped or address.sixtofour or address
-    return (
-        address.is_link_local
-        or address.is_multicast
-        or address.is_unspecified
-        or address in _METADATA
-    )

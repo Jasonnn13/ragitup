@@ -1,5 +1,5 @@
 {% set working = documents | selectattr("status", "in", ["waiting", "processing"]) | list %}
-<div id="files" {% if working %}hx-get="/knowledge/{{ base.id }}/files" hx-trigger="load delay:2s" hx-swap="outerHTML"{% endif %}>
+<div id="files" {% if working %}hx-get="/knowledge/{{ base.id }}/files?page={{ page }}" hx-trigger="load delay:2s" hx-swap="outerHTML"{% endif %}>
   {% if documents %}
   <ul class="rows">
     {% for document in documents %}
@@ -18,6 +18,13 @@
     </li>
     {% endfor %}
   </ul>
+  {% if pages > 1 %}
+  <nav class="tabs" aria-label="Pages">
+    {% if page > 1 %}<a href="/knowledge/{{ base.id }}?page={{ page - 1 }}">Previous</a>{% endif %}
+    <span>Page {{ page }} of {{ pages }}</span>
+    {% if page < pages %}<a href="/knowledge/{{ base.id }}?page={{ page + 1 }}">Next</a>{% endif %}
+  </nav>
+  {% endif %}
   {% else %}
   <p class="soft">No files yet.</p>
   {% endif %}

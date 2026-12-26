@@ -40,11 +40,18 @@ def delete_knowledge_base(db: sqlite3.Connection, knowledge_base_id: int) -> Non
         db.execute("DELETE FROM knowledge_base WHERE id = ?", (knowledge_base_id,))
 
 
-def list_documents(db: sqlite3.Connection, knowledge_base_id: int) -> list[sqlite3.Row]:
+def list_document_ids(db: sqlite3.Connection, knowledge_base_id: int) -> list[int]:
+    rows = db.execute("SELECT id FROM document WHERE knowledge_base_id = ?", (knowledge_base_id,))
+    return [row["id"] for row in rows]
+
+
+def list_documents(
+    db: sqlite3.Connection, knowledge_base_id: int, limit: int, offset: int
+) -> list[sqlite3.Row]:
     return db.execute(
         "SELECT document.*, (SELECT count(*) FROM chunk WHERE document_id = document.id) AS chunks"
-        " FROM document WHERE knowledge_base_id = ? ORDER BY id DESC",
-        (knowledge_base_id,),
+        " FROM document WHERE knowledge_base_id = ? ORDER BY id DESC LIMIT ? OFFSET ?",
+        (knowledge_base_id, limit, offset),
     ).fetchall()
 
 

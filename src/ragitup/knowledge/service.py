@@ -76,10 +76,9 @@ def save_settings(
 def delete_knowledge_base(db: sqlite3.Connection, tools: Tools, base: sqlite3.Row) -> None:
     # Qdrant goes first: if it is down, nothing is deleted and the builder can try again.
     tools.index.remove_knowledge_base(base["embedding_model"], base["id"])
-    documents = store.list_documents(db, base["id"])
+    document_ids = store.list_document_ids(db, base["id"])
     store.delete_knowledge_base(db, base["id"])
-    for document in documents:
-        _file(tools, document["id"]).unlink(missing_ok=True)
+    remove_files(tools, document_ids)
 
 
 def add_file(
@@ -110,7 +109,12 @@ def process_again(db: sqlite3.Connection, document_ids: list[int]) -> None:
 def delete_document(db: sqlite3.Connection, tools: Tools, document: sqlite3.Row) -> None:
     tools.index.remove_document(document["embedding_model"], document["id"])
     store.delete_document(db, document["id"])
-    _file(tools, document["id"]).unlink(missing_ok=True)
+    remove_files(tools, [document["id"]])
+
+
+def remove_files(tools: Tools, document_ids: list[int]) -> None:
+    for document_id in document_ids:
+        _file(tools, document_id).unlink(missing_ok=True)
 
 
 def process_document(db: sqlite3.Connection, tools: Tools, document_id: int) -> None:

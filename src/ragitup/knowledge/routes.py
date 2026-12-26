@@ -19,6 +19,7 @@ from ragitup.retrieval.search import search, search_settings
 from ragitup.web import MAX_UPLOAD_BYTES, Db, templates
 
 PAGE_SIZE = 25
+FILES_PER_PAGE = 100
 PROBLEMS = (FormError, ProviderError, IndexUnavailable)
 TEST_DEFAULTS = {"threshold": "20", "keyword_weight": "30", "candidates": "64", "top_n": "8"}
 
@@ -82,13 +83,13 @@ def create_base(request: Request, db: Db, name: Text = "") -> Response:
 
 
 @router.get("/knowledge/{base_id}")
-def show_files(request: Request, db: Db, base: Base) -> Response:
-    return _files_page(request, db, base)
+def show_files(request: Request, db: Db, base: Base, page: int = 1) -> Response:
+    return _files_page(request, db, base, page=page)
 
 
 @router.get("/knowledge/{base_id}/files")
-def show_file_list(request: Request, db: Db, base: Base) -> Response:
-    context = {"base": base, "documents": store.list_documents(db, base["id"])}
+def show_file_list(request: Request, db: Db, base: Base, page: int = 1) -> Response:
+    context = {"base": base, **_file_list(db, base, page)}
     return templates.TemplateResponse(request, "file_list.html", context)
 
 
@@ -108,7 +109,7 @@ def add_files(request: Request, db: Db, tools: ToolsDep, base: Base, files: Uplo
 
 @router.post("/knowledge/{base_id}/process")
 def process_all_files(request: Request, db: Db, base: Base) -> Response:
-    service.process_again(db, [row["id"] for row in store.list_documents(db, base["id"])])
+    service.process_again(db, store.list_document_ids(db, base["id"]))
     request.app.state.worker.wake()
     return _go(f"/knowledge/{base['id']}")
 
@@ -293,12 +294,28 @@ def _bases_page(request: Request, db: sqlite3.Connection, **context: Any) -> Res
     return templates.TemplateResponse(request, "knowledge.html", context, status_code=status)
 
 
+def _file_list(db: sqlite3.Connection, base: sqlite3.Row, page: int) -> dict[str, Any]:
+    page = min(max(page, 1), 1_000_000)
+    total = len(store.list_document_ids(db, base["id"]))
+    return {
+        "documents": store.list_documents(
+            db, base["id"], FILES_PER_PAGE, (page - 1) * FILES_PER_PAGE
+        ),
+        "page": page,
+        "pages": max(1, -(-total // FILES_PER_PAGE)),
+    }
+
+
 def _files_page(
-    request: Request, db: sqlite3.Connection, base: sqlite3.Row, problems: list[str] | None = None
+    request: Request,
+    db: sqlite3.Connection,
+    base: sqlite3.Row,
+    page: int = 1,
+    problems: list[str] | None = None,
 ) -> Response:
     context = {
         "base": base,
-        "documents": store.list_documents(db, base["id"]),
+        **_file_list(db, base, page),
         "problems": problems or [],
         "accept": ",".join(parsing.KINDS),
         "max_megabytes": service.MAX_FILE_BYTES // 1024**2,

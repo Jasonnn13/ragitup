@@ -51,7 +51,7 @@ Code is organized by feature. Each feature keeps its routes, logic and database 
 src/ragitup/
   main.py         starts the web app, the background threads and the Discord bot
   web.py          shared by all pages: templates, database access, request checks
-  overview.py     start page with setup steps and service status
+  overview.py     start page: setup steps, then a question box and what needs attention
   config.py       reads settings from the environment
   db.py           opens the database and applies migrations
   migrations/     numbered SQL files
@@ -68,7 +68,7 @@ src/ragitup/
   sources/        data source settings, website and Notion readers, sync
   jobs/           job table and worker
   tracing/        Langfuse settings, recording and sending the steps of a question
-  templates/      HTML pages
+  templates/      HTML pages, all based on base.html (layout: decision 0023)
   static/         styles and scripts
 tests/
 ```

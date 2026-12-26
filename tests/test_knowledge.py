@@ -38,6 +38,15 @@ def test_bad_names_are_explained(builder: TestClient, name: str, message: str) -
     assert message in response.text
 
 
+def test_splitting_is_chosen_with_the_first_settings(builder: TestClient) -> None:
+    form = {"name": "FAQ", "parser": "qa"}
+    assert builder.post("/knowledge", data=form).status_code == 303
+    assert '<option value="qa" selected>' in builder.get("/knowledge/2/settings").text
+    response = builder.post("/knowledge", data={**form, "parser": "other"})
+    assert response.status_code == 400
+    assert "Choose how files are split" in response.text
+
+
 def test_files_are_not_read_before_the_sign_in_check(builder: TestClient) -> None:
     # Reading this broken form would answer with 400.
     broken = {"content": b"x", "headers": {"Content-Type": "multipart/form-data"}}

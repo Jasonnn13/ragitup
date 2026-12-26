@@ -15,8 +15,9 @@
   {% if ready %}
   <form method="post" action="/knowledge" class="stack">
     <label>Name
-      <input name="name" value="{{ name }}" maxlength="100" placeholder="Employee handbook" required>
+      <input name="name" value="{{ form.name }}" maxlength="100" placeholder="Employee handbook" required>
     </label>
+    {% include "parser_field.html" %}
     <button>Create knowledge base</button>
   </form>
   {% else %}

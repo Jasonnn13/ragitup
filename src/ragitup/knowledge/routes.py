@@ -74,11 +74,11 @@ def show_bases(request: Request, db: Db) -> Response:
 
 
 @router.post("/knowledge")
-def create_base(request: Request, db: Db, name: Text = "") -> Response:
+def create_base(request: Request, db: Db, name: Text = "", parser: Text = "general") -> Response:
     try:
-        base_id = service.create_knowledge_base(db, name)
+        base_id = service.create_knowledge_base(db, name, parser)
     except FormError as error:
-        return _bases_page(request, db, error=str(error), name=name)
+        return _bases_page(request, db, error=str(error), form={"name": name, "parser": parser})
     return _go(f"/knowledge/{base_id}")
 
 
@@ -289,7 +289,9 @@ def _bases_page(request: Request, db: sqlite3.Connection, **context: Any) -> Res
     context |= {
         "bases": store.list_knowledge_bases(db),
         "ready": "embedding" in get_default_models(db),
+        "parsers": service.PARSERS,
     }
+    context.setdefault("form", {"name": "", "parser": "general"})
     status = 400 if "error" in context else 200
     return templates.TemplateResponse(request, "knowledge.html", context, status_code=status)
 

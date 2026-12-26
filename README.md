@@ -21,6 +21,8 @@ The text of your files, synced pages and questions is sent to the providers of t
 
 Your data is kept in Docker volumes when you stop or update the app. To stop it, run `docker compose down`. **Adding `-v` to that command deletes all data.**
 
+Earlier versions kept their data in an SQLite file. The first start of this version copies it into the new database and leaves the file unchanged.
+
 ## Settings
 
 All settings are optional. To change one, copy `.env.example` to `.env` and edit it there, then run `docker compose up` again.
@@ -30,6 +32,7 @@ All settings are optional. To change one, copy `.env.example` to `.env` and edit
 | `RAGITUP_PORT` | `8000` | Port on this machine where the app opens |
 | `RAGITUP_BIND` | `127.0.0.1` | Network address the app listens on. `0.0.0.0` opens it to your network |
 | `RAGITUP_SECRET_KEY` | created on first start | Encrypts saved API keys and tokens. Use at least 32 random characters |
+| `RAGITUP_DATABASE_PASSWORD` | `ragitup` | Password of the database, which only the app can reach. Set it before the first start, because it does not change an existing database |
 | `RAGITUP_ALLOWED_HOSTS` | `localhost,127.0.0.1` | Host names that may be used to open the app, separated by commas |
 | `RAGITUP_PRIVATE_SITES` | none | Host names in your private network that website sources may read, separated by commas |
 
@@ -69,11 +72,12 @@ You need [uv](https://docs.astral.sh/uv/) and Docker.
 
 ```bash
 uv sync
-docker run --rm -p 127.0.0.1:6333:6333 qdrant/qdrant:v1.21.0
+docker run --rm -d -p 127.0.0.1:6333:6333 qdrant/qdrant:v1.21.0
+docker run --rm -d -p 127.0.0.1:5432:5432 -e POSTGRES_USER=ragitup -e POSTGRES_PASSWORD=ragitup postgres:17-alpine
 uv run uvicorn --factory ragitup.main:create_app --reload
 ```
 
-Without Docker Compose, the app stores its data in `data/`. Two more variables apply: `RAGITUP_DATA_DIR` and `RAGITUP_QDRANT_URL`.
+Without Docker Compose, the app stores uploaded files in `data/`. These two containers lose their data when they stop. Three more variables apply: `RAGITUP_DATA_DIR`, `RAGITUP_DATABASE_URL` and `RAGITUP_QDRANT_URL`.
 
 Run all checks before committing:
 
@@ -84,7 +88,7 @@ uv run mypy
 uv run pytest
 ```
 
-The tests need Qdrant on `127.0.0.1:6333`, started as shown above. They use stand-ins for model providers, Langfuse, Discord, websites and Notion. To check search quality with real models of OpenRouter, set `RAGITUP_TEST_OPENROUTER_KEY` and run `uv run pytest tests/test_search.py`. It uses a free embedding model unless `RAGITUP_TEST_EMBEDDING` names another one.
+The tests need Qdrant and PostgreSQL, started as shown above. They use stand-ins for model providers, Langfuse, Discord, websites and Notion. To check search quality with real models of OpenRouter, set `RAGITUP_TEST_OPENROUTER_KEY` and run `uv run pytest tests/test_search.py`. It uses a free embedding model unless `RAGITUP_TEST_EMBEDDING` names another one.
 
 ## Documentation
 

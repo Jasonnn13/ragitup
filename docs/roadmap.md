@@ -44,9 +44,10 @@ Requested by the project owner during phase 7 and done before the rest of that p
 
 Requested by the project owner during phase 7. The rest of that phase waits for it, so nothing is written for SQLite and then ported.
 
-- [ ] PostgreSQL instead of SQLite for accounts, settings, passages, conversations and tests
+- [x] PostgreSQL instead of SQLite for accounts, settings, passages, conversations and tests ([0024](decisions/0024-postgresql-for-app-data.md))
 - [ ] A bucket in SeaweedFS instead of a folder for uploaded files and synced pages
-- [ ] Copy the data of an existing installation, so saved API keys keep working
+- [x] Copy the database of an existing installation, so saved API keys keep working
+- [ ] Copy the files of an existing installation into the bucket
 
 **Exit criteria**
 

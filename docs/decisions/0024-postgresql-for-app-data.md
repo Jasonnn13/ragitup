@@ -1,0 +1,21 @@
+# 0024: PostgreSQL for app data
+
+- **Status:** accepted
+- **Context:** The project owner wants the app's data in a database server that is part of the Docker setup. Until now it was one SQLite file ([0007](0007-sqlite-for-app-data.md)). `docker compose up` must keep working on a fresh clone without editing any file ([0009](0009-docker-compose.md)), and an existing installation must keep its data.
+- **Decision:** Run PostgreSQL 17 as a third container, and use it through psycopg with a connection pool. Keep the SQL in the `store.py` files and the numbered migrations. On the first start, copy the data of an existing SQLite file, whose schema must be the last one.
+- **Why:**
+  - Several writes can happen at the same time, so a sync or a test run does not hold up the pages.
+  - Common tools can open, back up and restore the database while the app is running.
+  - psycopg is the standard driver. The code already used plain SQL, so only the dialect had to change.
+- **Rejected alternatives:**
+  - **Keep SQLite:** no extra container and fast enough at this size, but not what the owner wants.
+  - **An ORM such as SQLAlchemy:** hides the dialect, but means rewriting every query for a database that is not expected to change again.
+  - **asyncpg:** fast, but asynchronous only, while the app's features and background threads are not.
+  - **A separate tool for copying the old data:** a step that people can forget or do in the wrong order.
+- **Consequences:**
+  - One more container, about 30 MB of memory when idle, and a slower first start. At this size the app does not get faster.
+  - The app needs the database to be running. Until it is, every page says so.
+  - The database has a default password, because nothing outside Docker can reach it. A new password in `.env` does not change that of an existing database.
+  - Moving to a newer major version of PostgreSQL needs an export and an import.
+  - PostgreSQL cannot store the NUL character, so it is left out of every text.
+  - The old SQLite file is not changed or deleted. If the PostgreSQL volume is deleted while that file is still there, the old data is copied again.

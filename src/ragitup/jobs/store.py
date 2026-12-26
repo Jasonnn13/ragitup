@@ -9,7 +9,10 @@ def enqueue(db: sqlite3.Connection, document_id: int) -> None:
         " WHERE NOT EXISTS (SELECT 1 FROM job WHERE document_id = ? AND attempts = 0)",
         (document_id, document_id),
     )
-    db.execute("UPDATE document SET status = 'waiting', error = NULL WHERE id = ?", (document_id,))
+    db.execute(
+        "UPDATE document SET status = 'waiting', error = NULL, outdated = 0 WHERE id = ?",
+        (document_id,),
+    )
 
 
 def start_next(db: sqlite3.Connection, now: int) -> sqlite3.Row | None:

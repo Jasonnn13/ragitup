@@ -79,6 +79,36 @@ def add_document(
     return cursor.lastrowid
 
 
+def list_pages(db: sqlite3.Connection, source_id: int) -> list[sqlite3.Row]:
+    """Return the documents that came from a data source."""
+    return db.execute("SELECT * FROM document WHERE source_id = ?", (source_id,)).fetchall()
+
+
+def add_page(db: sqlite3.Connection, knowledge_base_id: int, page: dict[str, Any]) -> int:
+    """Add a page from a data source without committing, like add_document."""
+    document_id = add_document(db, knowledge_base_id, page["name"], "txt", page["size"])
+    db.execute(
+        "UPDATE document SET source_id = :source_id, external_id = :external_id WHERE id = :id",
+        {**page, "id": document_id},
+    )
+    update_page(db, document_id, page)
+    return document_id
+
+
+def update_page(db: sqlite3.Connection, document_id: int, page: dict[str, Any]) -> bool:
+    """Save a page's new details without committing. Return False if it was deleted."""
+    updated = db.execute(
+        "UPDATE document SET name = :name, size = :size, url = :url,"
+        " content_hash = :content_hash, version = :version WHERE id = :id",
+        {**page, "id": document_id},
+    )
+    return updated.rowcount == 1
+
+
+def mark_outdated(db: sqlite3.Connection, document_id: int) -> None:
+    db.execute("UPDATE document SET outdated = 1 WHERE id = ?", (document_id,))
+
+
 def set_status(
     db: sqlite3.Connection, document_id: int, status: str, error: str | None = None
 ) -> None:

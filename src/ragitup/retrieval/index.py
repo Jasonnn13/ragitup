@@ -88,6 +88,12 @@ class Index:
         condition = models.Filter(must=[_equals("document_id", document_id)], must_not=kept)
         self._delete(model, models.FilterSelector(filter=condition))
 
+    def remove_documents(self, model: str, document_ids: list[int]) -> None:
+        condition = models.FieldCondition(
+            key="document_id", match=models.MatchAny(any=document_ids)
+        )
+        self._delete(model, models.FilterSelector(filter=models.Filter(must=[condition])))
+
     def remove_knowledge_base(self, model: str, knowledge_base_id: int) -> None:
         condition = models.Filter(must=[_equals("knowledge_base_id", knowledge_base_id)])
         self._delete(model, models.FilterSelector(filter=condition))

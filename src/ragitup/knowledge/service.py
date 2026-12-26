@@ -1,4 +1,6 @@
+import hashlib
 import logging
+import os
 import shutil
 import sqlite3
 import uuid
@@ -34,6 +36,18 @@ class Tools:
     vault: Vault
     http: httpx.Client
     index: Index
+
+
+@dataclass(frozen=True)
+class SyncedPage:
+    """A page from a data source."""
+
+    source_id: int
+    external_id: str
+    url: str
+    version: str | None
+    title: str
+    text: str
 
 
 def create_knowledge_base(db: sqlite3.Connection, name: str) -> int:
@@ -98,6 +112,49 @@ def add_file(
         with _file(tools, document_id).open("wb") as target:
             shutil.copyfileobj(content, target)
         jobs.enqueue(db, document_id)
+
+
+def save_page(
+    db: sqlite3.Connection,
+    tools: Tools,
+    knowledge_base_id: int,
+    known: sqlite3.Row | None,
+    page: SyncedPage,
+    process: bool,
+) -> bool:
+    """Save a page from a data source. Return False if its text is the same as before."""
+    # Broken characters, which neither the database nor a file accepts, become question marks.
+    title, body = (
+        text.encode(errors="replace").decode().replace("\0", "") for text in (page.title, page.text)
+    )
+    data = f"{title}\n\n{body}".encode()
+    details = {
+        "source_id": page.source_id,
+        "external_id": page.external_id,
+        "name": title[:255],
+        "size": len(data),
+        "url": page.url,
+        "content_hash": hashlib.sha256(data).hexdigest(),
+        "version": page.version,
+    }
+    with db:
+        if known is None:
+            document_id = store.add_page(db, knowledge_base_id, details)
+        else:
+            document_id = known["id"]
+            if not store.update_page(db, document_id, details):
+                return False
+            if known["content_hash"] == details["content_hash"]:
+                return False
+        # The worker may be reading the old text, so the file is replaced in one step.
+        new = tools.files / f"{document_id}.new"
+        new.write_bytes(data)
+        os.replace(new, _file(tools, document_id))
+        if process:
+            jobs.enqueue(db, document_id)
+        else:
+            store.mark_outdated(db, document_id)
+    return True
 
 
 def process_again(db: sqlite3.Connection, document_ids: list[int]) -> None:

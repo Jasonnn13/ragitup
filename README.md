@@ -17,7 +17,7 @@ Your data is kept in Docker volumes when you stop or update the app. To stop it,
 
 ## Settings
 
-All settings are optional. To change one, put it in a file named `.env` next to `docker-compose.yml`, then run `docker compose up` again.
+All settings are optional. To change one, copy `.env.example` to `.env` and edit it there, then run `docker compose up` again.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |

@@ -28,7 +28,7 @@ A phase starts only when the previous one meets its exit criteria and the projec
 - [x] Store credentials encrypted
 - [x] Choose the default LLM, embedding and rerank models from OpenRouter's lists
 - [x] Write `README.md`
-- [ ] Add `.env.example`
+- [x] Add `.env.example`
 
 **Exit criteria**
 

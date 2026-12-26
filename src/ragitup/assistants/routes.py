@@ -1,5 +1,5 @@
 import sqlite3
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response, StreamingResponse
@@ -34,6 +34,7 @@ def get_assistant(db: Db, assistant_id: int) -> sqlite3.Row:
 
 Assistant = Annotated[sqlite3.Row, Depends(get_assistant)]
 Settings = Annotated[AssistantForm, Form()]
+Rating = Annotated[Literal["-1", "0", "1"], Form()]
 
 
 @router.get("")
@@ -97,18 +98,35 @@ def chat(
     return StreamingResponse(lines, media_type="application/x-ndjson")
 
 
+@router.post("/{assistant_id}/chat/rating")
+def rate(
+    db: Db,
+    assistant: Assistant,
+    message: Annotated[int, Form()],
+    rating: Rating,
+    conversation: Annotated[str, Form()] = "",
+) -> Response:
+    return save_rating(db, assistant["id"], "dashboard", conversation, message, rating)
+
+
 @router.get("/{assistant_id}/questions")
 def show_questions(
-    request: Request, db: Db, assistant: Assistant, unanswered: bool = False, page: int = 1
+    request: Request,
+    db: Db,
+    assistant: Assistant,
+    unanswered: bool = False,
+    disliked: bool = False,
+    page: int = 1,
 ) -> Response:
     page = min(max(page, 1), 1_000_000)
     questions, total = store.list_questions(
-        db, assistant["id"], unanswered, PAGE_SIZE, (page - 1) * PAGE_SIZE
+        db, assistant["id"], unanswered, disliked, PAGE_SIZE, (page - 1) * PAGE_SIZE
     )
     context = {
         "assistant": assistant,
         "questions": questions,
         "unanswered": unanswered,
+        "disliked": disliked,
         "channels": CHANNELS,
         "page": page,
         "pages": max(1, -(-total // PAGE_SIZE)),
@@ -140,6 +158,23 @@ def delete(request: Request, db: Db, assistant: Assistant) -> Response:
     store.delete_assistant(db, assistant["id"])
     request.app.state.bots.refresh()
     return RedirectResponse("/assistants", status_code=303)
+
+
+def save_rating(
+    db: sqlite3.Connection,
+    assistant_id: int,
+    channel: str,
+    token: str,
+    message_id: int,
+    rating: str,
+) -> Response:
+    """Rate an answer. Only someone who knows the conversation's token can do that."""
+    opened = store.find_conversation(db, assistant_id, token)
+    if opened is None or opened["channel"] != channel:
+        raise HTTPException(404)
+    if not store.rate_message(db, opened["id"], message_id, int(rating)):
+        raise HTTPException(404)
+    return Response(status_code=204)
 
 
 def _conversation(db: sqlite3.Connection, assistant: sqlite3.Row, token: str) -> sqlite3.Row | None:

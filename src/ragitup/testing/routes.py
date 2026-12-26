@@ -1,0 +1,152 @@
+import sqlite3
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import RedirectResponse, Response
+
+from ragitup.accounts.routes import require_account
+from ragitup.assistants import store as assistants
+from ragitup.assistants.routes import Assistant
+from ragitup.assistants.service import MAX_QUESTION
+from ragitup.forms import FormError
+from ragitup.testing import service, store
+from ragitup.testing.service import QuestionForm
+from ragitup.web import Db, templates
+
+router = APIRouter(
+    prefix="/assistants/{assistant_id}/tests", dependencies=[Depends(require_account)]
+)
+
+
+def get_test(db: Db, assistant: Assistant, test_id: int) -> sqlite3.Row:
+    test = store.get_test(db, assistant["id"], test_id)
+    if test is None:
+        raise HTTPException(404)
+    return test
+
+
+Test = Annotated[sqlite3.Row, Depends(get_test)]
+Fields = Annotated[QuestionForm, Form()]
+
+
+@router.get("")
+def show_tests(request: Request, db: Db, assistant: Assistant) -> Response:
+    return templates.TemplateResponse(request, "tests.html", _overview(db, assistant))
+
+
+@router.get("/new")
+def show_new(
+    request: Request, db: Db, assistant: Assistant, message: int | None = None
+) -> Response:
+    form = QuestionForm()
+    if message is not None:
+        asked = assistants.find_message(db, assistant["id"], message)
+        if asked is None:
+            raise HTTPException(404)
+        form = service.form_from_message(db, asked)
+    return _form_page(request, db, assistant, form)
+
+
+@router.post("/new")
+def add(request: Request, db: Db, assistant: Assistant, form: Fields) -> Response:
+    return _save(request, db, assistant, None, form)
+
+
+@router.get("/runs")
+def show_runs(request: Request, db: Db, assistant: Assistant) -> Response:
+    return templates.TemplateResponse(request, "test_runs.html", _overview(db, assistant))
+
+
+@router.post("/runs")
+def start(request: Request, db: Db, assistant: Assistant) -> Response:
+    store.start_run(db, assistant["id"])
+    request.app.state.tester.wake()
+    return _go(assistant)
+
+
+@router.get("/runs/{run_id}")
+def show_run(request: Request, db: Db, assistant: Assistant, run_id: int) -> Response:
+    context = {
+        "assistant": assistant,
+        "run": _run(db, assistant, run_id),
+        "results": store.list_results(db, run_id),
+    }
+    return templates.TemplateResponse(request, "test_run.html", context)
+
+
+@router.post("/runs/{run_id}/stop")
+def stop(db: Db, assistant: Assistant, run_id: int) -> Response:
+    store.end_run(db, _run(db, assistant, run_id)["id"], "stopped")
+    return _go(assistant)
+
+
+@router.get("/{test_id}")
+def show_test(request: Request, db: Db, assistant: Assistant, test: Test) -> Response:
+    return _form_page(request, db, assistant, QuestionForm.model_validate(dict(test)), test=test)
+
+
+@router.post("/{test_id}")
+def change(request: Request, db: Db, assistant: Assistant, test: Test, form: Fields) -> Response:
+    return _save(request, db, assistant, test, form)
+
+
+@router.post("/{test_id}/delete")
+def delete(db: Db, assistant: Assistant, test: Test) -> Response:
+    store.delete_test(db, test["id"])
+    return _go(assistant)
+
+
+def _run(db: sqlite3.Connection, assistant: sqlite3.Row, run_id: int) -> sqlite3.Row:
+    for run in store.list_runs(db, assistant["id"]):
+        if run["id"] == run_id:
+            return run
+    raise HTTPException(404)
+
+
+def _overview(db: sqlite3.Connection, assistant: sqlite3.Row) -> dict[str, Any]:
+    runs = store.list_runs(db, assistant["id"])
+    running = next((run for run in runs if run["status"] == "running"), None)
+    tests = store.list_tests(db, assistant["id"])
+    return {
+        "assistant": assistant,
+        "tests": tests,
+        "cost": service.cost_of_run(db, assistant, len(tests)),
+        "runs": runs,
+        "running": running,
+    }
+
+
+def _save(
+    request: Request,
+    db: sqlite3.Connection,
+    assistant: sqlite3.Row,
+    test: sqlite3.Row | None,
+    form: QuestionForm,
+) -> Response:
+    try:
+        service.save_test(db, assistant["id"], test["id"] if test else None, form)
+    except FormError as error:
+        return _form_page(request, db, assistant, form, test=test, error=str(error))
+    return _go(assistant)
+
+
+def _form_page(
+    request: Request,
+    db: sqlite3.Connection,
+    assistant: sqlite3.Row,
+    form: QuestionForm,
+    **context: Any,
+) -> Response:
+    context |= {
+        "assistant": assistant,
+        "form": form,
+        "files": store.list_files(db, assistant["id"]),
+        "max_question": MAX_QUESTION,
+        "max_expected": service.MAX_EXPECTED,
+    }
+    status = 400 if "error" in context else 200
+    return templates.TemplateResponse(request, "test_form.html", context, status_code=status)
+
+
+def _go(assistant: sqlite3.Row) -> Response:
+    return RedirectResponse(f"/assistants/{assistant['id']}/tests", status_code=303)

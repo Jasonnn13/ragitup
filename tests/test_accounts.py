@@ -16,6 +16,7 @@ PUBLIC = {
     "/setup",
     "/login",
     "/chat/{public_id}",
+    "/chat/{public_id}/rating",
     "/embed/{public_id}",
     "/embed/{public_id}.js",
 }

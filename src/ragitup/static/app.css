@@ -154,6 +154,10 @@ form + section, details + section { margin-top: 1.75rem; }
 .question { justify-self: end; max-width: 36rem; padding: .6rem 1rem; border-radius: 12px; background: var(--side); white-space: pre-line; overflow-wrap: anywhere; }
 .answer { display: grid; gap: .6rem; min-width: 0; margin: 0; max-width: 65ch; }
 .cite { margin: 0 .1rem; padding: 0 .35rem; border-radius: 4px; background: var(--tint); font-size: .8rem; font-weight: 600; text-decoration: none; }
+.rating { display: flex; gap: .25rem; }
+.rating button { padding: .2rem .45rem; border-color: transparent; background: none; filter: grayscale(1); }
+.rating button:hover { border-color: var(--line); }
+.rating [aria-pressed="true"] { border-color: var(--field-line); background: var(--tint); filter: none; }
 .source { overflow-wrap: anywhere; }
 .source summary { font-size: .92rem; }
 .source > :not(summary) { margin-top: .5rem; padding-left: 1rem; }

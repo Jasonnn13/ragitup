@@ -75,7 +75,25 @@ form?.addEventListener("submit", async (event) => {
   }
 });
 
+// A second click on the same thumb takes the rating back.
+async function rate(button) {
+  const group = button.closest(".rating");
+  const rating = button.ariaPressed === "true" ? "0" : button.value;
+  const body = new URLSearchParams({ message: group.dataset.message, conversation: form.conversation.value, rating });
+  problem.hidden = true;
+  try {
+    const response = await fetch(`${form.action}/rating`, { method: "POST", body });
+    if (!response.ok || response.redirected) throw new Error();
+    for (const other of group.children) other.ariaPressed = String(other.value === rating);
+  } catch {
+    problem.textContent = "The rating could not be saved. Reload the page and try again.";
+    problem.hidden = false;
+  }
+}
+
 chat.addEventListener("click", (event) => {
   const link = event.target.closest(".cite");
   if (link) document.querySelector(link.hash).open = true;
+  const thumb = event.target.closest(".rating button");
+  if (thumb) rate(thumb);
 });

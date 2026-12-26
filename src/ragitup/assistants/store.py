@@ -64,20 +64,26 @@ def assigned_knowledge(db: sqlite3.Connection, assistant_id: int) -> list[int]:
 
 
 def list_questions(
-    db: sqlite3.Connection, assistant_id: int, only_unanswered: bool, limit: int, offset: int
+    db: sqlite3.Connection,
+    assistant_id: int,
+    only_unanswered: bool,
+    only_disliked: bool,
+    limit: int,
+    offset: int,
 ) -> tuple[list[sqlite3.Row], int]:
     """Return one page of questions, newest first, and how many there are in total."""
     source = (
         " FROM message JOIN conversation ON conversation.id = conversation_id"
-        " WHERE assistant_id = ? AND unanswered >= ?"
+        " WHERE assistant_id = ? AND unanswered >= ? AND rating <= ?"
     )
-    total = db.execute("SELECT count(*)" + source, (assistant_id, only_unanswered)).fetchone()[0]
+    filters = (assistant_id, only_unanswered, -1 if only_disliked else 1)
+    total = db.execute("SELECT count(*)" + source, filters).fetchone()[0]
     rows = db.execute(
-        "SELECT message.question, message.unanswered, channel, token,"
+        "SELECT message.question, message.unanswered, rating, channel, token,"
         " datetime(message.created_at, 'unixepoch') AS asked"
         + source
         + " ORDER BY message.id DESC LIMIT ? OFFSET ?",
-        (assistant_id, only_unanswered, limit, offset),
+        (*filters, limit, offset),
     ).fetchall()
     return rows, total
 
@@ -90,9 +96,22 @@ def find_conversation(db: sqlite3.Connection, assistant_id: int, token: str) -> 
 
 
 def list_messages(db: sqlite3.Connection, conversation_id: int) -> list[sqlite3.Row]:
+    """Return the messages of a conversation, each with its assistant's ID."""
     return db.execute(
-        "SELECT * FROM message WHERE conversation_id = ? ORDER BY id", (conversation_id,)
+        "SELECT message.*, assistant_id FROM message"
+        " JOIN conversation ON conversation.id = conversation_id"
+        " WHERE conversation_id = ? ORDER BY message.id",
+        (conversation_id,),
     ).fetchall()
+
+
+def find_message(db: sqlite3.Connection, assistant_id: int, message_id: int) -> sqlite3.Row | None:
+    row: sqlite3.Row | None = db.execute(
+        "SELECT message.* FROM message JOIN conversation ON conversation.id = conversation_id"
+        " WHERE message.id = ? AND assistant_id = ?",
+        (message_id, assistant_id),
+    ).fetchone()
+    return row
 
 
 def list_citations(db: sqlite3.Connection, message_id: int) -> list[sqlite3.Row]:
@@ -136,10 +155,22 @@ def add_message(
     return message_id
 
 
+def rate_message(
+    db: sqlite3.Connection, conversation_id: int, message_id: int, rating: int
+) -> bool:
+    """Save what someone thinks of an answer. Return False if it is not in the conversation."""
+    with db:
+        cursor = db.execute(
+            "UPDATE message SET rating = ? WHERE id = ? AND conversation_id = ?",
+            (rating, message_id, conversation_id),
+        )
+    return cursor.rowcount == 1
+
+
 def get_message(db: sqlite3.Connection, message_id: int) -> sqlite3.Row:
-    """Return a message with the token of its conversation."""
+    """Return a message with its assistant's ID and the token of its conversation."""
     row: sqlite3.Row = db.execute(
-        "SELECT message.*, token FROM message"
+        "SELECT message.*, assistant_id, token FROM message"
         " JOIN conversation ON conversation.id = conversation_id WHERE message.id = ?",
         (message_id,),
     ).fetchone()

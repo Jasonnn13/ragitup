@@ -7,7 +7,7 @@ from fastapi.responses import RedirectResponse, Response, StreamingResponse
 
 from ragitup.accounts.routes import require_account
 from ragitup.assistants import store as conversations
-from ragitup.assistants.routes import Assistant
+from ragitup.assistants.routes import Assistant, Rating, save_rating
 from ragitup.assistants.service import MAX_QUESTION
 from ragitup.assistants.streaming import answer_lines
 from ragitup.forms import FormError
@@ -83,6 +83,17 @@ def answer(
         public=True,
     )
     return StreamingResponse(lines, media_type="application/x-ndjson")
+
+
+@public.post("/chat/{public_id}/rating")
+def rate(
+    db: Db,
+    publication: Published,
+    message: Annotated[int, Form()],
+    rating: Rating,
+    conversation: Annotated[str, Form()] = "",
+) -> Response:
+    return save_rating(db, publication["assistant_id"], "web", conversation, message, rating)
 
 
 @private.get("/publish")

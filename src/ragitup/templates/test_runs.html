@@ -1,0 +1,28 @@
+{% from "test_score.html" import score %}
+{% set root = "/assistants/" ~ assistant.id ~ "/tests/runs" %}
+<div id="runs" {% if running %}hx-get="{{ root }}" hx-trigger="load delay:2s" hx-swap="outerHTML"{% endif %}>
+  {% if running %}
+  <form method="post" action="{{ root }}/{{ running.id }}/stop">
+    <p role="status"><strong>Asking the questions now.</strong> {{ running.asked }} of {{ running.tests }} done. You can leave this page.</p>
+    <button class="quiet">Stop</button>
+  </form>
+  {% elif tests %}
+  <form method="post" action="{{ root }}">
+    <p>A run sends {{ cost.answer }} requests to the answer model{% if cost.search %} and {{ cost.search }} to the models for searching{% endif %}.
+      {%- if cost.free_model %} Free models often allow only a small number of requests a day, for example 50 at OpenRouter.{% endif %}</p>
+    <button>Run {{ "the test" if tests | length == 1 else "all " ~ (tests | length) ~ " tests" }}</button>
+  </form>
+  {% endif %}
+  {% if runs %}
+  <ul class="rows">
+    {% for run in runs %}
+    <li>
+      <div class="file">
+        <a href="{{ root }}/{{ run.id }}">{{ run.started }} UTC</a>
+        {{ score(run) }}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</div>

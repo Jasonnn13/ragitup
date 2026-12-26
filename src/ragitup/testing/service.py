@@ -1,0 +1,96 @@
+import sqlite3
+from dataclasses import dataclass
+
+from pydantic import BaseModel
+
+from ragitup.assistants import store as assistants
+from ragitup.assistants.answering import Answer, answer, answer_model
+from ragitup.assistants.prompts import keep_citations
+from ragitup.assistants.service import MAX_QUESTION
+from ragitup.forms import FormError
+from ragitup.knowledge.service import Tools
+from ragitup.providers import service as providers
+from ragitup.providers.client import ProviderError
+from ragitup.providers.store import get_default_models
+from ragitup.testing import store
+from ragitup.testing.judge import judge_messages, read_verdict
+from ragitup.testing.store import Verdict
+from ragitup.tracing.trace import Trace
+
+MAX_EXPECTED = 5000
+
+
+class QuestionForm(BaseModel):
+    question: str = ""
+    expected: str = ""
+    document_name: str = ""
+
+
+@dataclass(frozen=True)
+class Cost:
+    """How many requests to models one run sends."""
+
+    answer: int
+    search: int
+    free_model: bool
+
+
+def form_from_message(db: sqlite3.Connection, message: sqlite3.Row) -> QuestionForm:
+    """Prepare a test from a question that was really asked. A bad answer is left out."""
+    if message["unanswered"] or message["rating"] == -1:
+        return QuestionForm(question=message["question"])
+    sources = assistants.list_citations(db, message["id"])
+    return QuestionForm(
+        question=message["question"],
+        expected=keep_citations(message["answer"], 0),
+        document_name=sources[0]["document_name"] if sources else "",
+    )
+
+
+def save_test(
+    db: sqlite3.Connection, assistant_id: int, test_id: int | None, form: QuestionForm
+) -> None:
+    question = form.question.strip()
+    expected = form.expected.replace("\r\n", "\n").strip()
+    document_name = form.document_name.strip()
+    if not question or len(question) > MAX_QUESTION:
+        raise FormError(f"Enter a question of 1 to {MAX_QUESTION:,} characters.")
+    if not expected or len(expected) > MAX_EXPECTED:
+        raise FormError(f"Enter an expected answer of 1 to {MAX_EXPECTED:,} characters.")
+    if document_name and document_name not in store.list_files(db, assistant_id):
+        raise FormError(f"The assistant's knowledge has no file with the name “{document_name}”.")
+    if test_id is None:
+        store.add_test(db, assistant_id, question, expected, document_name)
+    else:
+        store.change_test(db, test_id, question, expected, document_name)
+
+
+def cost_of_run(db: sqlite3.Connection, assistant: sqlite3.Row, tests: int) -> Cost:
+    defaults = get_default_models(db)
+    reranks = bool(assistant["rerank"] and (assistant["rerank_model"] or defaults.get("rerank")))
+    return Cost(
+        answer=2 * tests,  # One to answer, one to judge.
+        search=(store.count_search_models(db, assistant["id"]) + reranks) * tests,
+        free_model="free" in (assistant["llm"] or defaults.get("llm", "")),
+    )
+
+
+def check(db: sqlite3.Connection, tools: Tools, test: sqlite3.Row) -> Verdict:
+    """Ask the assistant a test question and judge its answer. Nothing is saved."""
+    assistant = assistants.get_assistant(db, test["assistant_id"])
+    if assistant is None:
+        raise ProviderError("The assistant was deleted.")
+    models = providers.open_saved(db, tools.vault, tools.http)
+    base_ids = assistants.assigned_knowledge(db, assistant["id"])
+    given = Answer("")
+    for item in answer(db, tools.index, models, Trace(), assistant, base_ids, [], test["question"]):
+        if isinstance(item, Answer):
+            given = item
+
+    text = keep_citations(given.text, 0)
+    messages = judge_messages(test["question"], test["expected"], text)
+    reply = "".join(models.chat(answer_model(db, assistant), messages, {"temperature": 0}))
+    correct, reason = read_verdict(reply)
+    wanted = test["document_name"]
+    found = any(passage.document_name == wanted for passage in given.passages)
+    return Verdict(text, found if wanted else None, correct, reason)

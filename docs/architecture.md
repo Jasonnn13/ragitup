@@ -7,7 +7,7 @@ RagItUp runs as two containers, started together with Docker Compose:
 - **App:** one Python process that serves the dashboard and the embedded chat, processes documents and syncs data sources in the background, and runs the Discord bot. Its data is in one SQLite file and a folder of uploaded files.
 - **Qdrant:** the search index over all knowledge.
 
-The only outside services it calls are the connected model providers, Discord and the connected data sources.
+The only outside services it calls are the connected model providers, Discord, the connected data sources and, if connected, Langfuse.
 
 ```mermaid
 flowchart LR
@@ -23,6 +23,7 @@ flowchart LR
     Discord <--> Bot
     Core --> Qdrant[(Qdrant)]
     Core --> Providers[Model providers]
+    Core -.-> Langfuse
     Syncer --> Sources[Websites and Notion]
 ```
 
@@ -55,6 +56,7 @@ src/ragitup/
   migrations/     numbered SQL files
   crypto.py       encrypts and decrypts stored credentials
   forms.py        checks for form fields that several features share
+  addresses.py    checks the address of a service that the admin connects
   accounts/       first-time setup, sign-in, sessions
   providers/      provider connections, default models, one client per API format
   knowledge/      knowledge bases, files, parsing, chunking, chunk editing
@@ -63,6 +65,7 @@ src/ragitup/
   publishing/     widget, full-page chat, Discord channel
   sources/        data source settings, website and Notion readers, sync
   jobs/           job table and worker
+  tracing/        Langfuse settings, recording and sending the steps of a question
   templates/      HTML pages
   static/         styles and scripts
 tests/
@@ -90,6 +93,7 @@ SQLite is the source of truth:
 | `publication` | Whether an assistant is published, its public ID, look, allowed websites and question limit |
 | `discord_bot` | The encrypted bot token of an assistant |
 | `source`, `sync_run` | Data source settings with encrypted credentials, the time of the next sync, and the last 50 syncs of each source |
+| `langfuse` | Address and keys of Langfuse, with the secret key encrypted. Empty while it is not connected |
 | `job` | Documents that still have to be processed. A row is deleted when its work ends |
 
 Qdrant has one collection for each connection and embedding model in use, because vector sizes differ between models. Each entry holds a chunk's embedding, its text for keyword search, and its knowledge base, document and enabled flag for filtering.
@@ -139,6 +143,8 @@ The time of the next sync is set when a sync starts, so a request made during a 
 7. Otherwise the numbered chunks go into the system prompt and the LLM's answer is streamed back ([0012](decisions/0012-stream-answers-as-json-lines.md)). If the LLM finds no answer in the chunks, the configured reply is given as in step 6 ([0013](decisions/0013-model-marks-missing-answers.md)).
 8. Citation numbers that do not match a supplied chunk are removed, and the message is saved with its sources. An answer that fails halfway is not saved.
 
+If Langfuse is connected, the steps above are recorded with their texts, models and times. After the answer, a background thread sends them ([0020](decisions/0020-langfuse-over-opentelemetry.md)). A conversation is named by its number there, because its token would let someone continue it.
+
 Keyword scores must be comparable between questions, or the similarity threshold means nothing. Qdrant's BM25 score has no fixed range, so it only selects candidates. The keyword score is the share of the question's important words found in the chunk, ignoring common words and English word endings.
 
 The defaults are a threshold of 20%, a keyword weight of 30%, 64 candidates and the best 8 chunks. The dashboard's test search uses the same search. Its settings apply to that one test and are not saved.
@@ -176,4 +182,4 @@ An assistant answers outside the dashboard only while it is published. Every que
 - **Some content is not synced:** pages that need a browser or a sign-in to show their text, and the properties, comments and files of Notion pages.
 - **The question limit restarts with the app.** It is counted in memory.
 - **Model types are guessed.** Most providers only list names, so a model with an unusual name can be missing or in the wrong list. It can be added by hand.
-- **Content leaves the machine.** Chunks and questions are sent to the model providers, unless all models run locally.
+- **Content leaves the machine.** Chunks and questions are sent to the model providers, unless all models run locally. If Langfuse is connected, full questions, passages and answers go there too.

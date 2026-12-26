@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Langfuse{% endblock %}
+{% block above %}<p><a href="/models">Models</a></p>{% endblock %}
+{% block content %}
+{% if notice %}<p class="message good" role="status">{{ notice }}</p>{% endif %}
+{% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
+{% if problem and not error %}<p class="message problem">The latest question could not be sent. {{ problem }}</p>{% endif %}
+<p><a href="https://langfuse.com" target="_blank" rel="noreferrer">Langfuse</a> shows how each answer came about: the passages found, what the models were sent, what they answered and how long it took. It is optional.</p>
+<p><strong>Everything is sent there:</strong> the full questions, passages and answers of all assistants, also from web pages and Discord. Tell the people who use them, or run Langfuse yourself.</p>
+<form method="post" action="/models/langfuse" class="stack">
+  <label>Address
+    <input name="host" type="url" value="{{ form.host }}" maxlength="2000" aria-describedby="host-help" required>
+    <small id="host-help">For Europe https://cloud.langfuse.com, for the US https://us.cloud.langfuse.com, or your own server, version 3.22 or newer.{% if secret %} After a change, enter the secret key again.{% endif %}</small>
+  </label>
+  <label>Public key
+    <input name="public_key" value="{{ form.public_key }}" maxlength="500" autocomplete="off" aria-describedby="public-help" required>
+    <small id="public-help">In Langfuse, under Project Settings, API Keys. The project ID works too.</small>
+  </label>
+  <label>{{ "New secret key" if secret else "Secret key" }}
+    <input name="secret_key" type="password" maxlength="500" autocomplete="off" aria-describedby="secret-help" {% if not secret %}required{% endif %}>
+    <small id="secret-help">{% if secret %}Saved key: {{ secret }}. Enter another one only to replace it.{% else %}Checked first, then stored encrypted.{% endif %}</small>
+  </label>
+  <div class="actions">
+    <button>{{ "Save" if secret else "Test and connect" }}</button>
+    {% if secret %}<button class="quiet" formaction="/models/langfuse/test" formnovalidate>Test saved connection</button>{% endif %}
+  </div>
+</form>
+{% if secret %}
+<section>
+  <h2>Disconnect</h2>
+  <p>New questions are no longer sent. What is already in Langfuse stays there.</p>
+  <form method="post" action="/models/langfuse/delete"><button class="danger">Disconnect Langfuse</button></form>
+</section>
+{% endif %}
+{% endblock %}

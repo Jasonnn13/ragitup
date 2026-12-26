@@ -1,7 +1,7 @@
 """Answers a question from an assistant's knowledge. Every channel uses this."""
 
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Generator
 from dataclasses import dataclass, field
 
 from ragitup.assistants import prompts
@@ -10,6 +10,7 @@ from ragitup.providers.models import Models
 from ragitup.providers.store import get_default_models
 from ragitup.retrieval.index import Index
 from ragitup.retrieval.search import Passage, Settings, search
+from ragitup.tracing.trace import Trace
 
 MODEL_OPTIONS = ("temperature", "top_p", "presence_penalty", "frequency_penalty")
 
@@ -26,11 +27,12 @@ def answer(
     db: sqlite3.Connection,
     index: Index,
     models: Models,
+    trace: Trace,
     assistant: sqlite3.Row,
     knowledge_base_ids: list[int],
     history: list[prompts.Turn],
     question: str,
-) -> Iterator[str | Answer]:
+) -> Generator[str | Answer]:
     """Yield pieces of the answer as they are written, then the finished answer."""
     defaults = get_default_models(db)
     model = assistant["llm"] or defaults.get("llm")
@@ -44,7 +46,13 @@ def answer(
 
     nothing_found = Answer(assistant["empty_reply"], unanswered=True)
     settings = _search_settings(assistant, defaults.get("rerank"))
-    passages = search(db, index, models, knowledge_base_ids, search_question or question, settings)
+    search_question = search_question or question
+    with trace.step("Search", "retriever", search_question) as step:
+        passages = search(db, index, models, knowledge_base_ids, search_question, settings)
+        step.output = [
+            {"document": item.document_name, "score": round(item.score, 3), "text": item.text}
+            for item in passages
+        ]
     if not passages:
         yield nothing_found
         return

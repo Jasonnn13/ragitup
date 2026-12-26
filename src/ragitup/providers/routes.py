@@ -11,6 +11,7 @@ from ragitup.providers.catalog import PROVIDERS
 from ragitup.providers.client import ProviderError
 from ragitup.providers.models import LABELS
 from ragitup.providers.service import ConnectionForm
+from ragitup.tracing.store import get_settings
 from ragitup.web import Db, templates
 
 PROBLEMS = (FormError, ProviderError)
@@ -159,6 +160,7 @@ def _page(request: Request, db: sqlite3.Connection, **context: Any) -> Response:
         "connections": [(item, service.masked_key(item, state.vault)) for item in connections],
         "providers": PROVIDERS,
         "labels": LABELS,
+        "langfuse": get_settings(db) is not None,
         "chosen_labels": {
             name: store.model_label(db, model) for name, model in context["chosen"].items()
         },

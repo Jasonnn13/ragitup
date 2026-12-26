@@ -75,6 +75,8 @@ This is the full target, taken from RAGFlow's documentation. The [roadmap](docs/
 
 RAGFlow also has an OCR model type, which is chosen in the file reading settings.
 
+**Langfuse:** address, public key and secret key, to follow how each answer came about.
+
 ### Data sources
 
 **Connection settings:** name, credentials, what to sync, refresh interval, whether to remove files deleted at the source, and a connection test. A connection is then linked to a knowledge base, with automatic parsing on or off.

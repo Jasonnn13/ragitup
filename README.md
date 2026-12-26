@@ -58,6 +58,10 @@ RagItUp works with Ollama, LM Studio, vLLM and other servers that follow the Ope
 2. In Ollama, set the context length to 16,000 or more, for example with `OLLAMA_CONTEXT_LENGTH=16000`. With less, it drops passages without saying so.
 3. Open **Models**, add the server and keep `host.docker.internal` in the address if it runs on the same machine as Docker.
 
+## See how answers come about
+
+Connect [Langfuse](https://langfuse.com) at the bottom of the **Models** page to see the passages, prompts, answers, models and times of every question. Use its cloud or your own server, version 3.22 or newer. All questions, passages and answers are then sent there.
+
 ## Development
 
 You need [uv](https://docs.astral.sh/uv/) and Docker.
@@ -79,7 +83,7 @@ uv run mypy
 uv run pytest
 ```
 
-The tests need Qdrant on `127.0.0.1:6333`, started as shown above. They use stand-ins for model providers, Discord, websites and Notion. To check search quality with real models of OpenRouter, set `RAGITUP_TEST_OPENROUTER_KEY` and run `uv run pytest tests/test_search.py`. It uses a free embedding model unless `RAGITUP_TEST_EMBEDDING` names another one.
+The tests need Qdrant on `127.0.0.1:6333`, started as shown above. They use stand-ins for model providers, Langfuse, Discord, websites and Notion. To check search quality with real models of OpenRouter, set `RAGITUP_TEST_OPENROUTER_KEY` and run `uv run pytest tests/test_search.py`. It uses a free embedding model unless `RAGITUP_TEST_EMBEDDING` names another one.
 
 ## Documentation
 

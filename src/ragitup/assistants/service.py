@@ -1,15 +1,19 @@
 import sqlite3
 from collections.abc import Iterator
+from contextlib import closing
 
 from pydantic import BaseModel
 
 from ragitup.assistants import prompts, store
-from ragitup.assistants.answering import Answer, answer, parse_variables
+from ragitup.assistants.answering import answer, parse_variables
 from ragitup.forms import FormError, optional_decimal, valid_name
 from ragitup.knowledge.service import Tools
 from ragitup.knowledge.store import list_knowledge_bases
 from ragitup.providers import service as providers
 from ragitup.retrieval.search import search_settings
+from ragitup.tracing.models import RecordedModels
+from ragitup.tracing.store import get_settings
+from ragitup.tracing.trace import Trace
 
 MAX_QUESTION = 2000
 # Older questions are left out, so a long conversation does not get more and more expensive.
@@ -117,30 +121,52 @@ def ask(
     history = [
         (message["question"], message["answer"]) for message in earlier if not message["unanswered"]
     ]
-    pieces = answer(
-        db,
-        tools.index,
-        providers.open_saved(db, tools.vault, tools.http),
-        assistant,
-        store.assigned_knowledge(db, assistant["id"]),
-        history[-MAX_HISTORY:],
-        question,
-    )
-    for piece in pieces:
-        if isinstance(piece, Answer):
-            message_id = store.add_message(
+    trace = Trace()
+    trace.details["channel"] = channel
+    # Not the conversation's token, with which a visitor could continue it.
+    trace.conversation = _trace_name(conversation_id)
+    # Read now, because the database is already closed when a visitor leaves early.
+    langfuse = get_settings(db)
+    try:
+        with trace.step(assistant["name"], "chain", question) as whole:
+            pieces = answer(
                 db,
-                assistant["id"],
-                channel,
-                conversation_id,
+                tools.index,
+                RecordedModels(db, tools.vault, tools.http, trace),
+                trace,
+                assistant,
+                store.assigned_knowledge(db, assistant["id"]),
+                history[-MAX_HISTORY:],
                 question,
-                piece.text,
-                piece.unanswered,
-                piece.sources,
             )
-            yield store.get_message(db, message_id)
-        else:
-            yield piece
+            # Closing ends every step before the trace is sent.
+            with closing(pieces):
+                for piece in pieces:
+                    if isinstance(piece, str):
+                        yield piece
+                        continue
+                    message_id = store.add_message(
+                        db,
+                        assistant["id"],
+                        channel,
+                        conversation_id,
+                        question,
+                        piece.text,
+                        piece.unanswered,
+                        piece.sources,
+                    )
+                    message = store.get_message(db, message_id)
+                    whole.output = piece.text
+                    trace.conversation = _trace_name(message["conversation_id"])
+                    trace.details["unanswered"] = "yes" if piece.unanswered else "no"
+                    yield message
+    finally:
+        if langfuse is not None:
+            tools.tracer.send(langfuse, trace)
+
+
+def _trace_name(conversation_id: int | None) -> str:
+    return f"conversation-{conversation_id}" if conversation_id else ""
 
 
 def _checked(form: AssistantForm) -> dict[str, store.Value]:

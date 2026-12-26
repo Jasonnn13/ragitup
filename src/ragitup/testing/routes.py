@@ -1,4 +1,5 @@
 import sqlite3
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -12,6 +13,15 @@ from ragitup.forms import FormError
 from ragitup.testing import service, store
 from ragitup.testing.service import QuestionForm
 from ragitup.web import Db, templates
+
+
+def _day(seconds: int) -> str:
+    moment = datetime.fromtimestamp(seconds, UTC)
+    return f"{moment.day} {moment:%b}"
+
+
+templates.env.filters["day"] = _day
+templates.env.filters["time"] = lambda seconds: f"{datetime.fromtimestamp(seconds, UTC):%H:%M}"
 
 router = APIRouter(
     prefix="/assistants/{assistant_id}/tests", dependencies=[Depends(require_account)]
@@ -107,12 +117,14 @@ def _overview(db: sqlite3.Connection, assistant: sqlite3.Row) -> dict[str, Any]:
     runs = store.list_runs(db, assistant["id"])
     running = next((run for run in runs if run["status"] == "running"), None)
     tests = store.list_tests(db, assistant["id"])
+    verdicts = store.list_verdicts(db, assistant["id"])
     return {
         "assistant": assistant,
         "tests": tests,
         "cost": service.cost_of_run(db, assistant, len(tests)),
         "runs": runs,
         "running": running,
+        "cells": {(verdict["run_id"], verdict["test_id"]): verdict for verdict in verdicts},
     }
 
 

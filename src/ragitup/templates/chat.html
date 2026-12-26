@@ -1,9 +1,9 @@
 {% extends "assistant_page.html" %}
 {% set tab = "Test chat" %}
 {% block head %}<script src="/static/chat.js" defer></script>{% endblock %}
-{% block tab_content %}
+{% block content %}
 {% set action = "/assistants/" ~ assistant.id ~ "/chat" %}
 {% if read_only %}<p class="message">This conversation took place outside the dashboard, so it cannot be continued here.</p>{% endif %}
 {% include "chat_box.html" %}
-<p><a href="/assistants/{{ assistant.id }}">Start a new conversation</a></p>
+{% if read_only %}<p><a href="/assistants/{{ assistant.id }}">Start a new conversation</a></p>{% endif %}
 {% endblock %}

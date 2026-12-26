@@ -1,34 +1,40 @@
 {% extends "assistant_page.html" %}
 {% from "test_score.html" import score %}
 {% set tab = "Tests" %}
-{% block tab_content %}
-<p><a href="/assistants/{{ assistant.id }}/tests">All tests</a></p>
-<h2>Run of {{ run.started }} UTC</h2>
-{{ score(run) }}
-<ul class="results">
-  {% for result in results %}
-  <li>
-    <h3>{{ result.question }}</h3>
-    <p>
-      {% if result.status == "waiting" %}<span class="soft">Not asked{{ " yet" if run.status == "running" }}</span>
-      {%- elif result.correct is none %}<span class="problem">Could not be checked</span>
-      {%- elif result.correct %}<strong class="good">Correct</strong>
-      {%- else %}<strong class="problem">Wrong</strong>{%- endif -%}
-      {%- if result.correct is not none and result.before is not none and result.correct != result.before %}, {{ "better" if result.correct else "worse" }} than in the run before{% endif %}
-      {%- if result.file_found is not none %}. {{ "The right file was found" if result.file_found else "The right file was not found" }}: {{ result.document_name }}{% endif %}
-    </p>
-    {% if result.reason %}<p>{{ result.reason }}</p>{% endif %}
-    {% if result.answer %}
-    <details {% if result.correct == 0 %}open{% endif %}>
-      <summary>Compare the answers</summary>
-      <h4>Expected</h4>
-      <p class="passage">{{ result.expected }}</p>
-      <h4>Given</h4>
-      <p class="passage">{{ result.answer }}</p>
-    </details>
-    {% endif %}
-    {% if result.test_id %}<p><a href="/assistants/{{ assistant.id }}/tests/{{ result.test_id }}">Change this test</a></p>{% endif %}
-  </li>
-  {% endfor %}
-</ul>
+{% block content %}
+<div class="with-margin">
+  <div>
+    <h2>Run of {{ run.started }} UTC</h2>
+    <ul class="results">
+      {% for result in results %}
+      <li id="result-{{ result.id }}">
+        <h3>{{ result.question }}</h3>
+        <p>
+          {% if result.status == "waiting" %}<span class="soft">Not asked{{ " yet" if run.status == "running" }}</span>
+          {%- elif result.correct is none %}<strong>Could not be checked</strong>
+          {%- elif result.correct %}<strong class="good">Correct</strong>
+          {%- else %}<strong class="problem">Wrong</strong>{%- endif -%}
+          {%- if result.correct is not none and result.before is not none and result.correct != result.before %}, {{ "better" if result.correct else "worse" }} than in the run before{% endif %}
+          {%- if result.file_found is not none %}. {{ "The right file was found" if result.file_found else "The right file was not found" }}: {{ result.document_name }}{% endif %}
+        </p>
+        {% if result.reason %}<p>{{ result.reason }}</p>{% endif %}
+        {% if result.answer %}
+        <details {% if not result.correct %}open{% endif %}>
+          <summary>Compare the answers</summary>
+          <div class="compare">
+            <div><h4>Expected</h4><p class="passage">{{ result.expected }}</p></div>
+            <div><h4>Given</h4><p class="passage">{{ result.answer }}</p></div>
+          </div>
+        </details>
+        {% endif %}
+        {% if result.test_id %}<p><a href="/assistants/{{ assistant.id }}/tests/{{ result.test_id }}">Change this test</a></p>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  <aside class="margin">
+    {{ score(run) }}
+    <p><a href="/assistants/{{ assistant.id }}/tests">All tests</a></p>
+  </aside>
+</div>
 {% endblock %}

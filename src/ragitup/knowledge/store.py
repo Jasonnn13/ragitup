@@ -8,8 +8,10 @@ _UNUSED = (
 
 
 def list_knowledge_bases(db: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Return all knowledge bases with their number of files, and how many of those failed."""
     return db.execute(
-        "SELECT knowledge_base.id, knowledge_base.name, count(document.id) AS files"
+        "SELECT knowledge_base.id, knowledge_base.name, count(document.id) AS files,"
+        " count(*) FILTER (WHERE status = 'failed') AS failed"
         " FROM knowledge_base LEFT JOIN document ON knowledge_base_id = knowledge_base.id"
         " GROUP BY knowledge_base.id ORDER BY knowledge_base.name COLLATE NOCASE"
     ).fetchall()
@@ -72,6 +74,25 @@ def list_documents(
         "SELECT document.*, (SELECT count(*) FROM chunk WHERE document_id = document.id) AS chunks"
         " FROM document WHERE knowledge_base_id = ? ORDER BY id DESC LIMIT ? OFFSET ?",
         (knowledge_base_id, limit, offset),
+    ).fetchall()
+
+
+def list_failed_documents(db: sqlite3.Connection, limit: int) -> list[sqlite3.Row]:
+    """Return the latest documents that could not be processed, in all knowledge bases."""
+    return db.execute(
+        "SELECT document.name, error, knowledge_base_id, knowledge_base.name AS knowledge_base_name"
+        " FROM document JOIN knowledge_base ON knowledge_base.id = knowledge_base_id"
+        " WHERE status = 'failed' ORDER BY document.id DESC LIMIT ?",
+        (limit,),
+    ).fetchall()
+
+
+def list_users(db: sqlite3.Connection, knowledge_base_id: int) -> list[sqlite3.Row]:
+    """Return the assistants that answer from a knowledge base."""
+    return db.execute(
+        "SELECT id, name FROM assistant JOIN assistant_knowledge_base ON assistant_id = id"
+        " WHERE knowledge_base_id = ? ORDER BY name COLLATE NOCASE",
+        (knowledge_base_id,),
     ).fetchall()
 
 

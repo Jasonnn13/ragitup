@@ -6,41 +6,43 @@
   "embedding": "Finds passages by meaning. Its price applies to every document you add. Knowledge bases you already have keep theirs.",
   "rerank": "Optional. Puts the best passages first, for better answers.",
 } %}
-{% block content %}
-{% if notice %}<p class="message good" role="status">{{ notice }}</p>{% endif %}
-<p>RagItUp uses the AI models of the providers you connect here, billed to your own accounts.</p>
-{% if connections %}
-<ul class="rows">
-  {% for connection, key in connections %}
-  <li>
-    <div class="file">
-      <a href="/models/connections/{{ connection.id }}">{{ connection.name }}</a>
-      <p class="soft">{{ providers[connection.kind].label }}, {{ "key " ~ key if key else "no key" }}</p>
-    </div>
-  </li>
-  {% endfor %}
-</ul>
-{% endif %}
-<details {% if not connections %}open{% endif %}>
-  <summary>Add a provider</summary>
+{% macro provider_list() %}
+<section>
+  <h2>Providers</h2>
+  {% if connections %}
   <ul class="rows">
-    {% for kind, provider in providers.items() %}
+    {% for connection, key in connections %}
     <li>
-      <div class="file">
-        <a href="/models/new/{{ kind }}">{{ provider.label }}</a>
-        <p class="soft">{{ provider.offers }}</p>
+      <div>
+        <a href="/models/connections/{{ connection.id }}">{{ connection.name }}</a>
+        <p class="soft">{{ providers[connection.kind].label }}, {{ "key " ~ key if key else "no key" }}</p>
       </div>
     </li>
     {% endfor %}
   </ul>
-</details>
-
+  {% endif %}
+  <details {% if not connections %}open{% endif %}>
+    <summary>Add a provider</summary>
+    <ul class="{{ "rows" if connections else "rows choices" }}">
+      {% for kind, provider in providers.items() %}
+      <li>
+        <div>
+          <a href="/models/new/{{ kind }}">{{ provider.label }}</a>
+          <p class="soft">{{ provider.offers }}</p>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+  </details>
+</section>
+{% endmacro %}
+{% block content %}
+{% if notice %}<p class="message good" role="status">{{ notice }}</p>{% endif %}
+{% if connections %}
+<div class="with-margin">
 <section id="defaults">
   <h2>Default models</h2>
   {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
-  {% if not connections %}
-  <p>Connect a provider first. Then you can choose models here.</p>
-  {% else %}
   <p>Assistants use these models unless you choose others. The lists show what your providers offer now.</p>
   {% if connections | selectattr("0.kind", "equalto", "openrouter") | list %}
   <p class="soft">Free models of OpenRouter answer a limited number of requests per day, and some of their providers may train on what you send. You can forbid that in your OpenRouter privacy settings.</p>
@@ -62,10 +64,19 @@
       <button class="quiet" formaction="/models/defaults/test#defaults">Test these models</button>
     </div>
   </form>
-  {% endif %}
 </section>
+<aside class="margin">
+<p>RagItUp uses the AI models of the providers you connect here, billed to your own accounts.</p>
+{{ provider_list() }}
 <section>
   <h2>Follow the answers</h2>
   <p>{% if langfuse %}Every question is sent to <a href="/models/langfuse">Langfuse</a>.{% else %}<a href="/models/langfuse">Connect Langfuse</a> to see how each answer came about and how long it took.{% endif %}</p>
 </section>
+</aside>
+</div>
+{% else %}
+{% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
+<p>Connect a provider first. RagItUp uses its AI models, billed to your own account. Then you can choose models here.</p>
+{{ provider_list() }}
+{% endif %}
 {% endblock %}

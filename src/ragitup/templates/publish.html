@@ -1,15 +1,16 @@
 {% extends "assistant_page.html" %}
 {% set tab = "Publish" %}
 {% block head %}<script src="/static/publish.js" defer></script>{% endblock %}
-{% block tab_content %}
+{% block content %}
 {% if saved %}<p class="message good" role="status">Changes saved.</p>{% endif %}
+<div class="with-margin">
+<div>
 <form method="post" action="/assistants/{{ assistant.id }}/publish/state">
   {% if publication.published %}
   <p><strong class="good">Published.</strong> It answers in the web chat{% if has_bot %} and in Discord{% endif %}.</p>
   <button class="quiet" name="action" value="unpublish">Unpublish</button>
   {% else %}
   <p><strong>Not published.</strong> It answers only here in the dashboard.</p>
-  <p>Once published, anyone who can open its address can ask questions and read passages from its knowledge. There is no sign-in, so keep RagItUp on your private network.</p>
   <button name="action" value="publish">Publish</button>
   {% endif %}
 </form>
@@ -26,8 +27,15 @@
   {% if only_here %}<p class="soft">These addresses contain “{{ request.url.hostname }}”, so they work only on this computer. The README explains how to open RagItUp to your network.</p>{% endif %}
 </section>
 {% endif %}
+</div>
+<aside class="margin">
+  <h2>Who can use it</h2>
+  <p>Once published, anyone who can open its address can ask questions and read passages from its knowledge. There is no sign-in, so keep RagItUp on your private network.</p>
+</aside>
+</div>
 
-<section>
+<section class="with-margin with-preview">
+<div>
   <h2>Web chat</h2>
   {% if look_error %}<p class="message problem" role="alert">{{ look_error }}</p>{% endif %}
   <form method="post" id="look" class="stack">
@@ -39,6 +47,7 @@
       <input name="hourly_limit" type="number" min="1" max="10000" value="{{ look.hourly_limit }}" aria-describedby="limit-help" required>
       <small id="limit-help">For all visitors and Discord together. It limits what others can spend on your model provider accounts.</small>
     </label>
+    <div class="pair">
     <label>Color
       <input name="color" type="color" value="{{ look.color }}">
     </label>
@@ -48,6 +57,7 @@
     <label>Position of the button
       <select name="position">{% for value, label in positions.items() %}<option value="{{ value }}" {% if look.position == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
     </label>
+    </div>
     <label>Subtitle
       <input name="subtitle" value="{{ look.subtitle }}" maxlength="200" placeholder="Answers from the employee handbook">
     </label>
@@ -56,11 +66,15 @@
     </label>
     <button>Save changes</button>
   </form>
-  <h3>Preview</h3>
+</div>
+<div>
+  <h2>Preview</h2>
   <iframe id="preview" title="Preview of the chat button" data-url="/assistants/{{ assistant.id }}/preview"></iframe>
+</div>
 </section>
 
-<section id="discord">
+<section id="discord" class="with-margin">
+<div>
   <h2>Discord</h2>
   {% if bot_error %}<p class="message problem" role="alert">{{ bot_error }}</p>{% endif %}
   {% if has_bot %}
@@ -72,7 +86,6 @@
     <li>Under “OAuth2”, choose “bot” with the permissions “View Channels”, “Send Messages” and “Read Message History”. Open the link it creates and add the bot to your server.</li>
   </ol>
   {% endif %}
-  <p>It answers when it is mentioned or gets a direct message. Anyone who can message the bot can read what this assistant knows.</p>
   <form method="post" action="/assistants/{{ assistant.id }}/publish/discord" class="stack">
     <label>{{ "New bot token" if has_bot else "Bot token" }}
       <input name="token" type="password" autocomplete="off" aria-describedby="token-help" required>
@@ -83,5 +96,9 @@
       {% if has_bot %}<button class="danger" name="action" value="remove" formnovalidate>Remove bot</button>{% endif %}
     </div>
   </form>
+</div>
+<aside class="margin">
+  <p>The bot answers when it is mentioned or gets a direct message. Anyone who can message the bot can read what this assistant knows.</p>
+</aside>
 </section>
 {% endblock %}

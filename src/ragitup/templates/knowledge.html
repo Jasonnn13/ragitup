@@ -1,27 +1,39 @@
 {% extends "base.html" %}
 {% block title %}Knowledge{% endblock %}
 {% block content %}
-<p>A knowledge base is a set of files on one subject. Assistants answer from the knowledge bases you give them.</p>
-{% if bases %}
-<ul class="rows">
-  {% for base in bases %}
-  <li><a href="/knowledge/{{ base.id }}">{{ base.name }}</a> <span class="soft">{{ base.files }} {{ "file" if base.files == 1 else "files" }}</span></li>
-  {% endfor %}
-</ul>
-{% endif %}
-<section>
-  <h2>New knowledge base</h2>
-  {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
-  {% if ready %}
-  <form method="post" action="/knowledge" class="stack">
-    <label>Name
-      <input name="name" value="{{ form.name }}" maxlength="100" placeholder="Employee handbook" required>
-    </label>
-    {% include "parser_field.html" %}
-    <button>Create knowledge base</button>
-  </form>
-  {% else %}
-  <p>First <a href="/models">connect a model provider and choose the default models</a>.</p>
-  {% endif %}
-</section>
+<div class="with-margin">
+  <div>
+    {% if bases %}
+    <ul class="entries">
+      {% for base in bases %}
+      <li>
+        <div class="what">
+          <h3><a href="/knowledge/{{ base.id }}">{{ base.name }}</a></h3>
+          <p class="soft">{{ base.files }} {{ "file" if base.files == 1 else "files" }}</p>
+        </div>
+        {% if base.failed %}<span class="state problem">{{ base.failed }} failed</span>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    <section>
+      <h2>New knowledge base</h2>
+      {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
+      {% if ready %}
+      <form method="post" action="/knowledge" class="stack">
+        <label>Name
+          <input name="name" value="{{ form.name }}" maxlength="100" placeholder="Employee handbook" required>
+        </label>
+        {% include "parser_field.html" %}
+        <button>Create knowledge base</button>
+      </form>
+      {% else %}
+      <p>First <a href="/models">connect a model provider and choose the default models</a>.</p>
+      {% endif %}
+    </section>
+  </div>
+  <aside class="margin">
+    <p>A knowledge base is a set of files on one subject. Assistants answer from the knowledge bases you give them.</p>
+  </aside>
+</div>
 {% endblock %}

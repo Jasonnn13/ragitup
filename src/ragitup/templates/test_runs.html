@@ -1,28 +1,60 @@
 {% from "test_score.html" import score %}
-{% set root = "/assistants/" ~ assistant.id ~ "/tests/runs" %}
-<div id="runs" {% if running %}hx-get="{{ root }}" hx-trigger="load delay:2s" hx-swap="outerHTML"{% endif %}>
-  {% if running %}
-  <form method="post" action="{{ root }}/{{ running.id }}/stop">
-    <p role="status"><strong>Asking the questions now.</strong> {{ running.asked }} of {{ running.tests }} done. You can leave this page.</p>
-    <button class="quiet">Stop</button>
-  </form>
-  {% elif tests %}
-  <form method="post" action="{{ root }}">
-    <p>A run sends {{ cost.answer }} requests to the answer model{% if cost.search %} and {{ cost.search }} to the models for searching{% endif %}.
-      {%- if cost.free_model %} Free models often allow only a small number of requests a day, for example 50 at OpenRouter.{% endif %}</p>
-    <button>Run {{ "the test" if tests | length == 1 else "all " ~ (tests | length) ~ " tests" }}</button>
-  </form>
-  {% endif %}
-  {% if runs %}
-  <ul class="rows">
-    {% for run in runs %}
-    <li>
-      <div class="file">
-        <a href="{{ root }}/{{ run.id }}">{{ run.started }} UTC</a>
-        {{ score(run) }}
-      </div>
-    </li>
-    {% endfor %}
-  </ul>
-  {% endif %}
+{% set root = "/assistants/" ~ assistant.id ~ "/tests" %}
+<div id="runs" {% if running %}hx-get="{{ root }}/runs" hx-trigger="load delay:2s" hx-swap="outerHTML"{% endif %}>
+  <div class="with-margin">
+    {% if running %}
+    <form method="post" action="{{ root }}/runs/{{ running.id }}/stop">
+      <p role="status"><strong>Asking the questions now.</strong> {{ running.asked }} of {{ running.tests }} done. You can leave this page.</p>
+      <button class="quiet">Stop</button>
+    </form>
+    {% else %}
+    <form method="post" action="{{ root }}/runs">
+      <p>A run sends {{ cost.answer }} requests to the answer model{% if cost.search %} and {{ cost.search }} to the models for searching{% endif %}.
+        {%- if cost.free_model %} Free models often allow only a small number of requests a day, for example 50 at OpenRouter.{% endif %}</p>
+      <button>Run {{ "the test" if tests | length == 1 else "all " ~ (tests | length) ~ " tests" }}</button>
+    </form>
+    {% endif %}
+    <div class="margin">
+      {% if runs and not running %}
+      {{ score(runs[0]) }}
+      <p><a href="{{ root }}/runs/{{ runs[0].id }}">See all answers</a></p>
+      {% endif %}
+      <p class="soft">Change one setting at a time and run the tests again. Then you know what helped.</p>
+    </div>
+  </div>
+  {% set columns = runs | reverse | list %}
+  <table class="grid">
+    <thead>
+      <tr>
+        <th scope="col">Question</th>
+        {% for run in columns %}<th scope="col"><a href="{{ root }}/runs/{{ run.id }}" title="{{ run.started }} UTC">{{ run.started_at | day }}<br>{{ run.started_at | time }}</a></th>{% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for test in tests %}
+      <tr>
+        <th scope="row"><a href="{{ root }}/{{ test.id }}">{{ test.question | truncate(120) }}</a></th>
+        {% for run in columns %}
+        {% set result = cells.get((run.id, test.id)) %}
+        <td>
+          {%- if not result %}<span class="cell"><span class="hidden">Not part of this run</span></span>
+          {%- elif result.status == "waiting" %}<span class="cell" title="Not asked">…</span>
+          {%- else %}
+          {%- set mark, kind, word = ("✓", "right", "Correct") if result.correct else ("–", "", "Could not be checked") if result.correct is none else ("✕", "wrong", "Wrong") %}
+          <a class="cell {{ kind }}" href="{{ root }}/runs/{{ run.id }}#result-{{ result.id }}" title="{{ word }}{% if result.file_found == 0 %}, the right file was not found{% endif %}"><span aria-hidden="true">{{ mark }}</span><span class="hidden">{{ word }}</span></a>
+          {%- endif -%}
+        </td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+    {% if runs %}
+    <tfoot>
+      <tr><th scope="row">Correct</th>{% for run in columns %}<td>{% if run.judged %}{{ run.correct | int }}<span class="hidden"> of</span><span aria-hidden="true">/</span>{{ run.judged }}{% endif %}</td>{% endfor %}</tr>
+      {% if runs | selectattr("files") | list %}
+      <tr><th scope="row">Right file found</th>{% for run in columns %}<td>{% if run.files %}{{ run.files_found | int }}<span class="hidden"> of</span><span aria-hidden="true">/</span>{{ run.files }}{% endif %}</td>{% endfor %}</tr>
+      {% endif %}
+    </tfoot>
+    {% endif %}
+  </table>
 </div>

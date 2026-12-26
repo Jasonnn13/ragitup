@@ -8,14 +8,28 @@ Value = str | int | float | None
 
 
 def list_assistants(db: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Return all assistants with their knowledge, and how many answers were bad this week."""
     return db.execute(
-        "SELECT id, name, avatar, description FROM assistant ORDER BY name COLLATE NOCASE"
+        "SELECT assistant.id, name, avatar, description, coalesce(published, 0) AS published,"
+        " (SELECT group_concat(knowledge_base.name, ', ') FROM knowledge_base"
+        " JOIN assistant_knowledge_base ON knowledge_base_id = knowledge_base.id"
+        " WHERE assistant_id = assistant.id) AS knowledge,"
+        " count(*) FILTER (WHERE unanswered) AS unanswered,"
+        " count(*) FILTER (WHERE rating = -1) AS disliked"
+        " FROM assistant LEFT JOIN publication ON publication.assistant_id = assistant.id"
+        " LEFT JOIN conversation ON conversation.assistant_id = assistant.id"
+        " LEFT JOIN message ON conversation_id = conversation.id"
+        " AND message.created_at > unixepoch() - 7 * 24 * 3600"
+        " GROUP BY assistant.id ORDER BY name COLLATE NOCASE"
     ).fetchall()
 
 
 def get_assistant(db: sqlite3.Connection, assistant_id: int) -> sqlite3.Row | None:
+    """Return an assistant, with a flag that tells whether it is published."""
     row: sqlite3.Row | None = db.execute(
-        "SELECT * FROM assistant WHERE id = ?", (assistant_id,)
+        "SELECT assistant.*, coalesce(published, 0) AS published FROM assistant"
+        " LEFT JOIN publication ON assistant_id = assistant.id WHERE assistant.id = ?",
+        (assistant_id,),
     ).fetchone()
     return row
 

@@ -2,14 +2,16 @@
 {% from "model_options.html" import model_options %}
 {% set tab = "Settings" %}
 {% block title %}{{ assistant.name if assistant else "New assistant" }}{% endblock %}
-{% block above %}<p><a href="/assistants">All assistants</a></p>{% endblock %}
+{% block above %}<p class="above"><a href="/assistants">All assistants</a></p>{% endblock %}
 {% macro number(name, label, low, high, step, help) %}
 <label>{{ label }}
   <input name="{{ name }}" type="number" min="{{ low }}" max="{{ high }}" step="{{ step }}" value="{{ form[name] }}" aria-describedby="{{ name }}-help">
   <small id="{{ name }}-help">{{ help }}</small>
 </label>
 {% endmacro %}
-{% macro settings_form() %}
+{% block content %}
+<div class="with-margin">
+<div>
 {% if saved %}<p class="message good" role="status">Settings saved. The next question uses them.</p>{% endif %}
 {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
 <form method="post" class="stack">
@@ -36,7 +38,7 @@
       <h2>Appearance</h2>
       <label>Picture
         <input name="avatar" value="{{ form.avatar }}" maxlength="16" aria-describedby="avatar-help">
-        <small id="avatar-help">An emoji shown beside the greeting.</small>
+        <small id="avatar-help">An emoji shown beside the name.</small>
       </label>
       <label>Description
         <input name="description" value="{{ form.description }}" maxlength="500" aria-describedby="description-help">
@@ -71,10 +73,12 @@
         </select>
       </label>
       <p class="soft">Leave a field below empty to let the model decide. Some models ignore these settings.</p>
+      <div class="pair">
       {{ number("temperature", "Temperature", 0, 2, 0.01, "Higher gives more varied answers, lower more predictable ones. Keep it low for facts.") }}
       {{ number("top_p", "Top P", 0, 1, 0.01, "Lower limits the model to its most likely words. Change this or the temperature, not both.") }}
       {{ number("presence_penalty", "Presence penalty", -2, 2, 0.01, "Raise it if answers stay on one point for too long.") }}
       {{ number("frequency_penalty", "Frequency penalty", -2, 2, 0.01, "Raise it if answers repeat the same words.") }}
+      </div>
 
       <h2>Search</h2>
       {% include "search_fields.html" %}
@@ -89,12 +93,13 @@
   </details>
   <button>{{ "Save settings" if assistant else "Create assistant" }}</button>
 </form>
-{% endmacro %}
-{% block content %}
-{% if assistant %}{{ super() }}{% else %}{{ settings_form() }}{% endif %}
-{% endblock %}
-{% block tab_content %}
-{{ settings_form() }}
+</div>
+<aside class="margin">
+{% if assistant %}
+<section>
+  <h2>Did it help?</h2>
+  <p>Change one setting at a time, then run your <a href="/assistants/{{ assistant.id }}/tests">tests</a>.</p>
+</section>
 <section>
   <h2>Delete</h2>
   <details>
@@ -103,4 +108,9 @@
     <form method="post" action="/assistants/{{ assistant.id }}/delete"><button class="danger">Delete assistant</button></form>
   </details>
 </section>
+{% else %}
+<p>Only the name and the knowledge are needed. You can change everything later.</p>
+{% endif %}
+</aside>
+</div>
 {% endblock %}

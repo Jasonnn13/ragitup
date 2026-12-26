@@ -1,20 +1,12 @@
 {% extends "base.html" %}
 {% block title %}{{ document.name }}{% endblock %}
-{% block above %}<p><a href="/knowledge/{{ document.knowledge_base_id }}">{{ document.knowledge_base_name }}</a></p>{% endblock %}
+{% block above %}<p class="above"><a href="/knowledge/{{ document.knowledge_base_id }}">{{ document.knowledge_base_name }}</a></p>{% endblock %}
 {% block content %}
 {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
 {% if document.outdated %}<p class="message">The source has a newer text than these passages. Process it again to use it.</p>
 {% elif document.status != "ready" %}<p class="message">{{ document.error or "This file is still being read. Reload the page in a moment." }}</p>{% endif %}
-{% if document.source_id %}
-<p>This page comes from a <a href="/sources/{{ document.source_id }}">data source</a>. <a href="{{ document.url }}" target="_blank" rel="noreferrer">Open the original</a></p>
-{% endif %}
-<p>These are the passages RagItUp took from this file. Search finds passages, not whole files, so correct anything that was read badly.</p>
-<form method="get" class="inline" role="search">
-  <label>Find in passages
-    <input type="search" name="q" value="{{ q }}">
-  </label>
-  <button class="quiet">Find</button>
-</form>
+<div class="with-margin">
+<div>
 <p class="soft">{{ total }} {{ "passage" if total == 1 else "passages" }}{% if q %} with “{{ q }}”{% endif %}</p>
 <ol class="results">
   {% for chunk in chunks %}
@@ -43,7 +35,7 @@
   {% endfor %}
 </ol>
 {% if pages > 1 %}
-<nav class="tabs" aria-label="Pages">
+<nav class="pages" aria-label="Pages">
   {% if page > 1 %}<a href="?{{ {'q': q, 'page': page - 1} | urlencode }}">Previous</a>{% endif %}
   <span>Page {{ page }} of {{ pages }}</span>
   {% if page < pages %}<a href="?{{ {'q': q, 'page': page + 1} | urlencode }}">Next</a>{% endif %}
@@ -58,6 +50,18 @@
     <button>Add passage</button>
   </form>
 </section>
+</div>
+<aside class="margin">
+<p>These are the passages RagItUp took from this file. Search finds passages, not whole files, so correct anything that was read badly.</p>
+<form method="get" class="stack" role="search">
+  <label>Find in passages
+    <input type="search" name="q" value="{{ q }}">
+  </label>
+  <button class="quiet">Find</button>
+</form>
+{% if document.source_id %}
+<p>This page comes from a <a href="/sources/{{ document.source_id }}">data source</a>. <a href="{{ document.url }}" target="_blank" rel="noreferrer">Open the original</a></p>
+{% endif %}
 <section>
   <h2>This file</h2>
   <p>Processing it again replaces passages you edited, added or turned off by hand.{% if document.source_id %} The same happens when the page changes at its source.{% endif %}</p>
@@ -68,4 +72,6 @@
     <form method="post" action="/documents/{{ document.id }}/delete"><button class="danger">Delete file</button></form>
   </details>
 </section>
+</aside>
+</div>
 {% endblock %}

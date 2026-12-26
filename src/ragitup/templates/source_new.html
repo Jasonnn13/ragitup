@@ -1,8 +1,16 @@
 {% extends "base.html" %}
 {% block title %}{{ "Add a website" if kind == "sitemap" else "Add Notion" }}{% endblock %}
-{% block above %}<p><a href="/knowledge/{{ base.id }}/sources">{{ base.name }}</a></p>{% endblock %}
+{% block above %}<p class="above"><a href="/knowledge/{{ base.id }}/sources">{{ base.name }}</a></p>{% endblock %}
 {% block content %}
+<div class="with-margin">
+<div>
 {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
+<form method="post" class="stack">
+  {% include "source_fields.html" %}
+  <button>Test and add</button>
+</form>
+</div>
+<aside class="margin">
 {% if kind == "notion" %}
 <ol>
   <li>Open the <a href="https://app.notion.com/developers/connections" target="_blank" rel="noreferrer">Notion developer portal</a> and create a connection with “API token”. You must be an owner of the workspace.</li>
@@ -12,8 +20,6 @@
 {% else %}
 <p>RagItUp reads the public pages of one website. Pages behind a sign-in cannot be read. Use a website whose content you may copy.</p>
 {% endif %}
-<form method="post" class="stack">
-  {% include "source_fields.html" %}
-  <button>Test and add</button>
-</form>
+</aside>
+</div>
 {% endblock %}

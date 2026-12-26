@@ -1,12 +1,14 @@
 {% extends "base.html" %}
+{% from "face.html" import face %}
 {% block title %}{{ assistant.name }}{% endblock %}
-{% block above %}<p><a href="/assistants">All assistants</a></p>{% endblock %}
-{% block content %}
+{% block above %}<p class="above"><a href="/assistants">All assistants</a></p>{% endblock %}
+{% block face %}{{ face(assistant) }}{% endblock %}
+{% block beside %}<span class="state {{ "good" if assistant.published else "soft" }}">{{ "Published" if assistant.published else "Only in the dashboard" }}</span>{% endblock %}
+{% block below %}
 {% set root = "/assistants/" ~ assistant.id %}
 <nav class="tabs" aria-label="Assistant">
   {% for url, label in [(root, "Test chat"), (root ~ "/questions", "Questions"), (root ~ "/tests", "Tests"), (root ~ "/settings", "Settings"), (root ~ "/publish", "Publish")] %}
   <a href="{{ url }}" {% if tab == label %}aria-current="page"{% endif %}>{{ label }}</a>
   {% endfor %}
 </nav>
-{% block tab_content %}{% endblock %}
 {% endblock %}

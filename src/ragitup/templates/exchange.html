@@ -6,23 +6,31 @@
       {%- if part is string %}{{ part }}{% else %}<a class="cite" href="#source-{{ message.id }}-{{ part }}" aria-label="Source {{ part }}">{{ part }}</a>{% endif -%}
       {%- endfor -%}
     </p>
-    {% if message.unanswered and not public %}<p class="soft">Marked as unanswered.</p>{% endif %}
+    <div class="after">
+      {% if not read_only %}
+      <div class="rating" role="group" aria-label="Rate this answer" data-message="{{ message.id }}">
+        {% for value, picture, label in [(1, "👍", "Good answer"), (-1, "👎", "Bad answer")] %}
+        <button type="button" value="{{ value }}" title="{{ label }}" aria-label="{{ label }}" aria-pressed="{{ "true" if message.rating == value else "false" }}">{{ picture }}</button>
+        {% endfor %}
+      </div>
+      {% elif message.rating %}<span class="soft">Rated as a {{ "good" if message.rating == 1 else "bad" }} answer.</span>{% endif %}
+      {% if not public %}
+      {% if message.unanswered %}<span class="soft">Marked as unanswered.</span>{% endif %}
+      <a href="/assistants/{{ message.assistant_id }}/tests/new?message={{ message.id }}">Save as test</a>
+      {% endif %}
+    </div>
+  </div>
+  {% if sources %}
+  <div class="margin" role="group" aria-label="Sources">
     {% for source in sources %}
-    <details class="source" id="source-{{ message.id }}-{{ source.number }}">
-      <summary>{{ source.number }}. {{ source.document_name }}</summary>
+    <details class="note source" id="source-{{ message.id }}-{{ source.number }}">
+      <summary><strong>{{ source.number }}. {{ source.document_name }}</strong> <span class="start" aria-hidden="true">{{ source.text | truncate(160) }}</span></summary>
       <p class="passage">{{ source.text }}</p>
       {% if public %}
       {% elif source.chunk_id %}<p><a href="/passages/{{ source.chunk_id }}">Open in the file</a></p>
       {% else %}<p class="soft">This passage has been replaced or deleted since.</p>{% endif %}
     </details>
     {% endfor %}
-    {% if not read_only %}
-    <div class="rating" role="group" aria-label="Rate this answer" data-message="{{ message.id }}">
-      {% for value, picture, label in [(1, "👍", "Good answer"), (-1, "👎", "Bad answer")] %}
-      <button type="button" value="{{ value }}" title="{{ label }}" aria-label="{{ label }}" aria-pressed="{{ "true" if message.rating == value else "false" }}">{{ picture }}</button>
-      {% endfor %}
-    </div>
-    {% elif message.rating %}<p class="soft">Rated as a {{ "good" if message.rating == 1 else "bad" }} answer.</p>{% endif %}
-    {% if not public %}<p><a href="/assistants/{{ message.assistant_id }}/tests/new?message={{ message.id }}">Save as test</a></p>{% endif %}
   </div>
+  {% endif %}
 </article>

@@ -15,7 +15,7 @@
   <ul class="rows">
     {% for run in runs %}
     <li>
-      <div class="file">
+      <div>
         {{ run.started }} UTC
         {% if run.status == "running" %}<span class="soft">Running</span>
         {% elif run.status == "failed" %}<span class="problem">Failed</span>

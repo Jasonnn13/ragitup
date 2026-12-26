@@ -1,16 +1,17 @@
 {% extends "base_page.html" %}
 {% set tab = "Sources" %}
-{% block tab_content %}
-<p>A source copies pages from a website or from Notion into this knowledge base and keeps them up to date.</p>
+{% block content %}
+<div class="with-margin">
+<div>
 {% if sources %}
-<ul class="rows">
+<ul class="entries">
   {% for source in sources %}
   <li>
-    <div class="file">
-      <a href="/sources/{{ source.id }}">{{ source.name }}</a>
-      {% if source.last_status == "failed" %}<span class="problem">Last sync failed</span>{% endif %}
+    <div class="what">
+      <h3><a href="/sources/{{ source.id }}">{{ source.name }}</a></h3>
       <p class="soft">{{ kinds[source.kind] }}, {{ source.pages }} {{ "page" if source.pages == 1 else "pages" }}. Looks for changes: {{ intervals[source.interval_hours] | lower }}.</p>
     </div>
+    {% if source.last_status == "failed" %}<span class="state problem">Last sync failed</span>{% endif %}
   </li>
   {% endfor %}
 </ul>
@@ -19,4 +20,9 @@
   <a class="button" href="/knowledge/{{ base.id }}/sources/new/sitemap">Add a website</a>
   <a class="button" href="/knowledge/{{ base.id }}/sources/new/notion">Add Notion</a>
 </p>
+</div>
+<aside class="margin">
+<p>A source copies pages from a website or from Notion into this knowledge base and keeps them up to date.</p>
+</aside>
+</div>
 {% endblock %}

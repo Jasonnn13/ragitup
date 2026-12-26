@@ -1,28 +1,33 @@
 {% extends "assistant_page.html" %}
 {% set tab = "Tests" %}
-{% block tab_content %}
-<p><a href="/assistants/{{ assistant.id }}/tests">All tests</a></p>
-{% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
-<form method="post" action="/assistants/{{ assistant.id }}/tests/{{ test.id if test else "new" }}" class="stack">
-  <label>Question
-    <textarea name="question" rows="2" maxlength="{{ max_question }}" required>{{ form.question }}</textarea>
-  </label>
-  <label>Expected answer
-    <textarea name="expected" rows="4" maxlength="{{ max_expected }}" aria-describedby="expected-help" required>{{ form.expected }}</textarea>
-    <small id="expected-help">Only the facts that matter. The answer may use other words. If the assistant should not know the answer, write that.</small>
-  </label>
-  <label>File with the answer
-    <input name="document_name" list="files" value="{{ form.document_name }}" autocomplete="off" aria-describedby="file-help">
-    <small id="file-help">Optional. Checks that the search finds this file. Start typing its name.</small>
-  </label>
-  <datalist id="files">{% for name in files %}<option value="{{ name }}"></option>{% endfor %}</datalist>
-  <button>Save test</button>
-</form>
-{% if test %}
-<section>
-  <h2>Delete</h2>
-  <p>The results of earlier runs stay.</p>
-  <form method="post" action="/assistants/{{ assistant.id }}/tests/{{ test.id }}/delete"><button class="danger">Delete this test</button></form>
-</section>
-{% endif %}
+{% block content %}
+<div class="with-margin">
+  <div>
+    <h2>{{ "Change a test" if test else "New test" }}</h2>
+    {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
+    <form method="post" action="/assistants/{{ assistant.id }}/tests/{{ test.id if test else "new" }}" class="stack">
+      <label>Question
+        <textarea name="question" rows="2" maxlength="{{ max_question }}" required>{{ form.question }}</textarea>
+      </label>
+      <label>Expected answer
+        <textarea name="expected" rows="4" maxlength="{{ max_expected }}" aria-describedby="expected-help" required>{{ form.expected }}</textarea>
+        <small id="expected-help">Only the facts that matter. The answer may use other words. If the assistant should not know the answer, write that.</small>
+      </label>
+      <label>File with the answer
+        <input name="document_name" list="files" value="{{ form.document_name }}" autocomplete="off" aria-describedby="file-help">
+        <small id="file-help">Optional. Checks that the search finds this file. Start typing its name.</small>
+      </label>
+      <datalist id="files">{% for name in files %}<option value="{{ name }}"></option>{% endfor %}</datalist>
+      <button>Save test</button>
+    </form>
+  </div>
+  <aside class="margin">
+    <p><a href="/assistants/{{ assistant.id }}/tests">All tests</a></p>
+    {% if test %}
+    <h2>Delete</h2>
+    <p>The results of earlier runs stay.</p>
+    <form method="post" action="/assistants/{{ assistant.id }}/tests/{{ test.id }}/delete"><button class="danger">Delete this test</button></form>
+    {% endif %}
+  </aside>
+</div>
 {% endblock %}

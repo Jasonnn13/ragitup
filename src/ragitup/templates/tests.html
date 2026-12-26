@@ -1,28 +1,20 @@
 {% extends "assistant_page.html" %}
 {% set tab = "Tests" %}
 {% block head %}<script src="/static/htmx.min.js" defer></script>{% endblock %}
-{% block tab_content %}
+{% block content %}
 {% if tests %}
 {% include "test_runs.html" %}
-<section>
-  <h2>Questions</h2>
-  <ul class="rows">
-    {% for test in tests %}
-    <li>
-      <div class="file">
-        <a href="/assistants/{{ assistant.id }}/tests/{{ test.id }}">{{ test.question | truncate(200) }}</a>
-        <p class="soft">Expected: {{ test.expected | truncate(200) }}</p>
-        {% if test.document_name %}<p class="soft">File: {{ test.document_name }}</p>{% endif %}
-      </div>
-    </li>
-    {% endfor %}
-  </ul>
-  <p><a class="button" href="/assistants/{{ assistant.id }}/tests/new">Add a question</a></p>
-</section>
+<p class="after-grid"><a class="button quiet" href="/assistants/{{ assistant.id }}/tests/new">Add a question</a></p>
 {% else %}
-<p>Save questions together with the answers you expect. RagItUp then asks them all and checks the answers, so you can see whether a changed setting or file made the assistant better or worse.</p>
-<p>Ten questions that people really ask are a good start. You can also open an answer in <a href="/assistants/{{ assistant.id }}">Test chat</a> or <a href="/assistants/{{ assistant.id }}/questions">Questions</a> and choose “Save as test”.</p>
-<p><a class="button" href="/assistants/{{ assistant.id }}/tests/new">Add the first question</a></p>
-{% include "test_runs.html" %}
+<div class="with-margin">
+  <div>
+    <h2>Find out whether a change helps</h2>
+    <p>Save questions together with the answers you expect. RagItUp then asks them all and checks the answers, so you can see whether a changed setting or file made the assistant better or worse.</p>
+    <p><a class="button" href="/assistants/{{ assistant.id }}/tests/new">Add the first question</a></p>
+  </div>
+  <aside class="margin">
+    <p>Ten questions that people really ask are a good start. You can also open an answer in <a href="/assistants/{{ assistant.id }}">Test chat</a> or <a href="/assistants/{{ assistant.id }}/questions">Questions</a> and choose “Save as test”.</p>
+  </aside>
+</div>
 {% endif %}
 {% endblock %}

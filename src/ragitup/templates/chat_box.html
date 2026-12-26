@@ -1,5 +1,5 @@
 <div id="chat" role="log" aria-label="Conversation">
-  {% if assistant.greeting %}<p class="answer passage">{% if assistant.avatar %}<span class="avatar" aria-hidden="true">{{ assistant.avatar }}</span> {% endif %}{{ assistant.greeting }}</p>{% endif %}
+  {% if assistant.greeting %}<p class="greeting">{{ assistant.greeting }}</p>{% endif %}
   {% for message, sources in exchanges %}{% include "exchange.html" %}{% endfor %}
 </div>
 {% if not read_only %}
@@ -10,12 +10,14 @@
   </article>
 </template>
 <p id="chat-problem" class="message problem" role="alert" hidden></p>
-<form id="ask" method="post" action="{{ action }}" class="inline">
-  <input type="hidden" name="conversation" value="{{ conversation }}">
-  {% if preview %}<input type="hidden" name="preview" value="1">{% endif %}
-  <label>Question
-    <input name="question" maxlength="{{ max_question }}" autocomplete="off" {% if not embedded %}autofocus{% endif %} required>
-  </label>
-  <button>Ask</button>
-</form>
+<div class="chat-form">
+  <form id="ask" method="post" action="{{ action }}" class="ask">
+    <input type="hidden" name="conversation" value="{{ conversation }}">
+    {% if preview %}<input type="hidden" name="preview" value="1">{% endif %}
+    <label class="hidden" for="question">Question</label>
+    <input id="question" name="question" maxlength="{{ max_question }}" placeholder="Ask {{ assistant.name }}" autocomplete="off" {% if not embedded %}autofocus{% endif %} required>
+    <button>Ask</button>
+  </form>
+  {% if tab %}<a href="/assistants/{{ assistant.id }}">Start a new conversation</a>{% endif %}
+</div>
 {% endif %}

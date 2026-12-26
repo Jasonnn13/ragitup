@@ -1,34 +1,31 @@
 {% set working = documents | rejectattr("outdated") | selectattr("status", "in", ["waiting", "processing"]) | list %}
-<div id="files" {% if working %}hx-get="/knowledge/{{ base.id }}/files?page={{ page }}" hx-trigger="load delay:2s" hx-swap="outerHTML"{% endif %}>
+<div id="files" class="list" {% if working %}hx-get="/knowledge/{{ base.id }}/files?page={{ page }}" hx-trigger="load delay:2s" hx-swap="outerHTML"{% endif %}>
   {% if documents %}
-  <ul class="rows">
+  <ul class="entries">
     {% for document in documents %}
     <li>
-      <div class="file">
-        <a href="/documents/{{ document.id }}">{{ document.name }}</a>
-        {% if document.outdated %}<span class="soft">{{ "Changed, not processed yet" if document.chunks else "Not processed yet" }}</span>
-        {% elif document.status == "ready" %}<span class="good">Ready</span> <span class="soft">{{ document.chunks }} {{ "passage" if document.chunks == 1 else "passages" }}</span>
-        {% elif document.status == "failed" %}<span class="problem">Failed</span>
-        {% elif document.status == "processing" %}<span class="soft">Reading</span>
-        {% else %}<span class="soft">Waiting</span>{% endif %}
-        {% if document.error %}<p class="{{ 'problem' if document.status == 'failed' else 'soft' }}">{{ document.error }}</p>{% endif %}
+      <div class="what">
+        <h3><a href="/documents/{{ document.id }}">{{ document.name }}</a></h3>
+        {% if document.error %}<p class="{{ 'problem' if document.status == 'failed' else 'soft' }}">{{ document.error }}</p>
+        {% elif document.chunks %}<p class="soft">{{ document.chunks }} {{ "passage" if document.chunks == 1 else "passages" }}</p>{% endif %}
       </div>
-      {% if document.outdated %}
+      {% if document.outdated %}<span class="state soft">{{ "Changed, not processed yet" if document.chunks else "Not processed yet" }}</span>
       <form method="post" action="/documents/{{ document.id }}/process"><button class="quiet small">Process</button></form>
-      {% elif document.status == "failed" %}
+      {% elif document.status == "ready" %}<span class="state good">Ready</span>
+      {% elif document.status == "failed" %}<span class="state problem">Failed</span>
       <form method="post" action="/documents/{{ document.id }}/process"><button class="quiet small">Try again</button></form>
-      {% endif %}
+      {% else %}<span class="state soft">{{ "Reading" if document.status == "processing" else "Waiting" }}</span>{% endif %}
     </li>
     {% endfor %}
   </ul>
   {% if pages > 1 %}
-  <nav class="tabs" aria-label="Pages">
+  <nav class="pages" aria-label="Pages">
     {% if page > 1 %}<a href="/knowledge/{{ base.id }}?page={{ page - 1 }}">Previous</a>{% endif %}
     <span>Page {{ page }} of {{ pages }}</span>
     {% if page < pages %}<a href="/knowledge/{{ base.id }}?page={{ page + 1 }}">Next</a>{% endif %}
   </nav>
   {% endif %}
   {% else %}
-  <p class="soft">No files yet.</p>
+  <p class="soft">No files yet. Add the first ones above.</p>
   {% endif %}
 </div>

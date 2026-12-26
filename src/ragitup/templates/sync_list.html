@@ -1,0 +1,33 @@
+{% set busy = running or waiting %}
+<div id="syncs" {% if busy %}hx-get="/sources/{{ source.id }}/syncs" hx-trigger="load delay:2s" hx-swap="outerHTML"{% endif %}>
+  <p>{{ pages }} {{ "page" if pages == 1 else "pages" }} in <a href="/knowledge/{{ source.knowledge_base_id }}">{{ source.knowledge_base_name }}</a>.
+    {% if running %}<strong>Looking for changes now.</strong>{% elif waiting %}<strong>The sync starts in a moment.</strong>{% endif %}</p>
+  {% if outdated %}
+  <form method="post" action="/sources/{{ source.id }}/process">
+    <p>{{ outdated }} new or changed {{ "page is" if outdated == 1 else "pages are" }} not processed yet. Search does not use the new text until then.</p>
+    <button>Process {{ outdated }} {{ "page" if outdated == 1 else "pages" }}</button>
+  </form>
+  {% endif %}
+  {% if not busy %}
+  <form method="post" action="/sources/{{ source.id }}/sync"><button class="quiet">Sync now</button></form>
+  {% endif %}
+  {% if runs %}
+  <ul class="rows">
+    {% for run in runs %}
+    <li>
+      <div class="file">
+        {{ run.started }} UTC
+        {% if run.status == "running" %}<span class="soft">Running</span>
+        {% elif run.status == "failed" %}<span class="problem">Failed</span>
+        {% else %}<span class="good">Done</span>{% endif %}
+        {% if run.status != "running" %}
+        {% set counts = [("added", run.added), ("changed", run.changed), ("removed", run.removed), ("could not be read", run.skipped)] | selectattr(1) | list %}
+        <p class="soft">{% for label, count in counts %}{{ count }} {{ label }}{{ ", " if not loop.last }}{% else %}Nothing changed{% endfor %}</p>
+        {% endif %}
+        {% if run.message %}<p class="lines {{ 'problem' if run.status == 'failed' else 'soft' }}">{{ run.message }}</p>{% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</div>

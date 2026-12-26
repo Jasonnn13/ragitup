@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{{ source.name }}{% endblock %}
+{% block head %}<script src="/static/htmx.min.js" defer></script>{% endblock %}
+{% block above %}<p><a href="/knowledge/{{ source.knowledge_base_id }}/sources">{{ source.knowledge_base_name }}</a></p>{% endblock %}
+{% block content %}
+{% if saved %}<p class="message good" role="status">Settings saved.</p>{% endif %}
+{% if result %}<p class="message good" role="status">{{ result }}</p>{% endif %}
+{% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
+{% include "sync_list.html" %}
+<section>
+  <h2>Settings</h2>
+  <form method="post" class="stack">
+    {% include "source_fields.html" %}
+    <div class="actions">
+      <button>Save settings</button>
+      <button class="quiet" name="action" value="test">Test connection</button>
+    </div>
+  </form>
+</section>
+<section>
+  <h2>Delete</h2>
+  <details>
+    <summary>Delete this source</summary>
+    <p>This deletes “{{ source.name }}” and the {{ pages }} {{ "page" if pages == 1 else "pages" }} it added to the knowledge base. Nothing changes at the source itself.</p>
+    <form method="post" action="/sources/{{ source.id }}/delete"><button class="danger">Delete source and pages</button></form>
+  </details>
+</section>
+{% endblock %}

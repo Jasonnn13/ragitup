@@ -1,3 +1,4 @@
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any
@@ -25,6 +26,9 @@ from ragitup.publishing import routes as publishing
 from ragitup.publishing.discord_bot import Bot, Bots
 from ragitup.publishing.service import RequestLimit, answer_in_discord, wanted_bots
 from ragitup.retrieval.index import Index
+from ragitup.sources import routes as sources
+from ragitup.sources.store import restart_interrupted
+from ragitup.sources.syncer import Syncer
 from ragitup.web import (
     PACKAGE,
     SECURITY_HEADERS,
@@ -41,7 +45,7 @@ def create_app(
     index: Index | None = None,
     create_bot: Callable[..., Any] = Bot,
 ) -> FastAPI:
-    """Build the app. Tests pass stand-ins for OpenRouter and Discord, and their own index."""
+    """Build the app. Tests pass stand-ins for other services, and their own index."""
     config = config or Config.from_env()
     index = index or Index(
         QdrantClient(url=config.qdrant_url, timeout=30, check_compatibility=False)
@@ -55,6 +59,7 @@ def create_app(
         connection = connect(config.database_path)
         try:
             migrate(connection)
+            restart_interrupted(connection, int(time.time()))
         finally:
             connection.close()
         with httpx.Client(transport=transport, timeout=60) as client:
@@ -73,12 +78,15 @@ def create_app(
                 ),
                 create=create_bot,
             )
+            app.state.syncer = Syncer(config.database_path, tools)
             app.state.worker.start()
+            app.state.syncer.start()
             await app.state.bots.start()
             try:
                 yield
             finally:
                 await app.state.bots.stop()
+                app.state.syncer.stop()
                 app.state.worker.stop()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -91,6 +99,7 @@ def create_app(
     app.include_router(overview.router)
     app.include_router(providers.router)
     app.include_router(knowledge.router)
+    app.include_router(sources.router)
     app.include_router(assistants.router)
     app.include_router(publishing.public)
     app.include_router(publishing.private)

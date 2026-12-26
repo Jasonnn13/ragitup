@@ -1,6 +1,6 @@
 # 0011: A knowledge base keeps its embedding model
 
-- **Status:** accepted
+- **Status:** superseded by [0021](0021-search-model-changes-while-empty.md)
 - **Context:** Vectors from different embedding models cannot be compared, so all chunks of a knowledge base must use the same model. RAGFlow allows a change under certain conditions.
 - **Decision:** A new knowledge base takes the default embedding model. It cannot be changed afterwards. Changing the default affects only new knowledge bases.
 - **Why:** It needs no extra screen or state, and a builder cannot cause a large bill or a half-converted knowledge base by accident.

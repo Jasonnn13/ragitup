@@ -121,7 +121,9 @@ def open_origin(
     pause: Callable[[float], None],
 ) -> Origin:
     downloader = Downloader(tools.http, pause)
-    return Notion(downloader, token) if kind == "notion" else Sitemap(downloader, address, scope)
+    if kind == "notion":
+        return Notion(downloader, token)
+    return Sitemap(downloader, address, scope, tools.private_sites)
 
 
 def _connection(

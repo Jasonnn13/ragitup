@@ -12,6 +12,7 @@ services:
       RAGITUP_QDRANT_URL: http://qdrant:6333
       RAGITUP_SECRET_KEY: ${RAGITUP_SECRET_KEY:-}
       RAGITUP_ALLOWED_HOSTS: ${RAGITUP_ALLOWED_HOSTS:-}
+      RAGITUP_PRIVATE_SITES: ${RAGITUP_PRIVATE_SITES:-}
     # Without this, looking up a stopped Qdrant container takes 8 seconds.
     dns_opt:
       - timeout:1

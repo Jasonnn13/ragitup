@@ -36,6 +36,8 @@ class Tools:
     vault: Vault
     http: httpx.Client
     index: Index
+    # Host names in a private network from which data sources may read.
+    private_sites: tuple[str, ...]
 
 
 @dataclass(frozen=True)

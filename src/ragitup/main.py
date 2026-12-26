@@ -64,7 +64,7 @@ def create_app(
             connection.close()
         with httpx.Client(transport=transport, timeout=60) as client:
             app.state.http = client
-            tools = Tools(files, app.state.vault, client, index)
+            tools = Tools(files, app.state.vault, client, index, config.private_sites)
             app.state.tools = tools
             app.state.worker = Worker(
                 config.database_path,

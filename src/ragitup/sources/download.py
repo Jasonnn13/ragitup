@@ -30,7 +30,7 @@ class Downloader:
         self._client = client
         self._pause = pause
 
-    def fetch(self, method: str, url: str, max_bytes: int, **options: Any) -> Reply:
+    def fetch(self, method: str, url: str | httpx.URL, max_bytes: int, **options: Any) -> Reply:
         """Send a request, and repeat it if the server is busy. Redirects are not followed."""
         for _ in range(MAX_TRIES - 1):
             reply = self._fetch_once(method, url, max_bytes, **options)
@@ -40,7 +40,9 @@ class Downloader:
             self._pause(min(int(wanted), MAX_PAUSE) if wanted.isdecimal() else 5)
         return self._fetch_once(method, url, max_bytes, **options)
 
-    def _fetch_once(self, method: str, url: str, max_bytes: int, **options: Any) -> Reply:
+    def _fetch_once(
+        self, method: str, url: str | httpx.URL, max_bytes: int, **options: Any
+    ) -> Reply:
         deadline = time.monotonic() + MAX_SECONDS
         body = bytearray()
         try:

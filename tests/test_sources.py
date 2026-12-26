@@ -1,6 +1,7 @@
 import gzip
 import json
 import re
+import socket
 import sqlite3
 import time
 from collections.abc import Callable, Iterator
@@ -17,11 +18,15 @@ from ragitup.db import connect
 from ragitup.main import create_app
 from ragitup.retrieval.index import Index
 from ragitup.sources import store
+from ragitup.sources.download import Downloader
+from ragitup.sources.origin import SourceError
+from ragitup.sources.sitemap import Sitemap
 from ragitup.sources.syncer import MAX_FAILURES_IN_A_ROW, Syncer
 from tests.conftest import Outside, ask, openrouter, passages, wait_for_files
 
 SITE = "https://www.example.com"
 SITEMAP = f"{SITE}/sitemap.xml"
+SITE_IP = "93.184.215.14"
 TOKEN = "ntn_a-valid-token"
 WEBSITE = {
     "address": SITEMAP,
@@ -69,7 +74,10 @@ class World:
             return openrouter(request)
         if request.url.host == "api.notion.com":
             return self._notion(request)
-        assert request.url.host == "www.example.com", f"Unexpected request to {request.url}"
+        # The connection goes to the checked address, and only the header has the name.
+        assert request.url.host == SITE_IP, f"Unexpected request to {request.url}"
+        assert request.headers["host"] == "www.example.com"
+        assert request.extensions["sni_hostname"] == "www.example.com"
         path = request.url.path
         if path in self.special:
             return self.special[path]
@@ -107,8 +115,23 @@ def sitemap(*paths: str) -> str:
     return f'<?xml version="1.0"?><urlset>{urls}</urlset>'
 
 
+def resolve_to(monkeypatch: pytest.MonkeyPatch, **names: list[str]) -> None:
+    """Replace name lookups for the given hosts, written with _ for a dot."""
+    known = {name.replace("_", "."): addresses for name, addresses in names.items()}
+    real = socket.getaddrinfo
+
+    def look_up(host: Any, *args: Any, **options: Any) -> Any:
+        name = host.decode() if isinstance(host, bytes) else host
+        if name in known:
+            return [(0, 0, 0, "", (address, 0)) for address in known[name]]
+        return real(host, *args, **options)
+
+    monkeypatch.setattr(socket, "getaddrinfo", look_up)
+
+
 @pytest.fixture
-def world(outside: Outside) -> World:
+def world(outside: Outside, monkeypatch: pytest.MonkeyPatch) -> World:
+    resolve_to(monkeypatch, www_example_com=[SITE_IP])
     world = World()
     outside.reply = world
     return world
@@ -248,7 +271,7 @@ def test_failed_sync_keeps_the_content_and_shows_the_reason(
 
 def test_connection_loss_fails_the_sync(site: TestClient, world: World) -> None:
     def fail(request: httpx.Request) -> None:
-        if request.url.host == "www.example.com":
+        if request.url.host == SITE_IP:
             raise httpx.ConnectError("offline")
 
     world.before = fail
@@ -546,7 +569,7 @@ def test_pages_of_other_websites_are_never_requested(
     world.special["/leave"] = httpx.Response(302, headers={"Location": "http://127.0.0.1:6333/"})
     add(builder, "sitemap", WEBSITE)
     assert "a different website" in wait_for_sync(builder)
-    assert {r.url.host for r in outside.requests} == {"openrouter.ai", "www.example.com"}
+    assert {r.url.host for r in outside.requests} == {"openrouter.ai", SITE_IP}
 
 
 def test_too_many_or_too_large_pages(
@@ -567,6 +590,62 @@ def test_forms_explain_the_kind_of_source(builder: TestClient) -> None:
     assert "sitemap" in builder.get("/knowledge/1/sources/new/sitemap").text
     assert re.search("API token", builder.get("/knowledge/1/sources/new/notion").text)
     assert builder.get("/knowledge/1/sources/new/other").status_code == 404
+
+
+def no_wait(seconds: float) -> None:
+    raise AssertionError("Not expected to wait")
+
+
+@pytest.mark.parametrize(
+    "addresses",
+    [
+        ["127.0.0.1"],
+        ["10.0.0.5"],
+        ["169.254.169.254"],
+        ["100.64.0.1"],
+        ["0.0.0.0"],  # noqa: S104
+        ["224.0.0.1"],
+        ["::1"],
+        ["fd00::1"],
+        ["::ffff:127.0.0.1"],
+        ["64:ff9b::7f00:1"],
+        ["2002:7f00:1::"],
+        [SITE_IP, "10.0.0.5"],
+    ],
+)
+def test_private_addresses_are_refused_unless_allowed(
+    addresses: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    resolve_to(monkeypatch, wiki_example_com=addresses)
+    requests: list[httpx.Request] = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, text="<urlset><loc>https://wiki.example.com/a</loc></urlset>")
+
+    downloader = Downloader(httpx.Client(transport=httpx.MockTransport(reply)), no_wait)
+    address = "https://wiki.example.com/sitemap.xml"
+    with pytest.raises(SourceError, match="not on the public internet"):
+        Sitemap(downloader, address, "", ()).list_pages()
+    assert not requests
+    assert Sitemap(downloader, address, "", ("wiki.example.com",)).list_pages().pages
+
+
+def test_www_name_of_a_public_website_cannot_lead_into_the_private_network(
+    builder: TestClient, world: World, outside: Outside, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    resolve_to(monkeypatch, www_example_com=[SITE_IP], example_com=["10.0.0.5"])
+    listed = "<urlset><loc>https://example.com/secret</loc></urlset>"
+    world.special["/sitemap.xml"] = httpx.Response(200, text=listed)
+    add(builder, "sitemap", WEBSITE)
+    assert "not on the public internet" in wait_for_sync(builder)
+    assert {r.url.host for r in outside.requests} == {"openrouter.ai", SITE_IP}
+
+
+def test_unknown_host_is_explained(builder: TestClient) -> None:
+    form = WEBSITE | {"address": "https://does-not-exist.invalid/sitemap.xml"}
+    response = builder.post("/knowledge/1/sources/new/sitemap", data=form)
+    assert "could not be reached" in response.text
 
 
 def test_page_packed_several_times_is_not_unpacked(site: TestClient, world: World) -> None:

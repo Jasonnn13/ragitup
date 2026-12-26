@@ -9,6 +9,7 @@ class Config:
     qdrant_url: str
     secret_key: str | None = None
     allowed_hosts: tuple[str, ...] = ("localhost", "127.0.0.1")
+    private_sites: tuple[str, ...] = ()
 
     @property
     def database_path(self) -> Path:
@@ -17,6 +18,7 @@ class Config:
     @classmethod
     def from_env(cls) -> "Config":
         hosts = os.environ.get("RAGITUP_ALLOWED_HOSTS") or "localhost,127.0.0.1"
+        private_sites = os.environ.get("RAGITUP_PRIVATE_SITES", "").lower()
         return cls(
             data_dir=Path(os.environ.get("RAGITUP_DATA_DIR", "data")),
             # Not "localhost": on Windows that name adds a delay to every connection.
@@ -24,4 +26,5 @@ class Config:
             # Docker Compose passes an empty string when the variable is not set.
             secret_key=os.environ.get("RAGITUP_SECRET_KEY") or None,
             allowed_hosts=tuple(host.strip() for host in hosts.split(",")),
+            private_sites=tuple(site.strip() for site in private_sites.split(",") if site.strip()),
         )

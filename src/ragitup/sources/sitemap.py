@@ -8,6 +8,7 @@ from urllib.parse import urldefrag, urljoin, urlsplit
 
 from ragitup.sources.download import Downloader, Reply
 from ragitup.sources.html import read_html
+from ragitup.sources.network import pinned_request
 from ragitup.sources.origin import MAX_PAGES, Content, Listing, Page, PageGone, SourceError
 
 MAX_SITEMAPS = 50
@@ -24,10 +25,14 @@ _LOCATION = re.compile(r"<loc>\s*(?:<!\[CDATA\[)?([^<\]]+)")
 
 
 class Sitemap:
-    def __init__(self, downloader: Downloader, address: str, scope: str) -> None:
+    def __init__(
+        self, downloader: Downloader, address: str, scope: str, private_sites: tuple[str, ...]
+    ) -> None:
+        """private_sites are host names that may be in a private network."""
         self._downloader = downloader
         self._address = address
         self._scope = scope
+        self._private_sites = private_sites
 
     def list_pages(self) -> Listing:
         text = self._read_sitemap(self._address)
@@ -70,7 +75,6 @@ class Sitemap:
 
     def _usable(self, text: str) -> dict[str, None]:
         """Return the addresses in a sitemap that may be read, in order and without repetition."""
-        # Another website's pages are ignored, so a sitemap cannot point into a private network.
         return {
             url: None
             for url in _locations(text)
@@ -95,7 +99,8 @@ class Sitemap:
 
     def _fetch(self, url: str, max_bytes: int) -> Reply:
         for _ in range(MAX_REDIRECTS):
-            reply = self._downloader.fetch("GET", url, max_bytes)
+            pinned, options = pinned_request(url, self._private_sites)
+            reply = self._downloader.fetch("GET", pinned, max_bytes, **options)
             if reply.status not in {301, 302, 303, 307, 308}:
                 return reply
             try:

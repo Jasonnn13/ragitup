@@ -1,8 +1,4 @@
-import json
-import logging
 import sqlite3
-from collections.abc import Iterator
-from contextlib import closing
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -11,7 +7,7 @@ from fastapi.responses import RedirectResponse, Response, StreamingResponse
 from ragitup.accounts.routes import require_account
 from ragitup.assistants import prompts, service, store
 from ragitup.assistants.service import AssistantForm
-from ragitup.db import connect
+from ragitup.assistants.streaming import answer_lines
 from ragitup.forms import FormError
 from ragitup.knowledge.routes import ToolsDep
 from ragitup.knowledge.service import Tools
@@ -19,10 +15,11 @@ from ragitup.knowledge.store import list_knowledge_bases
 from ragitup.providers import service as providers
 from ragitup.providers.openrouter import ProviderError
 from ragitup.providers.store import get_default_models
-from ragitup.retrieval.index import IndexUnavailable
 from ragitup.web import Db, templates
 
-logger = logging.getLogger(__name__)
+PAGE_SIZE = 50
+CHANNELS = {"dashboard": "Test chat", "web": "Web page", "discord": "Discord"}
+
 templates.env.filters["split_citations"] = prompts.split_citations
 
 router = APIRouter(prefix="/assistants", dependencies=[Depends(require_account)])
@@ -63,15 +60,13 @@ def create(request: Request, db: Db, tools: ToolsDep, form: Settings) -> Respons
 
 
 @router.get("/{assistant_id}")
-def show_chat(
-    request: Request, db: Db, assistant: Assistant, conversation: int | None = None
-) -> Response:
-    if conversation and not store.conversation_exists(db, assistant["id"], conversation):
-        raise HTTPException(404)
-    messages = store.list_messages(db, conversation) if conversation else []
+def show_chat(request: Request, db: Db, assistant: Assistant, conversation: str = "") -> Response:
+    opened = _conversation(db, assistant, conversation)
+    messages = store.list_messages(db, opened["id"]) if opened else []
     context = {
         "assistant": assistant,
         "conversation": conversation,
+        "read_only": opened is not None and opened["channel"] != "dashboard",
         "exchanges": [(message, store.list_citations(db, message["id"])) for message in messages],
         "max_question": service.MAX_QUESTION,
     }
@@ -85,21 +80,40 @@ def chat(
     tools: ToolsDep,
     assistant: Assistant,
     question: Annotated[str, Form()] = "",
-    conversation: Annotated[int | None, Form()] = None,
+    conversation: Annotated[str, Form()] = "",
+    preview: Annotated[bool, Form()] = False,
 ) -> Response:
-    if conversation and not store.conversation_exists(db, assistant["id"], conversation):
+    opened = _conversation(db, assistant, conversation)
+    if opened and opened["channel"] != "dashboard":
         raise HTTPException(404)
-    lines = _answer_lines(request, tools, assistant, conversation, question)
+    conversation_id = opened["id"] if opened else None
+    lines = answer_lines(
+        request.app.state.config.database_path,
+        lambda own_db: service.ask(
+            own_db, tools, assistant, "dashboard", conversation_id, question
+        ),
+        public=preview,
+    )
     return StreamingResponse(lines, media_type="application/x-ndjson")
 
 
-@router.get("/{assistant_id}/conversations")
-def show_conversations(request: Request, db: Db, assistant: Assistant) -> Response:
+@router.get("/{assistant_id}/questions")
+def show_questions(
+    request: Request, db: Db, assistant: Assistant, unanswered: bool = False, page: int = 1
+) -> Response:
+    page = min(max(page, 1), 1_000_000)
+    questions, total = store.list_questions(
+        db, assistant["id"], unanswered, PAGE_SIZE, (page - 1) * PAGE_SIZE
+    )
     context = {
         "assistant": assistant,
-        "conversations": store.list_conversations(db, assistant["id"]),
+        "questions": questions,
+        "unanswered": unanswered,
+        "channels": CHANNELS,
+        "page": page,
+        "pages": max(1, -(-total // PAGE_SIZE)),
     }
-    return templates.TemplateResponse(request, "conversations.html", context)
+    return templates.TemplateResponse(request, "questions.html", context)
 
 
 @router.get("/{assistant_id}/settings")
@@ -122,38 +136,20 @@ def save_settings(
 
 
 @router.post("/{assistant_id}/delete")
-def delete(db: Db, assistant: Assistant) -> Response:
+def delete(request: Request, db: Db, assistant: Assistant) -> Response:
     store.delete_assistant(db, assistant["id"])
+    request.app.state.bots.refresh()
     return RedirectResponse("/assistants", status_code=303)
 
 
-def _answer_lines(
-    request: Request,
-    tools: Tools,
-    assistant: sqlite3.Row,
-    conversation_id: int | None,
-    question: str,
-) -> Iterator[str]:
-    """Yield one JSON object per line: pieces of text, then the finished answer or an error."""
-    # The request's own connection may be closed before the last line is sent.
-    with closing(connect(request.app.state.config.database_path)) as db:
-        try:
-            for item in service.ask(db, tools, assistant, conversation_id, question):
-                if isinstance(item, str):
-                    yield _line(text=item)
-                else:
-                    context = {"message": item, "sources": store.list_citations(db, item["id"])}
-                    html = templates.get_template("exchange.html").render(context)
-                    yield _line(html=html, conversation=item["conversation_id"])
-        except (FormError, ProviderError, IndexUnavailable) as error:
-            yield _line(error=str(error))
-        except Exception:
-            logger.exception("Assistant %s could not answer", assistant["id"])
-            yield _line(error="Something unexpected went wrong. See the app's log.")
-
-
-def _line(**values: str | int) -> str:
-    return json.dumps(values) + "\n"
+def _conversation(db: sqlite3.Connection, assistant: sqlite3.Row, token: str) -> sqlite3.Row | None:
+    """Return the conversation with this token, or None for a new one."""
+    if not token:
+        return None
+    conversation = store.find_conversation(db, assistant["id"], token)
+    if conversation is None:
+        raise HTTPException(404)
+    return conversation
 
 
 def _settings_page(

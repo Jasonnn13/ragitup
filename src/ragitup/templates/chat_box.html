@@ -1,0 +1,21 @@
+<div id="chat" role="log" aria-label="Conversation">
+  {% if assistant.greeting %}<p class="answer passage">{% if assistant.avatar %}<span class="avatar" aria-hidden="true">{{ assistant.avatar }}</span> {% endif %}{{ assistant.greeting }}</p>{% endif %}
+  {% for message, sources in exchanges %}{% include "exchange.html" %}{% endfor %}
+</div>
+{% if not read_only %}
+<template id="waiting">
+  <article class="exchange">
+    <p class="question"></p>
+    <div class="answer"><p class="passage soft">Looking for an answer…</p></div>
+  </article>
+</template>
+<p id="chat-problem" class="message problem" role="alert" hidden></p>
+<form id="ask" method="post" action="{{ action }}" class="inline">
+  <input type="hidden" name="conversation" value="{{ conversation }}">
+  {% if preview %}<input type="hidden" name="preview" value="1">{% endif %}
+  <label>Question
+    <input name="question" maxlength="{{ max_question }}" autocomplete="off" {% if not embedded %}autofocus{% endif %} required>
+  </label>
+  <button>Ask</button>
+</form>
+{% endif %}

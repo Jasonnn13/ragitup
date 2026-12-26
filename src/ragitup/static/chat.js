@@ -3,7 +3,7 @@
 const chat = document.querySelector("#chat");
 const form = document.querySelector("#ask");
 const problem = document.querySelector("#chat-problem");
-const button = form.querySelector("button");
+const button = form?.querySelector("button");
 
 async function* readLines(response) {
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -37,14 +37,17 @@ async function ask(exchange) {
     if (line.html) {
       exchange.outerHTML = line.html;
       form.conversation.value = line.conversation;
-      history.replaceState(null, "", `?conversation=${line.conversation}`);
+      // In the dashboard, reloading the page keeps the conversation.
+      if (location.pathname.startsWith("/assistants/") && !form.preview) {
+        history.replaceState(null, "", `?conversation=${line.conversation}`);
+      }
       return;
     }
   }
   throw new Error("The answer was cut off. Try again.");
 }
 
-form.addEventListener("submit", async (event) => {
+form?.addEventListener("submit", async (event) => {
   event.preventDefault();
   const question = form.question.value;
   if (!question.trim() || button.disabled) return;

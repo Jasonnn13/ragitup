@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from qdrant_client import QdrantClient
 
+from ragitup.assistants.service import NEW
 from ragitup.config import Config
 from ragitup.main import create_app
 from ragitup.retrieval.index import Index
@@ -22,6 +23,9 @@ KEY = "sk-or-v1-valid"
 CONNECTION = {"name": "OpenRouter", "api_key": KEY}
 DEFAULTS = {"llm": "acme/chat", "embedding": "acme/embed", "rerank": "acme/rank"}
 MODELS = {"text": "acme/chat", "embeddings": "acme/embed", "rerank": "acme/rank"}
+
+LEAVE = b"Every employee has 25 vacation days a year."
+FORM = {**NEW.model_dump(), "name": "HR helper", "purpose": "Helps staff", "knowledge": ["1"]}
 
 
 def fake_vector(text: str) -> list[float]:
@@ -81,16 +85,22 @@ def config(tmp_path: Path) -> Config:
     return Config(data_dir=tmp_path / "data", qdrant_url=QDRANT, allowed_hosts=("testserver",))
 
 
-@pytest.fixture
-def index() -> Iterator[Index]:
-    """A search index in a real Qdrant server, because its local mode lacks keyword search."""
+@pytest.fixture(scope="session")
+def qdrant() -> Iterator[QdrantClient]:
+    """One client for all tests, because creating one takes half a second."""
     client = QdrantClient(url=QDRANT, check_compatibility=False)
-    prefix = f"test-{uuid.uuid4().hex[:12]}"
-    yield Index(client, prefix)
-    for collection in client.get_collections().collections:
-        if collection.name.startswith(prefix):
-            client.delete_collection(collection.name)
+    yield client
     client.close()
+
+
+@pytest.fixture
+def index(qdrant: QdrantClient) -> Iterator[Index]:
+    """A search index in a real Qdrant server, because its local mode lacks keyword search."""
+    prefix = f"test-{uuid.uuid4().hex[:12]}"
+    yield Index(qdrant, prefix)
+    for collection in qdrant.get_collections().collections:
+        if collection.name.startswith(prefix):
+            qdrant.delete_collection(collection.name)
 
 
 @pytest.fixture
@@ -125,6 +135,14 @@ def builder(connected: TestClient) -> TestClient:
     assert connected.post("/models/defaults", data=DEFAULTS).status_code == 303
     assert connected.post("/knowledge", data={"name": "Handbook"}).status_code == 303
     return connected
+
+
+@pytest.fixture
+def assistant(builder: TestClient) -> TestClient:
+    """An admin with one assistant, which has the ID 1 and answers from one file."""
+    assert "Ready" in upload(builder, "leave.txt", LEAVE)
+    assert builder.post("/assistants/new", data=FORM).status_code == 303
+    return builder
 
 
 def upload(client: TestClient, name: str, content: bytes) -> str:

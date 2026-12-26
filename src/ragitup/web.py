@@ -19,10 +19,14 @@ templates = Jinja2Templates(directory=PACKAGE / "templates")
 MAX_BODY_BYTES = 1024 * 1024
 MAX_UPLOAD_BYTES = 500 * 1024 * 1024
 
+
+def content_policy(framed_by: str = "'none'") -> str:
+    """Return the content rules for a page that only these sites may show in a frame."""
+    return f"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors {framed_by}"
+
+
 SECURITY_HEADERS = {
-    "Content-Security-Policy": (
-        "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
-    ),
+    "Content-Security-Policy": content_policy(),
     "Referrer-Policy": "same-origin",
     "X-Content-Type-Options": "nosniff",
 }

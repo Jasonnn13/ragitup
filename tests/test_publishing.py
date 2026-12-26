@@ -1,0 +1,185 @@
+import json
+import re
+import time
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from ragitup.publishing import service
+from tests.conftest import LEAVE, Outside
+
+LOOK = {
+    "color": "#ffcc00",
+    "theme": "dark",
+    "position": "left",
+    "subtitle": "Ask about leave",
+    "footer": "Check the source",
+    "allowed_sites": "https://Intranet.example.com/\nhttp://localhost:3000",
+    "hourly_limit": "100",
+}
+QUESTION = "How many vacation days?"
+
+
+@pytest.fixture
+def published(assistant: TestClient) -> TestClient:
+    """The assistant with ID 1 is published, and the client is a visitor without sign-in."""
+    assert assistant.post("/assistants/1/publish", data=LOOK).status_code == 303
+    set_state(assistant, "publish")
+    return assistant
+
+
+def set_state(client: TestClient, action: str) -> None:
+    response = client.post("/assistants/1/publish/state", data={"action": action})
+    assert response.status_code == 303
+
+
+def public_id(client: TestClient) -> str:
+    match = re.search(r"/embed/([\w-]+)\.js", client.get("/assistants/1/publish").text)
+    assert match
+    return match[1]
+
+
+def ask(client: TestClient, address: str, question: str = QUESTION, token: str = "") -> Any:
+    response = client.post(f"/chat/{address}", data={"question": question, "conversation": token})
+    if response.status_code != 200:
+        return response.status_code
+    return json.loads(response.text.splitlines()[-1])
+
+
+def framed_by(response: httpx.Response) -> str:
+    return response.headers["content-security-policy"].split("frame-ancestors ")[1]
+
+
+def test_assistant_is_not_published_by_default(assistant: TestClient) -> None:
+    page = assistant.get("/assistants/1/publish").text
+    assert "Not published" in page
+    assert "/embed/" not in page
+
+
+def test_visitor_without_sign_in_can_ask(published: TestClient) -> None:
+    address = public_id(published)
+    published.cookies.clear()
+    page = published.get(f"/chat/{address}").text
+    assert "HR helper" in page
+    assert "Ask about leave" in page
+    html = ask(published, address)["html"]
+    assert LEAVE.decode() in html
+    assert "/passages/" not in html  # Leads to the dashboard.
+
+
+def test_unpublishing_stops_every_public_address(published: TestClient) -> None:
+    address = public_id(published)
+    set_state(published, "unpublish")
+    for path in (f"/embed/{address}.js", f"/embed/{address}", f"/chat/{address}"):
+        assert published.get(path).status_code == 404
+    assert ask(published, address) == 404
+
+
+def test_only_allowed_websites_may_show_the_widget(published: TestClient) -> None:
+    address = public_id(published)
+    allowed = "'self' https://intranet.example.com http://localhost:3000"
+    assert framed_by(published.get(f"/embed/{address}")) == allowed
+    assert framed_by(published.get(f"/chat/{address}")) == "'none'"
+    assert framed_by(published.get("/")) == "'none'"
+    published.post("/assistants/1/publish", data=LOOK | {"allowed_sites": ""})
+    assert framed_by(published.get(f"/embed/{address}")) == "'self'"
+
+
+def test_public_pages_contain_nothing_private(published: TestClient) -> None:
+    address = public_id(published)
+    published.cookies.clear()
+    pages = [published.get(f"/{path}").text for path in (f"embed/{address}.js", f"chat/{address}")]
+    for page in [*pages, str(ask(published, address))]:
+        for secret in ("sk-or", "acme/", "Helps staff", "intranet.example.com", "NO_ANSWER"):
+            assert secret not in page
+
+
+def test_widget_script_knows_its_look(published: TestClient) -> None:
+    address = public_id(published)
+    script = published.get(f"/embed/{address}.js")
+    assert script.headers["content-type"].startswith("text/javascript")
+    match = re.search(r"const config = (.*);", script.text)
+    assert match
+    assert json.loads(match[1]) == {
+        "url": f"http://testserver/embed/{address}",
+        "name": "HR helper",
+        "color": "#ffcc00",
+        "textColor": "#000000",
+        "position": "left",
+    }
+
+
+def test_conversation_continues_only_with_its_token(
+    published: TestClient, outside: Outside
+) -> None:
+    address = public_id(published)
+    token = ask(published, address)["conversation"]
+    assert ask(published, address, token=token)["conversation"] == token
+    assert ask(published, address, token="1") == 404
+    # The dashboard shows it, but does not add to it.
+    assert "cannot be continued" in published.get(f"/assistants/1?conversation={token}").text
+    form = {"question": QUESTION, "conversation": token}
+    assert published.post("/assistants/1/chat", data=form).status_code == 404
+    assert "Web page" in published.get("/assistants/1/questions").text
+
+
+def test_question_limit(published: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    published.post("/assistants/1/publish", data=LOOK | {"hourly_limit": "2"})
+    address = public_id(published)
+    assert "html" in ask(published, address)
+    assert "html" in ask(published, address)
+    assert "Too many questions" in ask(published, address)["error"]
+    # The dashboard is not limited.
+    assert published.post("/assistants/1/chat", data={"question": QUESTION}).status_code == 200
+    later = time.monotonic() + 3601
+    monkeypatch.setattr(time, "monotonic", lambda: later)
+    assert "html" in ask(published, address)
+
+
+def test_visitors_do_not_see_technical_reasons(published: TestClient, outside: Outside) -> None:
+    outside.reply = lambda request: httpx.Response(402)
+    error = ask(published, public_id(published))["error"]
+    assert error == "The assistant is not available right now. Try again later."
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"allowed_sites": "intranet.example.com"}, "must look like this"),
+        ({"allowed_sites": "https://a.example; script-src *"}, "must look like this"),
+        ({"allowed_sites": "https://a.example/page"}, "must look like this"),
+        ({"hourly_limit": "0"}, "Questions per hour"),
+        ({"color": "red;}"}, "Choose a color"),
+        ({"theme": "blue"}, "Choose a theme"),
+        ({"footer": "x" * 201}, "Footer can have"),
+    ],
+)
+def test_bad_look_is_explained(assistant: TestClient, change: dict[str, str], message: str) -> None:
+    response = assistant.post("/assistants/1/publish", data=LOOK | change)
+    assert response.status_code == 400
+    assert message in response.text
+
+
+def test_preview_works_before_publishing(assistant: TestClient) -> None:
+    query = "color=%23112233&theme=light&position=left&subtitle=Hi&footer="
+    for path in ("preview", "preview.js", "preview-chat"):
+        assert assistant.get(f"/assistants/1/{path}?{query}").status_code == 200
+    page = assistant.get(f"/assistants/1/preview-chat?{query}")
+    assert 'data-color="#112233"' in page.text
+    assert framed_by(page) == "'self'"
+    assert assistant.get("/assistants/1/preview?color=red").status_code == 400
+
+
+def test_address_of_a_deleted_assistant_stops_working(published: TestClient) -> None:
+    address = public_id(published)
+    published.post("/assistants/1/delete")
+    assert published.get(f"/chat/{address}").status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("background", "text"), [("#000000", "#ffffff"), ("#ffff00", "#000000"), ("#ad4f2d", "#ffffff")]
+)
+def test_button_text_is_readable(background: str, text: str) -> None:
+    assert service.text_color(background) == text

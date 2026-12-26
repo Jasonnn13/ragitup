@@ -1,0 +1,221 @@
+import json
+import sqlite3
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
+from fastapi.responses import RedirectResponse, Response, StreamingResponse
+
+from ragitup.accounts.routes import require_account
+from ragitup.assistants import store as conversations
+from ragitup.assistants.routes import Assistant
+from ragitup.assistants.service import MAX_QUESTION
+from ragitup.assistants.streaming import answer_lines
+from ragitup.forms import FormError
+from ragitup.knowledge.routes import ToolsDep
+from ragitup.publishing import service, store
+from ragitup.publishing.service import LookForm
+from ragitup.web import PACKAGE, Db, content_policy, templates
+
+WIDGET = (PACKAGE / "static" / "widget.js").read_text(encoding="utf-8")
+
+public = APIRouter()
+private = APIRouter(prefix="/assistants/{assistant_id}", dependencies=[Depends(require_account)])
+
+
+def get_published(db: Db, public_id: str) -> sqlite3.Row:
+    publication = store.find_published(db, public_id)
+    if publication is None:
+        raise HTTPException(404)
+    return publication
+
+
+def get_preview(look: Annotated[LookForm, Query()]) -> dict[str, str]:
+    try:
+        return service.checked_look(look)
+    except FormError as error:
+        raise HTTPException(400) from error
+
+
+Published = Annotated[sqlite3.Row, Depends(get_published)]
+Preview = Annotated[dict[str, str], Depends(get_preview)]
+
+
+@public.get("/embed/{public_id}.js")
+def widget_script(request: Request, db: Db, publication: Published) -> Response:
+    assistant = _assistant(db, publication)
+    return _widget(request, assistant, publication, f"/embed/{publication['public_id']}")
+
+
+@public.get("/embed/{public_id}")
+def embedded_chat(request: Request, db: Db, publication: Published) -> Response:
+    framed_by = " ".join(["'self'", *publication["allowed_sites"].split()])
+    url = f"/chat/{publication['public_id']}"
+    assistant = _assistant(db, publication)
+    return _public_chat(request, assistant, publication, url, framed_by=framed_by)
+
+
+@public.get("/chat/{public_id}")
+def full_page_chat(request: Request, db: Db, publication: Published) -> Response:
+    url = f"/chat/{publication['public_id']}"
+    return _public_chat(request, _assistant(db, publication), publication, url)
+
+
+@public.post("/chat/{public_id}")
+def answer(
+    request: Request,
+    db: Db,
+    tools: ToolsDep,
+    publication: Published,
+    question: Annotated[str, Form()] = "",
+    conversation: Annotated[str, Form()] = "",
+) -> Response:
+    assistant_id = publication["assistant_id"]
+    opened = conversations.find_conversation(db, assistant_id, conversation)
+    if conversation and (opened is None or opened["channel"] != "web"):
+        raise HTTPException(404)
+    conversation_id = opened["id"] if opened else None
+    state = request.app.state
+    lines = answer_lines(
+        state.config.database_path,
+        lambda own_db: service.ask(
+            own_db, tools, state.request_limit, assistant_id, "web", conversation_id, question
+        ),
+        public=True,
+    )
+    return StreamingResponse(lines, media_type="application/x-ndjson")
+
+
+@private.get("/publish")
+def show_publish(request: Request, db: Db, assistant: Assistant, saved: bool = False) -> Response:
+    return _publish_page(request, db, assistant, saved=saved)
+
+
+@private.post("/publish")
+def save_look(
+    request: Request, db: Db, assistant: Assistant, form: Annotated[LookForm, Form()]
+) -> Response:
+    try:
+        service.save_look(db, assistant["id"], form)
+    except FormError as error:
+        return _publish_page(request, db, assistant, look=form, look_error=str(error))
+    return _go(assistant, "?saved=1")
+
+
+@private.post("/publish/state")
+def change_state(
+    request: Request, db: Db, assistant: Assistant, action: Annotated[str, Form()] = ""
+) -> Response:
+    if action not in {"publish", "unpublish"}:
+        raise HTTPException(400)
+    store.set_published(db, assistant["id"], action == "publish")
+    request.app.state.bots.refresh()
+    return _go(assistant)
+
+
+@private.post("/publish/discord")
+def change_bot(
+    request: Request,
+    db: Db,
+    assistant: Assistant,
+    action: Annotated[str, Form()] = "",
+    token: Annotated[str, Form()] = "",
+) -> Response:
+    if action not in {"connect", "remove"}:
+        raise HTTPException(400)
+    try:
+        if action == "remove":
+            store.delete_bot(db, assistant["id"])
+        else:
+            service.save_bot(db, request.app.state.vault, assistant["id"], token)
+    except FormError as error:
+        return _publish_page(request, db, assistant, bot_error=str(error))
+    request.app.state.bots.refresh()
+    return _go(assistant, "#discord")
+
+
+@private.get("/preview")
+def preview_page(request: Request, assistant: Assistant, look: Preview) -> Response:
+    """An empty page with the widget on it, as another website would show it."""
+    context = {"assistant": assistant, "query": request.url.query}
+    headers = {"Content-Security-Policy": content_policy("'self'")}
+    return templates.TemplateResponse(request, "preview.html", context, headers=headers)
+
+
+@private.get("/preview.js")
+def preview_script(request: Request, assistant: Assistant, look: Preview) -> Response:
+    url = f"/assistants/{assistant['id']}/preview-chat?{request.url.query}"
+    return _widget(request, assistant, look, url)
+
+
+@private.get("/preview-chat")
+def preview_chat(request: Request, assistant: Assistant, look: Preview) -> Response:
+    url = f"/assistants/{assistant['id']}/chat"
+    return _public_chat(request, assistant, look, url, framed_by="'self'", preview=True)
+
+
+def _assistant(db: sqlite3.Connection, publication: sqlite3.Row) -> sqlite3.Row:
+    assistant = conversations.get_assistant(db, publication["assistant_id"])
+    if assistant is None:
+        raise HTTPException(404)
+    return assistant
+
+
+def _widget(
+    request: Request, assistant: sqlite3.Row, look: sqlite3.Row | dict[str, str], path: str
+) -> Response:
+    config = {
+        "url": str(request.base_url).rstrip("/") + path,
+        "name": assistant["name"],
+        "color": look["color"],
+        "textColor": service.text_color(look["color"]),
+        "position": look["position"],
+    }
+    script = WIDGET.replace("WIDGET_CONFIG", json.dumps(config), 1)
+    return Response(script, media_type="text/javascript")
+
+
+def _public_chat(
+    request: Request,
+    assistant: sqlite3.Row,
+    look: sqlite3.Row | dict[str, str],
+    action: str,
+    framed_by: str | None = None,
+    preview: bool = False,
+) -> Response:
+    context = {
+        "assistant": assistant,
+        "look": look,
+        "text_color": service.text_color(look["color"]),
+        "action": action,
+        "embedded": framed_by is not None,
+        "preview": preview,
+        "max_question": MAX_QUESTION,
+    }
+    headers = {"Content-Security-Policy": content_policy(framed_by or "'none'")}
+    return templates.TemplateResponse(request, "public_chat.html", context, headers=headers)
+
+
+def _publish_page(
+    request: Request, db: sqlite3.Connection, assistant: sqlite3.Row, **context: Any
+) -> Response:
+    publication = store.get_publication(db, assistant["id"])
+    address = str(request.base_url)
+    failed = "look_error" in context or "bot_error" in context
+    context.setdefault("look", publication)
+    context |= {
+        "assistant": assistant,
+        "publication": publication,
+        "themes": service.THEMES,
+        "positions": service.POSITIONS,
+        "link": f"{address}chat/{publication['public_id']}",
+        "snippet": f'<script src="{address}embed/{publication["public_id"]}.js" defer></script>',
+        "only_here": request.url.hostname in {"localhost", "127.0.0.1"},
+        "has_bot": any(bot["assistant_id"] == assistant["id"] for bot in store.list_bots(db)),
+        "bot_status": request.app.state.bots.status(assistant["id"]),
+    }
+    status = 400 if failed else 200
+    return templates.TemplateResponse(request, "publish.html", context, status_code=status)
+
+
+def _go(assistant: sqlite3.Row, suffix: str = "") -> Response:
+    return RedirectResponse(f"/assistants/{assistant['id']}/publish{suffix}", status_code=303)

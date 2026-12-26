@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block theme %}{% if look.theme != "auto" %}data-theme="{{ look.theme }}"{% endif %} data-color="{{ look.color }}" data-text-color="{{ text_color }}"{% endblock %}
+{% block title %}{{ assistant.name }}{% endblock %}
+{% block layout %}public{% if embedded %} embedded{% endif %}{% endblock %}
+{% block head %}<script src="/static/public.js" defer></script><script src="/static/chat.js" defer></script>{% endblock %}
+{% block nav %}{% endblock %}
+{% block above %}{% if embedded %}<button type="button" id="close" class="quiet small">Close</button>{% endif %}{% endblock %}
+{% block content %}
+{% if look.subtitle %}<p class="soft">{{ look.subtitle }}</p>{% endif %}
+{% include "chat_box.html" %}
+{% if look.footer %}<p class="soft footer">{{ look.footer }}</p>{% endif %}
+{% endblock %}

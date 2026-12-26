@@ -8,20 +8,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from ragitup.assistants import prompts
-from ragitup.assistants.service import NEW
-from tests.conftest import Outside, chat_events, openrouter, upload, wait_for_files
+from tests.conftest import FORM, LEAVE, Outside, chat_events, openrouter, wait_for_files
 
-LEAVE = b"Every employee has 25 vacation days a year."
 SALARY = b"The salary of the director is secret."
-FORM = {**NEW.model_dump(), "name": "HR helper", "purpose": "Helps staff", "knowledge": ["1"]}
-
-
-@pytest.fixture
-def assistant(builder: TestClient) -> TestClient:
-    """An admin with one assistant, which has the ID 1 and answers from one file."""
-    assert "Ready" in upload(builder, "leave.txt", LEAVE)
-    assert builder.post("/assistants/new", data=FORM).status_code == 303
-    return builder
+UNANSWERED = "/assistants/1/questions?unanswered=1"
 
 
 def chat(
@@ -74,9 +64,9 @@ def test_every_citation_opens_its_passage(assistant: TestClient) -> None:
 
 
 def test_source_stays_readable_after_its_file_is_deleted(assistant: TestClient) -> None:
-    chat(assistant, "How many vacation days?")
+    token = chat(assistant, "How many vacation days?")[-1]["conversation"]
     assistant.post("/documents/1/delete")
-    page = assistant.get("/assistants/1?conversation=1").text
+    page = assistant.get(f"/assistants/1?conversation={token}").text
     assert LEAVE.decode() in page
     assert "replaced or deleted" in page
 
@@ -88,7 +78,7 @@ def test_nothing_found_gives_the_set_reply_without_the_answer_model(
     [last] = chat(assistant, "Quantum physics?")
     assert "Ask the front desk." in last["html"]
     assert chat_requests(outside) == []
-    assert "1 unanswered" in assistant.get("/assistants/1/conversations").text
+    assert "Quantum physics?" in assistant.get(UNANSWERED).text
 
 
 @pytest.mark.parametrize("pieces", [("NO_ANSWER",), ("NO", "_ANS", "WER", "."), (" NO_ANSWER\n",)])
@@ -98,7 +88,7 @@ def test_model_without_an_answer_gives_the_set_reply(
     outside.reply = says(*pieces)
     [last] = chat(assistant, "How many vacation days?")
     assert "could not find an answer" in last["html"]
-    assert "1 unanswered" in assistant.get("/assistants/1/conversations").text
+    assert "How many vacation days?" in assistant.get(UNANSWERED).text
 
 
 def test_answer_that_starts_like_the_mark_is_shown(assistant: TestClient, outside: Outside) -> None:
@@ -136,10 +126,10 @@ def test_answer_text_cannot_add_html(assistant: TestClient, outside: Outside) ->
 
 def test_follow_up_is_completed_before_searching(assistant: TestClient, outside: Outside) -> None:
     change(assistant, threshold="0")
-    number = str(chat(assistant, "How many vacation days?")[-1]["conversation"])
+    token = chat(assistant, "How many vacation days?")[-1]["conversation"]
     outside.requests.clear()
     outside.reply = says("How many vacation days do managers have?")
-    chat(assistant, "And managers?", number)
+    chat(assistant, "And managers?", token)
     embedded = [r for r in outside.requests if r.url.path.endswith("/embeddings")]
     assert json.loads(embedded[0].content)["input"] == ["How many vacation days do managers have?"]
     messages = chat_requests(outside)[1]["messages"]
@@ -155,9 +145,9 @@ def test_follow_up_is_searched_as_written_when_turned_off(
     assistant: TestClient, outside: Outside
 ) -> None:
     change(assistant, multi_turn="")
-    number = str(chat(assistant, "How many vacation days?")[-1]["conversation"])
+    token = chat(assistant, "How many vacation days?")[-1]["conversation"]
     outside.requests.clear()
-    chat(assistant, "vacation days for managers?", number)
+    chat(assistant, "vacation days for managers?", token)
     assert len(chat_requests(outside)) == 1
 
 
@@ -244,12 +234,22 @@ def test_deleted_assistant_is_gone_but_its_knowledge_stays(assistant: TestClient
 
 
 def test_conversation_of_another_assistant_is_not_shown(assistant: TestClient) -> None:
-    chat(assistant, "How many vacation days?")
+    token = chat(assistant, "How many vacation days?")[-1]["conversation"]
     assistant.post("/assistants/new", data=FORM | {"name": "Other"})
-    assert assistant.get("/assistants/1?conversation=1").status_code == 200
-    assert assistant.get("/assistants/2?conversation=1").status_code == 404
-    form = {"question": "Hello", "conversation": "1"}
+    assert assistant.get(f"/assistants/1?conversation={token}").status_code == 200
+    assert assistant.get(f"/assistants/2?conversation={token}").status_code == 404
+    form = {"question": "Hello", "conversation": token}
     assert assistant.post("/assistants/2/chat", data=form).status_code == 404
+
+
+def test_questions_can_be_filtered(assistant: TestClient) -> None:
+    chat(assistant, "How many vacation days?")
+    chat(assistant, "Quantum physics?")
+    everything = assistant.get("/assistants/1/questions").text
+    assert everything.index("Quantum physics?") < everything.index("How many vacation days?")
+    unanswered = assistant.get(UNANSWERED).text
+    assert "Quantum physics?" in unanswered
+    assert "How many vacation days?" not in unanswered
 
 
 ERROR = 'data: {"error": {"code": 502}, "choices": [{"delta": {"content": ""}}]}\n\n'
@@ -274,7 +274,7 @@ def test_failed_answers_are_explained_and_not_saved(
 
     outside.reply = reply
     assert message in chat(assistant, "How many vacation days?")[-1]["error"]
-    assert "No conversations yet" in assistant.get("/assistants/1/conversations").text
+    assert "No questions yet" in assistant.get("/assistants/1/questions").text
 
 
 @pytest.mark.parametrize("question", [" ", "x" * 2001])

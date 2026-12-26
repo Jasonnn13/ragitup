@@ -11,7 +11,14 @@ from ragitup.config import Config
 from ragitup.web import MAX_BODY_BYTES
 from tests.conftest import ADMIN
 
-PUBLIC = {"/static", "/setup", "/login"}
+PUBLIC = {
+    "/static",
+    "/setup",
+    "/login",
+    "/chat/{public_id}",
+    "/embed/{public_id}",
+    "/embed/{public_id}.js",
+}
 
 
 def test_first_visit_leads_to_setup_and_then_the_dashboard(visitor: TestClient) -> None:

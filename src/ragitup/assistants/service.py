@@ -105,6 +105,7 @@ def ask(
     db: sqlite3.Connection,
     tools: Tools,
     assistant: sqlite3.Row,
+    channel: str,
     conversation_id: int | None,
     question: str,
 ) -> Iterator[str | sqlite3.Row]:
@@ -130,6 +131,7 @@ def ask(
             message_id = store.add_message(
                 db,
                 assistant["id"],
+                channel,
                 conversation_id,
                 question,
                 piece.text,

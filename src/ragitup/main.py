@@ -1,5 +1,6 @@
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from typing import Any
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
@@ -20,6 +21,9 @@ from ragitup.knowledge import routes as knowledge
 from ragitup.knowledge.service import Tools, process_document
 from ragitup.knowledge.store import set_status
 from ragitup.providers import routes as providers
+from ragitup.publishing import routes as publishing
+from ragitup.publishing.discord_bot import Bot, Bots
+from ragitup.publishing.service import RequestLimit, answer_in_discord, wanted_bots
 from ragitup.retrieval.index import Index
 from ragitup.web import (
     PACKAGE,
@@ -35,8 +39,9 @@ def create_app(
     config: Config | None = None,
     transport: httpx.BaseTransport | None = None,
     index: Index | None = None,
+    create_bot: Callable[..., Any] = Bot,
 ) -> FastAPI:
-    """Build the app. Tests pass a stand-in for OpenRouter and their own search index."""
+    """Build the app. Tests pass stand-ins for OpenRouter and Discord, and their own index."""
     config = config or Config.from_env()
     index = index or Index(
         QdrantClient(url=config.qdrant_url, timeout=30, check_compatibility=False)
@@ -61,15 +66,25 @@ def create_app(
                 process=lambda db, document_id: process_document(db, tools, document_id),
                 report=set_status,
             )
+            app.state.bots = Bots(
+                wanted=lambda: wanted_bots(config.database_path, app.state.vault),
+                answer=lambda *question: answer_in_discord(
+                    config.database_path, tools, app.state.request_limit, *question
+                ),
+                create=create_bot,
+            )
             app.state.worker.start()
+            await app.state.bots.start()
             try:
                 yield
             finally:
+                await app.state.bots.stop()
                 app.state.worker.stop()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.config = config
     app.state.sign_in_guard = SignInGuard()
+    app.state.request_limit = RequestLimit()
     app.mount("/static", StaticFiles(directory=PACKAGE / "static"), name="static")
     app.include_router(accounts.public)
     app.include_router(accounts.private)
@@ -77,6 +92,8 @@ def create_app(
     app.include_router(providers.router)
     app.include_router(knowledge.router)
     app.include_router(assistants.router)
+    app.include_router(publishing.public)
+    app.include_router(publishing.private)
 
     @app.exception_handler(RedirectTo)
     async def redirect(request: Request, exc: RedirectTo) -> Response:
@@ -96,7 +113,8 @@ def create_app(
             status, message = problem
             return PlainTextResponse(message, status_code=status)
         response = await call_next(request)
-        response.headers.update(SECURITY_HEADERS)
+        for name, value in SECURITY_HEADERS.items():
+            response.headers.setdefault(name, value)
         # Browsers ask whether a page or style changed, so an update never mixes old and new.
         response.headers["Cache-Control"] = "no-cache"
         return response

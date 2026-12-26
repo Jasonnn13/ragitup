@@ -6,12 +6,13 @@
       {%- if part is string %}{{ part }}{% else %}<a class="cite" href="#source-{{ message.id }}-{{ part }}" aria-label="Source {{ part }}">{{ part }}</a>{% endif -%}
       {%- endfor -%}
     </p>
-    {% if message.unanswered %}<p class="soft">Marked as unanswered.</p>{% endif %}
+    {% if message.unanswered and not public %}<p class="soft">Marked as unanswered.</p>{% endif %}
     {% for source in sources %}
     <details class="source" id="source-{{ message.id }}-{{ source.number }}">
       <summary>{{ source.number }}. {{ source.document_name }}</summary>
       <p class="passage">{{ source.text }}</p>
-      {% if source.chunk_id %}<p><a href="/passages/{{ source.chunk_id }}">Open in the file</a></p>
+      {% if public %}
+      {% elif source.chunk_id %}<p><a href="/passages/{{ source.chunk_id }}">Open in the file</a></p>
       {% else %}<p class="soft">This passage has been replaced or deleted since.</p>{% endif %}
     </details>
     {% endfor %}

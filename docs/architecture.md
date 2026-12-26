@@ -159,7 +159,7 @@ An assistant answers outside the dashboard only while it is published. Every que
 - **Network:** the app listens only on the same machine by default. Qdrant is reachable only from the app, and its port is not published.
 - **Uploads:** type and size are checked on the server, and the request size before anything is read. Reading a file has limits on pages, text and unpacked size. Files are never executed or served as web pages.
 - **Untrusted text:** document text could contain instructions aimed at the model. Assistants have no tools, so the worst result is a wrong answer. The rule to ignore requests in passages is always added to the system prompt. Answers are shown as plain text, never as HTML.
-- **Data sources:** a website source only fetches pages on the sitemap's own host, also after a redirect, so a foreign website cannot make the app read addresses in the private network. An admin can still enter an address in the private network on purpose. A sync reads at most 2,000 pages, 5 MB for each web page and 60 seconds for each request.
+- **Data sources:** a website source only fetches pages on the sitemap's own host, also after a redirect. The host's IP address is checked before every request and must be public, unless the host is allowed by name ([0017](decisions/0017-private-websites-must-be-allowed.md)). A website therefore cannot make the app read servers in the private network. A sync reads at most 2,000 pages, 5 MB for each web page and 60 seconds for each request.
 - **Logs:** never contain keys, passwords, questions or answers.
 
 ## Known limits

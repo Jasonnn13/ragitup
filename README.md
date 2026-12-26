@@ -30,6 +30,7 @@ All settings are optional. To change one, copy `.env.example` to `.env` and edit
 | `RAGITUP_BIND` | `127.0.0.1` | Network address the app listens on. `0.0.0.0` opens it to your network |
 | `RAGITUP_SECRET_KEY` | created on first start | Encrypts saved API keys and tokens. Use at least 32 random characters |
 | `RAGITUP_ALLOWED_HOSTS` | `localhost,127.0.0.1` | Host names that may be used to open the app, separated by commas |
+| `RAGITUP_PRIVATE_SITES` | none | Host names in your private network that website sources may read, separated by commas |
 
 Set `RAGITUP_SECRET_KEY` for anything beyond a trial. The key created on first start is stored next to the data it protects. If the key changes, saved API keys and tokens must be entered again.
 

@@ -10,7 +10,10 @@ dependencies = [
     "fastapi>=0.168.5",
     "httpx>=0.29.0",
     "jinja2>=3.1.6",
+    "pypdf>=7.4.2",
+    "python-docx>=1.2.0",
     "python-multipart>=0.0.37",
+    "qdrant-client>=1.21.0",
     "uvicorn>=0.58.0",
 ]
 

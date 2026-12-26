@@ -139,7 +139,7 @@ def answer_in_discord(
         except FormError as error:
             return str(error), conversation_id
         except (ProviderError, IndexUnavailable) as error:
-            logger.warning("A question from Discord could not be answered: %s", error)
+            logger.warning("A question from Discord could not be answered: %s", error.args[0])
     return NOT_AVAILABLE, conversation_id
 
 

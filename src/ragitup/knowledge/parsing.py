@@ -3,6 +3,9 @@
 A small file can unpack into far more than fits in memory, so everything here has a limit.
 """
 
+import csv
+import io
+import re
 import shutil
 import tempfile
 import zipfile
@@ -14,7 +17,7 @@ import docx
 from docx.table import Table, _Cell
 from pypdf import PdfReader
 
-KINDS = {".pdf": "pdf", ".docx": "docx", ".txt": "txt"}
+KINDS = {".pdf": "pdf", ".docx": "docx", ".txt": "txt", ".md": "txt", ".csv": "csv"}
 MAX_UNPACKED_BYTES = 100 * 1024 * 1024
 MAX_PAGES = 10_000
 MAX_CHARACTERS = 50_000_000
@@ -30,7 +33,8 @@ def read_text(path: Path, kind: str) -> str:
         raise UnreadableFile("This file is empty.")
     pieces = []
     length = 0
-    for piece in {"pdf": _read_pdf, "docx": _read_docx, "txt": _read_txt}[kind](path):
+    readers = {"pdf": _read_pdf, "docx": _read_docx, "txt": _read_txt, "csv": _read_csv}
+    for piece in readers[kind](path):
         length += len(piece)
         if length > MAX_CHARACTERS:
             raise UnreadableFile(TOO_LONG)
@@ -121,3 +125,17 @@ def _read_txt(path: Path) -> Iterator[str]:
         yield data.decode(encoding)
     except UnicodeDecodeError:
         yield data.decode("cp1252", errors="replace")
+
+
+def _read_csv(path: Path) -> Iterator[str]:
+    """Return one line per row, with tabs between the cells, like a table in a Word file."""
+    text = "".join(_read_txt(path))
+    # Excel separates cells with semicolons in many countries.
+    header = re.sub(r'"[^"]*"', "", text.split("\n", 1)[0])
+    delimiter = max(",;\t", key=header.count)
+    try:
+        for row in csv.reader(io.StringIO(text, newline=""), delimiter=delimiter):
+            if any(cell.strip() for cell in row):
+                yield "\t".join(" ".join(cell.split()) for cell in row) + "\n"
+    except csv.Error as error:
+        raise UnreadableFile("This CSV file is damaged. Save it as CSV again.") from error

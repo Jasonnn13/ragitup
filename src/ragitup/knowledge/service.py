@@ -105,7 +105,10 @@ def add_file(
     name = PurePath(filename.replace("\\", "/")).name[-255:]
     kind = parsing.KINDS.get(PurePath(name).suffix.lower())
     if kind is None:
-        raise FormError(f"{name}: only PDF, Word (.docx) and text (.txt) files can be added.")
+        raise FormError(
+            f"{name}: only PDF, Word (.docx), text (.txt), Markdown (.md) and CSV files"
+            " can be added."
+        )
     size = content.seek(0, 2)
     content.seek(0)
     if size > MAX_FILE_BYTES:

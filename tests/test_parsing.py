@@ -125,6 +125,18 @@ def test_text_encodings(tmp_path: Path, encoding: str) -> None:
     assert read(tmp_path, "txt", "Café déjà vu".encode(encoding)) == "Café déjà vu"
 
 
+@pytest.mark.parametrize(
+    ("content", "text"),
+    [
+        ('City,Limit\n"Bonn, old town",140\n\n', "City\tLimit\nBonn, old town\t140"),
+        ('"City, or town";Limit\r\nBonn;"1,5\r\neuros"', "City, or town\tLimit\nBonn\t1,5 euros"),
+        ("Only one column\nBonn", "Only one column\nBonn"),
+    ],
+)
+def test_csv_keeps_rows_together(tmp_path: Path, content: str, text: str) -> None:
+    assert read(tmp_path, "csv", content.encode()) == text
+
+
 def zip_without_a_document() -> bytes:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
@@ -144,6 +156,7 @@ def zip_without_a_document() -> bytes:
         ("docx", b"not a word file", "Word file is damaged"),
         ("docx", zip_without_a_document(), "Word file is damaged"),
         ("txt", b"\x00\x01\x02", "not a plain text file"),
+        ("csv", b'"' + b"x" * 200_000, "CSV file is damaged"),
     ],
 )
 def test_unusable_files_are_explained(

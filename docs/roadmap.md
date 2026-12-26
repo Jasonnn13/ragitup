@@ -26,7 +26,7 @@ A phase starts only when the previous one meets its exit criteria and the projec
 - [x] Build the dashboard layout and navigation
 - [x] Add an OpenRouter connection: name, API key, connection test
 - [x] Store credentials encrypted
-- [x] Choose the default LLM, embedding and rerank models from OpenRouter's lists
+- [x] Choose the default LLM, embedding and rerank models from OpenRouter's lists, free ones first
 - [x] Write `README.md`
 - [x] Add `.env.example`
 

@@ -1,4 +1,5 @@
 {% extends "assistant_page.html" if assistant else "base.html" %}
+{% from "model_options.html" import model_options %}
 {% set tab = "Settings" %}
 {% block title %}{{ assistant.name if assistant else "New assistant" }}{% endblock %}
 {% block above %}<p><a href="/assistants">All assistants</a></p>{% endblock %}
@@ -64,8 +65,10 @@
       <h2>Answer model</h2>
       {% if models_error %}<p class="message problem">{{ models_error }}</p>{% endif %}
       <label>Model
-        <input name="llm" list="llm-models" value="{{ form.llm }}" placeholder="{{ defaults.llm }}" autocomplete="off" aria-describedby="llm-help">
-        <small id="llm-help">Leave empty to use the default model.</small>
+        <select name="llm">
+          <option value="">Default{% if defaults.llm %} ({{ defaults.llm }}){% endif %}</option>
+          {{ model_options(models.llm, form.llm) }}
+        </select>
       </label>
       <p class="soft">Leave a field below empty to let the model decide. Some models ignore these settings.</p>
       {{ number("temperature", "Temperature", 0, 2, 0.01, "Higher gives more varied answers, lower more predictable ones. Keep it low for facts.") }}
@@ -77,15 +80,11 @@
       {% include "search_fields.html" %}
       <label class="check"><input type="checkbox" name="rerank" {% if form.rerank %}checked{% endif %}> Use a ranking model{% if not defaults.rerank %}, if one is chosen{% endif %}</label>
       <label>Ranking model
-        <input name="rerank_model" list="rerank-models" value="{{ form.rerank_model }}" placeholder="{{ defaults.rerank }}" autocomplete="off" aria-describedby="rerank-help">
-        <small id="rerank-help">Leave empty to use the default model.</small>
+        <select name="rerank_model">
+          <option value="">Default{% if defaults.rerank %} ({{ defaults.rerank }}){% endif %}</option>
+          {{ model_options(models.rerank, form.rerank_model) }}
+        </select>
       </label>
-      {% for type, list in models.items() %}
-      <datalist id="{{ type }}-models">
-        {% for model in list %}<option value="{{ model.id }}">{{ model.name }}</option>
-        {% endfor %}
-      </datalist>
-      {% endfor %}
     </div>
   </details>
   <button>{{ "Save settings" if assistant else "Create assistant" }}</button>

@@ -1,4 +1,5 @@
 import logging
+import re
 from collections.abc import Callable
 
 import httpx
@@ -94,7 +95,7 @@ def test_default_models_survive_a_restart(
         restarted.post("/login", data=ADMIN)
         page = restarted.get("/models").text
     for model in DEFAULTS.values():
-        assert f'value="{model}" autocomplete' in page
+        assert f'value="{model}" selected' in page
 
 
 @pytest.mark.parametrize(
@@ -110,6 +111,30 @@ def test_bad_model_choice_is_explained(
     response = connected.post("/models/defaults", data={**DEFAULTS, **change})
     assert response.status_code == 400
     assert message in response.text
+
+
+def test_free_models_are_listed_first(connected: TestClient, outside: Outside) -> None:
+    prices = {
+        "a/per-request": {"prompt": "0", "completion": "0", "request": "0.001"},
+        "b/unknown": None,
+        "c/router": {"prompt": "-1", "completion": "-1"},
+        "z/free": {"prompt": "0", "completion": "0"},
+    }
+    models = [{"id": name, "name": name, "pricing": price} for name, price in prices.items()]
+    outside.reply = lambda request: httpx.Response(200, json={"data": models})
+    page = connected.get("/models").text
+    free, paid = page.split('<optgroup label="Free">')[1].split('<optgroup label="Paid">')[:2]
+    assert re.findall(r'value="(./[^"]+)"', free) == ["z/free"]
+    offered = re.findall(r'value="(./[^"]+)"', paid.split("</optgroup>")[0])
+    assert offered == ["a/per-request", "b/unknown", "c/router"]
+
+
+def test_chosen_model_that_is_no_longer_offered_stays_visible(
+    connected: TestClient, outside: Outside
+) -> None:
+    connected.post("/models/defaults", data=DEFAULTS)
+    outside.reply = lambda request: httpx.Response(200, json={"data": []})
+    assert 'value="acme/chat" selected' in connected.get("/models").text
 
 
 def test_ranking_model_is_optional(connected: TestClient) -> None:

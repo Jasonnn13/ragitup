@@ -206,7 +206,7 @@ def test_settings_page_shows_what_was_saved(assistant: TestClient) -> None:
     assert '<textarea name="greeting" rows="2" maxlength="1000"></textarea>' in page
     assert re.search(r'name="temperature"[^>]* value=""', page)
     assert re.search(r'name="top_n"[^>]* value="5"', page)
-    assert re.search(r'name="llm"[^>]* value="acme/chat"', page)
+    assert '<option value="acme/chat" selected>' in page
     assert not re.search(r'name="rerank" checked', page)
     assert re.search(r'name="knowledge" value="1" checked', page)
 

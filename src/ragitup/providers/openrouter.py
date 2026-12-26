@@ -22,6 +22,7 @@ class ProviderError(Exception):
 class Model:
     id: str
     name: str
+    free: bool
 
 
 class OpenRouter:
@@ -36,8 +37,11 @@ class OpenRouter:
     def list_models(self, model_type: str) -> list[Model]:
         data = self._get("/models", {"output_modalities": MODALITIES[model_type]})
         try:
-            models = [Model(item["id"], item["name"]) for item in data["data"]]
-        except (KeyError, TypeError) as error:
+            models = [
+                Model(item["id"], item["name"], _is_free(item.get("pricing")))
+                for item in data["data"]
+            ]
+        except (KeyError, TypeError, AttributeError) as error:
             raise ProviderError("OpenRouter sent a model list that could not be read.") from error
         return sorted(models, key=lambda model: model.name.lower())
 
@@ -106,6 +110,13 @@ class OpenRouter:
             return response.json()
         except ValueError as error:
             raise ProviderError("OpenRouter sent an answer that could not be read.") from error
+
+
+def _is_free(pricing: Any) -> bool:
+    """Every price must be zero: some ranking models charge only per request."""
+    if not isinstance(pricing, dict) or not pricing:
+        return False
+    return all(price in ("0", 0) for price in pricing.values())
 
 
 def _check(response: httpx.Response) -> None:

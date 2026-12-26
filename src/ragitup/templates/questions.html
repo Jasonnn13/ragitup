@@ -2,8 +2,9 @@
 {% set tab = "Questions" %}
 {% block tab_content %}
 <nav class="actions" aria-label="Filter">
-  <a href="?" {% if not unanswered %}aria-current="page"{% endif %}>All questions</a>
+  <a href="?" {% if not unanswered and not disliked %}aria-current="page"{% endif %}>All questions</a>
   <a href="?unanswered=1" {% if unanswered %}aria-current="page"{% endif %}>Unanswered</a>
+  <a href="?disliked=1" {% if disliked %}aria-current="page"{% endif %}>Disliked</a>
 </nav>
 {% if questions %}
 <ul class="rows">
@@ -14,17 +15,20 @@
       <p class="soft">{{ item.asked }} UTC, {{ channels[item.channel] }}</p>
     </div>
     {% if item.unanswered %}<span class="problem">Unanswered</span>{% endif %}
+    {% if item.rating %}<span role="img" aria-label="{{ "Liked" if item.rating == 1 else "Disliked" }}">{{ "👍" if item.rating == 1 else "👎" }}</span>{% endif %}
   </li>
   {% endfor %}
 </ul>
 {% elif unanswered %}
 <p class="soft">No unanswered questions.</p>
+{% elif disliked %}
+<p class="soft">Nobody disliked an answer.</p>
 {% else %}
 <p class="soft">No questions yet. Ask something in <a href="/assistants/{{ assistant.id }}">Test chat</a>.</p>
 {% endif %}
 {% if unanswered and questions %}<p>To fix these, add the missing text to one of the assistant's <a href="/knowledge">knowledge bases</a>.</p>{% endif %}
 {% if pages > 1 %}
-{% set filter = "unanswered=1&" if unanswered else "" %}
+{% set filter = "unanswered=1&" if unanswered else "disliked=1&" if disliked else "" %}
 <nav class="tabs" aria-label="Pages">
   {% if page > 1 %}<a href="?{{ filter }}page={{ page - 1 }}">Previous</a>{% endif %}
   <span>Page {{ page }} of {{ pages }}</span>

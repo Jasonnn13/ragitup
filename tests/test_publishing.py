@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from ragitup.publishing import service
 from tests.conftest import LEAVE, Outside
+from tests.test_assistants import rate
 
 LOOK = {
     "color": "#ffcc00",
@@ -123,6 +124,21 @@ def test_conversation_continues_only_with_its_token(
     form = {"question": QUESTION, "conversation": token}
     assert published.post("/assistants/1/chat", data=form).status_code == 404
     assert "Web page" in published.get("/assistants/1/questions").text
+
+
+def test_visitor_can_rate_only_in_their_conversation(published: TestClient) -> None:
+    address = public_id(published)
+    cookies = dict(published.cookies)
+    published.cookies.clear()
+    last = ask(published, address)
+    assert rate(published, f"/chat/{address}", last, "-1") == 204
+    assert rate(published, f"/chat/{address}", last, "1", conversation="guess") == 404
+    assert rate(published, "/assistants/1/chat", last, "1") == 303  # To the sign-in page.
+    published.cookies.update(cookies)
+    page = published.get(f"/assistants/1?conversation={last['conversation']}").text
+    assert "Rated as a bad answer" in page
+    set_state(published, "unpublish")
+    assert rate(published, f"/chat/{address}", last, "1") == 404
 
 
 def test_question_limit(published: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

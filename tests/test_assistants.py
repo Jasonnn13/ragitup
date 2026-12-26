@@ -253,6 +253,38 @@ def test_questions_can_be_filtered(assistant: TestClient) -> None:
     assert "How many vacation days?" not in unanswered
 
 
+def rate(client: TestClient, path: str, last: dict[str, Any], rating: str, **other: str) -> int:
+    [message] = re.findall(r'data-message="(\d+)"', last["html"])
+    form = {"message": message, "conversation": last["conversation"], "rating": rating} | other
+    status: int = client.post(f"{path}/rating", data=form).status_code
+    return status
+
+
+def test_disliked_answers_can_be_listed(assistant: TestClient) -> None:
+    last = chat(assistant, "How many vacation days?")[-1]
+    chat(assistant, "Quantum physics?")
+    disliked = "/assistants/1/questions?disliked=1"
+    assert "Nobody disliked" in assistant.get(disliked).text
+    assert rate(assistant, "/assistants/1/chat", last, "-1") == 204
+    page = assistant.get(disliked).text
+    assert "How many vacation days?" in page
+    assert "Quantum physics?" not in page
+    page = assistant.get(f"/assistants/1?conversation={last['conversation']}").text
+    assert re.search(r'aria-label="Bad answer" aria-pressed="true"', page)
+    # Clicking the same thumb again takes it back.
+    assert rate(assistant, "/assistants/1/chat", last, "0") == 204
+    assert "Nobody disliked" in assistant.get(disliked).text
+
+
+def test_rating_needs_the_right_conversation(assistant: TestClient) -> None:
+    last = chat(assistant, "How many vacation days?")[-1]
+    other = chat(assistant, "How many vacation days?")[-1]["conversation"]
+    path = "/assistants/1/chat"
+    assert rate(assistant, path, last, "1", conversation="") == 404
+    assert rate(assistant, path, last, "1", conversation=other) == 404
+    assert rate(assistant, path, last, "5") == 422
+
+
 ERROR = 'data: {"error": {"code": 502}, "choices": [{"delta": {"content": ""}}]}\n\n'
 
 

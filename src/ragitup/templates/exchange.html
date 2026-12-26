@@ -16,5 +16,12 @@
       {% else %}<p class="soft">This passage has been replaced or deleted since.</p>{% endif %}
     </details>
     {% endfor %}
+    {% if not read_only %}
+    <div class="rating" role="group" aria-label="Rate this answer" data-message="{{ message.id }}">
+      {% for value, picture, label in [(1, "👍", "Good answer"), (-1, "👎", "Bad answer")] %}
+      <button type="button" value="{{ value }}" title="{{ label }}" aria-label="{{ label }}" aria-pressed="{{ "true" if message.rating == value else "false" }}">{{ picture }}</button>
+      {% endfor %}
+    </div>
+    {% elif message.rating %}<p class="soft">Rated as a {{ "good" if message.rating == 1 else "bad" }} answer.</p>{% endif %}
   </div>
 </article>

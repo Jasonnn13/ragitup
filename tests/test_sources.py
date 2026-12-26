@@ -567,3 +567,10 @@ def test_forms_explain_the_kind_of_source(builder: TestClient) -> None:
     assert "sitemap" in builder.get("/knowledge/1/sources/new/sitemap").text
     assert re.search("API token", builder.get("/knowledge/1/sources/new/notion").text)
     assert builder.get("/knowledge/1/sources/new/other").status_code == 404
+
+
+def test_page_packed_several_times_is_not_unpacked(site: TestClient, world: World) -> None:
+    packed = gzip.compress(gzip.compress(b"<main>Text</main>"))
+    headers = {"Content-Type": "text/html", "Content-Encoding": "gzip, gzip"}
+    world.pages["/leave"] = httpx.Response(200, content=packed, headers=headers)
+    assert "packed in an unusual way" in sync(site)

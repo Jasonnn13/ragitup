@@ -13,6 +13,8 @@ MAX_SECONDS = 60
 MAX_TRIES = 4
 MAX_PAUSE = 60
 BUSY = {429, 503, 529}
+# A body can be packed several times, and would then unpack to gigabytes in one step.
+ENCODINGS = {"", "identity", "gzip", "deflate"}
 
 
 @dataclass(frozen=True)
@@ -43,6 +45,8 @@ class Downloader:
         body = bytearray()
         try:
             with self._client.stream(method, url, **options) as response:
+                if response.headers.get("content-encoding", "").lower() not in ENCODINGS:
+                    raise SourceError("It is packed in an unusual way.")
                 for piece in response.iter_bytes():
                     body += piece
                     if len(body) > max_bytes:

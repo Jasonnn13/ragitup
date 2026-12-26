@@ -28,7 +28,11 @@ def outside() -> Outside:
 
 @pytest.fixture
 def config(tmp_path: Path) -> Config:
-    return Config(data_dir=tmp_path / "data", qdrant_url="http://qdrant:6333")
+    return Config(
+        data_dir=tmp_path / "data",
+        qdrant_url="http://qdrant:6333",
+        allowed_hosts=("testserver",),
+    )
 
 
 @pytest.fixture

@@ -100,6 +100,12 @@ def test_changes_from_our_own_pages_are_accepted(
     assert admin.post("/logout", headers=headers).status_code == 303
 
 
+def test_unknown_host_names_are_refused(visitor: TestClient) -> None:
+    headers = {"Host": "evil.example", "Origin": "http://evil.example"}
+    assert visitor.post("/setup", data=ADMIN, headers=headers).status_code == 400
+    assert visitor.get("/setup").status_code == 200
+
+
 def test_repeated_failures_pause_sign_in(
     admin: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

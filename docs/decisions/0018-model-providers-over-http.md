@@ -12,4 +12,4 @@
   - We have to follow changes in these APIs ourselves.
   - Most providers do not say what a model is for, so its type is read from its name. A model that is missing for this reason can be added by hand.
   - Voyage and Jina have no usable list, so ours is fixed and has to be updated.
-  - Addresses in the private network are allowed, because local models are there. Only the signed-in admin can enter one. Redirects are not followed, and a saved key is not sent to a changed address.
+  - Addresses in the private network are allowed, because local models are there. Only the signed-in admin can enter one. Link-local and cloud metadata addresses are refused when a connection is saved, but not checked again for each request. Redirects are not followed, and a saved key is not sent to a changed address.

@@ -1,6 +1,7 @@
 import json
 import logging
 import re
+import socket
 from collections.abc import Callable
 
 import httpx
@@ -309,3 +310,25 @@ def test_unknown_provider_is_not_found(admin: TestClient) -> None:
 def test_every_provider_has_a_form(admin: TestClient, kind: str) -> None:
     page = admin.get(f"/models/new/{kind}").text
     assert f'value="{PROVIDERS[kind].base_url}"' in page
+
+
+@pytest.mark.parametrize(
+    ("ip", "allowed"),
+    [
+        ("169.254.169.254", False),
+        ("::ffff:169.254.169.254", False),
+        ("fd00:ec2::254", False),
+        ("0.0.0.0", False),  # noqa: S104
+        ("127.0.0.1", True),
+        ("192.168.1.20", True),
+    ],
+)
+def test_cloud_metadata_is_not_a_model_server(
+    admin: TestClient, outside: Outside, monkeypatch: pytest.MonkeyPatch, ip: str, allowed: bool
+) -> None:
+    outside.reply = workstation
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: [(0, 0, 0, "", (ip, 0))])
+    response = admin.post("/models/new/compatible", data=LOCAL)
+    assert response.status_code == (303 if allowed else 400)
+    assert ("This address cannot be used" in response.text) is not allowed
+    assert bool(outside.requests) is allowed

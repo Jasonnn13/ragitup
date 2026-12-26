@@ -1,11 +1,14 @@
 import io
+import tracemalloc
 import zipfile
+import zlib
 from pathlib import Path
 
 import docx
 import pytest
 from pypdf import PdfWriter
 
+from ragitup.knowledge import parsing
 from ragitup.knowledge.parsing import UnreadableFile, read_text
 
 
@@ -64,6 +67,57 @@ def test_pdf(tmp_path: Path) -> None:
 
 def test_word_keeps_text_and_tables_in_order(tmp_path: Path) -> None:
     assert read(tmp_path, "docx", word_file()) == "Before the table.\nLunch\tNoon\nAfter the table."
+
+
+def test_merged_table_cells_appear_once(tmp_path: Path) -> None:
+    document = docx.Document()
+    table = document.add_table(rows=2, cols=3)
+    table.cell(0, 0).merge(table.cell(0, 2)).text = "Opening hours"
+    for column, text in enumerate(("Monday", "9:00", "17:00")):
+        table.cell(1, column).text = text
+    buffer = io.BytesIO()
+    document.save(buffer)
+    assert read(tmp_path, "docx", buffer.getvalue()) == "Opening hours\nMonday\t9:00\t17:00"
+
+
+def test_cell_merged_over_rows_is_repeated_on_each_row(tmp_path: Path) -> None:
+    document = docx.Document()
+    table = document.add_table(rows=2, cols=2)
+    table.cell(0, 0).merge(table.cell(1, 0)).text = "When is lunch?"
+    table.cell(0, 1).text = "Noon"
+    table.cell(1, 1).text = "One on Fridays"
+    buffer = io.BytesIO()
+    document.save(buffer)
+    text = read(tmp_path, "docx", buffer.getvalue())
+    assert text == "When is lunch?\tNoon\nWhen is lunch?\tOne on Fridays"
+
+
+def test_word_file_that_hides_its_real_size_uses_little_memory(tmp_path: Path) -> None:
+    source = io.BytesIO(word_file())
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(source) as old, zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as new:
+        for name in old.namelist():
+            bomb = name == "docProps/thumbnail.jpeg"
+            new.writestr(name, bytes(100 * 1024 * 1024) if bomb else old.read(name))
+        # The list of contents says 10 bytes, with a checksum that matches those 10.
+        entry = new.getinfo("docProps/thumbnail.jpeg")
+        entry.file_size, entry.CRC = 10, zlib.crc32(bytes(10))
+    tracemalloc.start()
+    try:
+        read(tmp_path, "docx", buffer.getvalue())
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 50 * 1024 * 1024
+
+
+@pytest.mark.parametrize("limit", ["MAX_PAGES", "MAX_CHARACTERS"])
+def test_pdf_with_too_much_content_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: str
+) -> None:
+    monkeypatch.setattr(parsing, limit, 0)
+    with pytest.raises(UnreadableFile, match="too long"):
+        read(tmp_path, "pdf", pdf_with_text("Refunds take 14 days"))
 
 
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16", "cp1252"])

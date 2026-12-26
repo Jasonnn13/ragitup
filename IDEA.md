@@ -13,6 +13,7 @@ This is a personal project and a proof of concept, not a commercial product.
 | Engine | Our own, written in Python ([decision 0001](docs/decisions/0001-own-python-engine.md)) |
 | Hosting | Self-hosted only ([decision 0002](docs/decisions/0002-self-hosted-only.md)) |
 | Model costs | Users add their own provider API keys and choose default models ([decision 0003](docs/decisions/0003-user-supplied-model-keys.md)) |
+| Knowledge search | Qdrant ([decision 0006](docs/decisions/0006-qdrant-for-knowledge-search.md)) |
 | First provider | OpenRouter ([decision 0004](docs/decisions/0004-openrouter-first.md)) |
 | First audience | Internal use |
 | Language | English first |
@@ -50,7 +51,7 @@ The admin first connects a model provider and picks the default models. Then the
 
 ## Settings
 
-This is the full target, taken from RAGFlow's documentation. The [build order](#build-order) says what comes first. A setting appears in the dashboard only once it works.
+This is the full target, taken from RAGFlow's documentation. The [roadmap](docs/roadmap.md) says what comes first and what is not planned. A setting appears in the dashboard only once it works.
 
 ### Model providers
 
@@ -157,37 +158,6 @@ A search box over chosen knowledge bases, as an alternative to chat. It uses the
 - Internal content requires signed-in users. A list of allowed domains reduces casual reuse, but it is not access control.
 - Anyone who can message a connected bot can read what its assistant knows. The dashboard says so when a channel is connected.
 - An assistant answers only from the knowledge bases assigned to it.
-
-## Build order
-
-**First version:** one complete path from content to a working assistant.
-
-- Sign-in with one admin account
-- OpenRouter as the model provider, with default LLM, embedding and rerank models
-- File upload: PDF with a text layer, Word and plain text
-- Data sources: Sitemap and Notion
-- General and Q&A parsing, with the general chunking settings
-- Chunk viewing and editing, and the retrieval test
-- Assistants with the basic, model, answer and retrieval settings, except text to speech
-- Floating widget and full-page embed
-- Discord channel
-- A list of questions asked, highlighting the unanswered ones
-
-**Next**
-
-- Saved test questions and guided diagnosis of bad answers
-- The remaining parsing methods, enrichment, OCR and vision
-- More data sources and chat apps, added when a project needs them
-- More accounts, team sharing and the public API
-- Agentic mode, web search, voice and the search page
-
-**Not planned**
-
-These are separate RAGFlow products rather than settings, and the core flow does not need them:
-
-- The visual agent workflow and ingestion pipeline builders, and the MCP connections and code execution they use
-- Knowledge graphs, wikis and other compiled knowledge
-- Agent memory
 
 ## Success criteria
 

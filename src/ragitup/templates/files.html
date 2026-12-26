@@ -1,14 +1,30 @@
 {% extends "base_page.html" %}
 {% set tab = "Files" %}
 {% block head %}<script src="/static/htmx.min.js" defer></script>{% endblock %}
-{% block tab_content %}
-{% for problem in problems %}<p class="message problem" role="alert">{{ problem }}</p>{% endfor %}
-<form method="post" action="/knowledge/{{ base.id }}/files" enctype="multipart/form-data" class="stack">
-  <label>Add files
-    <input type="file" name="files" accept="{{ accept }}" aria-describedby="files-help" multiple required>
-    <small id="files-help">PDF with selectable text, Word (.docx), plain text, Markdown or CSV. Save an Excel sheet as CSV first. Up to {{ max_megabytes }} MB each, {{ max_upload_megabytes }} MB at once.</small>
-  </label>
-  <button>Add files</button>
-</form>
-{% include "file_list.html" %}
+{% block content %}
+<div class="with-margin">
+  <div>
+    {% for problem in problems %}<p class="message problem" role="alert">{{ problem }}</p>{% endfor %}
+    <form method="post" action="/knowledge/{{ base.id }}/files" enctype="multipart/form-data" class="stack wide">
+      <label>Choose files or drop them here
+        <input type="file" name="files" accept="{{ accept }}" aria-describedby="files-help" multiple required>
+        <small id="files-help">PDF with selectable text, Word (.docx), plain text, Markdown or CSV. Save an Excel sheet as CSV first. Up to {{ max_megabytes }} MB each, {{ max_upload_megabytes }} MB at once.</small>
+      </label>
+      <button>Add files</button>
+    </form>
+    {% include "file_list.html" %}
+  </div>
+  <aside class="margin">
+    <h2>Used by</h2>
+    {% for assistant in assistants %}
+    <p><a href="/assistants/{{ assistant.id }}">{{ assistant.name }}</a></p>
+    {% else %}
+    <p>No assistant uses this knowledge yet. <a href="/assistants">Choose one</a></p>
+    {% endfor %}
+    <h2>How files are split</h2>
+    <p>{{ parsers[base.parser] }}{% if base.parser == "general" %}, up to {{ base.chunk_size }} tokens for each passage{% endif %}. <a href="/knowledge/{{ base.id }}/settings">Change</a></p>
+    <h2>Search model</h2>
+    <p>{{ search_model }}</p>
+  </aside>
+</div>
 {% endblock %}

@@ -176,12 +176,21 @@ def list_runs(db: sqlite3.Connection, assistant_id: int) -> list[sqlite3.Row]:
     ).fetchall()
 
 
+def list_verdicts(db: sqlite3.Connection, assistant_id: int) -> list[sqlite3.Row]:
+    """Return the results of all runs, without the texts."""
+    return db.execute(
+        "SELECT test_result.id, run_id, test_id, test_result.status, correct, file_found"
+        " FROM test_result JOIN test_run ON test_run.id = run_id WHERE assistant_id = ?",
+        (assistant_id,),
+    ).fetchall()
+
+
 def list_results(db: sqlite3.Connection, run_id: int) -> list[sqlite3.Row]:
-    """Return the results of a run, each with the verdict of the run before."""
+    """Return the results of a run, wrong ones first, each with the verdict of the run before."""
     return db.execute(
         "SELECT test_result.*, before.correct AS before"  # noqa: S608
         f" FROM test_run JOIN test_result ON test_result.run_id = test_run.id {_BEFORE}"
-        " WHERE test_run.id = ? ORDER BY test_result.id",
+        " WHERE test_run.id = ? ORDER BY coalesce(test_result.correct, 0.5), test_result.id",
         (run_id,),
     ).fetchall()
 

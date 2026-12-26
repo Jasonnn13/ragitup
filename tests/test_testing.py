@@ -67,7 +67,7 @@ def test_run_scores_the_answer_and_the_file(assistant: TestClient, outside: Outs
     add(assistant, expected="30", document_name="")
     add(assistant, document_name="travel.txt")
     page = run(assistant)
-    assert "2 of 3 answers correct, right file found for 1 of 2" in page
+    assert "2 of 3 answers correct Right file found for 1 of 2" in page
     assert "Correct. The right file was found: leave.txt" in page
     assert "Wrong Other number." in page
     assert "The right file was not found: travel.txt" in page
@@ -78,10 +78,10 @@ def test_run_scores_the_answer_and_the_file(assistant: TestClient, outside: Outs
 def test_changed_setting_shows_up_in_the_score(assistant: TestClient, outside: Outside) -> None:
     outside.reply = Model()
     add(assistant)
-    assert "1 of 1 answers correct, right file found for 1 of 1" in run(assistant)
+    assert "1 of 1 answers correct Right file found for 1 of 1" in run(assistant)
     change(assistant, threshold="100")
     page = run(assistant)
-    assert "0 of 1 answers correct, right file found for 0 of 1" in page
+    assert "0 of 1 answers correct Right file found for 0 of 1" in page
     assert "Compared with the run before: 1 worse" in page
     change(assistant)
     assert "Compared with the run before: 1 better" in run(assistant)
@@ -187,8 +187,27 @@ def test_only_the_last_ten_runs_are_kept(assistant: TestClient, outside: Outside
     for _ in range(11):
         run(assistant)
     page = assistant.get(f"{TESTS}/runs").text
-    assert len(re.findall(r"/runs/\d+\"", page)) == 10
+    assert len(set(re.findall(r"/runs/\d+\"", page))) == 10
     assert assistant.get(f"{TESTS}/runs/1").status_code == 404
+
+
+def test_grid_shows_each_question_in_each_run(assistant: TestClient, outside: Outside) -> None:
+    outside.reply = Model()
+    add(assistant)
+    run(assistant)
+    add(assistant, expected="30")
+    run(assistant)
+    page = assistant.get(TESTS).text
+    grid = [words(row) for row in re.findall(r"<tr>.*?</tr>", page, re.DOTALL)]
+    assert grid[1] == "How many vacation days? ✓ Correct ✓ Correct"
+    assert grid[2] == "How many vacation days? Not part of this run ✕ Wrong"
+    assert grid[3] == "Correct 1 of / 1 1 of / 2"
+    # A mark leads to its result, and wrong answers come first there.
+    [path] = re.findall(r'class="cell wrong" href="([^"]+)"', page)
+    address, _, target = path.partition("#")
+    results = re.findall(r'<li id="([^"]+)"', assistant.get(address).text)
+    assert results[0] == target
+    assert len(results) == 2
 
 
 def test_deleted_test_keeps_its_results(assistant: TestClient, outside: Outside) -> None:

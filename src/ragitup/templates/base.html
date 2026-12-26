@@ -7,25 +7,35 @@
   <link rel="stylesheet" href="/static/app.css">
   {% block head %}{% endblock %}
 </head>
-<body class="{% block layout %}with-nav{% endblock %}">
+<body class="{% block layout %}{% endblock %}">
   {% block nav %}
-  <header class="side">
-    <a class="brand" href="/">RagItUp</a>
-    <nav aria-label="Main">
-      {% for url, label in [("/", "Overview"), ("/knowledge", "Knowledge"), ("/assistants", "Assistants"), ("/models", "Models")] %}
-      <a href="{{ url }}" {% if (section or request.url.path) == url or (url != "/" and request.url.path.startswith(url)) %}aria-current="page"{% endif %}>{{ label }}</a>
-      {% endfor %}
-    </nav>
-    <form method="post" action="/logout">
-      <span>{{ request.state.username }}</span>
-      <button class="quiet">Sign out</button>
-    </form>
+  <header class="band">
+    <a class="skip" href="#content">Skip to the content</a>
+    <div class="bar">
+      <a class="brand" href="/">RagItUp</a>
+      <nav aria-label="Main">
+        {% for url, label in [("/", "Overview"), ("/knowledge", "Knowledge"), ("/assistants", "Assistants"), ("/models", "Models")] %}
+        <a href="{{ url }}" {% if (section or request.url.path) == url or (url != "/" and request.url.path.startswith(url)) %}aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
+      </nav>
+      <form method="post" action="/logout">
+        <span>{{ request.state.username }}</span>
+        <button>Sign out</button>
+      </form>
+    </div>
   </header>
   {% endblock %}
-  <main>
-    {% block above %}{% endblock %}
-    <h1>{{ self.title() }}</h1>
-    {% block content %}{% endblock %}
+  <main id="content">
+    <div class="band">
+      {% block heading %}
+      {% block above %}{% endblock %}
+      <div class="title">{% block face %}{% endblock %}<h1>{{ self.title() }}</h1>{% block beside %}{% endblock %}</div>
+      {% endblock %}
+      {% block below %}{% endblock %}
+    </div>
+    <div class="page">
+      {% block content %}{% endblock %}
+    </div>
   </main>
 </body>
 </html>

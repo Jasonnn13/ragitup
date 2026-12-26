@@ -1,12 +1,13 @@
 {% extends "base.html" %}
 {% block title %}{{ source.name }}{% endblock %}
 {% block head %}<script src="/static/htmx.min.js" defer></script>{% endblock %}
-{% block above %}<p><a href="/knowledge/{{ source.knowledge_base_id }}/sources">{{ source.knowledge_base_name }}</a></p>{% endblock %}
+{% block above %}<p class="above"><a href="/knowledge/{{ source.knowledge_base_id }}/sources">{{ source.knowledge_base_name }}</a></p>{% endblock %}
 {% block content %}
+<div class="with-margin">
+<div>
 {% if saved %}<p class="message good" role="status">Settings saved.</p>{% endif %}
 {% if result %}<p class="message good" role="status">{{ result }}</p>{% endif %}
 {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
-{% include "sync_list.html" %}
 <section>
   <h2>Settings</h2>
   <form method="post" class="stack">
@@ -17,6 +18,9 @@
     </div>
   </form>
 </section>
+</div>
+<aside class="margin">
+{% include "sync_list.html" %}
 <section>
   <h2>Delete</h2>
   <details>
@@ -25,4 +29,6 @@
     <form method="post" action="/sources/{{ source.id }}/delete"><button class="danger">Delete source and pages</button></form>
   </details>
 </section>
+</aside>
+</div>
 {% endblock %}

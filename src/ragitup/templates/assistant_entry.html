@@ -1,0 +1,11 @@
+<li>
+  {{ face(assistant) }}
+  <div class="what">
+    <h3><a href="/assistants/{{ assistant.id }}">{{ assistant.name }}</a></h3>
+    <p class="soft">{{ assistant.description or ("Answers from " ~ assistant.knowledge if assistant.knowledge else "Has no knowledge yet") }}</p>
+  </div>
+  <div class="facts">
+    <span class="state {{ "good" if assistant.published else "soft" }}">{{ "Published" if assistant.published else "Only in the dashboard" }}</span>
+    {% if assistant.unanswered %}<a href="/assistants/{{ assistant.id }}/questions?unanswered=1">{{ assistant.unanswered }} unanswered in the last 7 days</a>{% endif %}
+  </div>
+</li>

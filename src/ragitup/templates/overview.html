@@ -1,22 +1,65 @@
 {% extends "base.html" %}
+{% from "face.html" import face %}
 {% block title %}Overview{% endblock %}
+{% set steps = [
+  (connected, "/models", "Connect a model provider"),
+  (models_chosen, "/models", "Choose the default models"),
+  (has_files, "/knowledge", "Add files to a knowledge base"),
+  (assistants, "/assistants", "Create an assistant"),
+] %}
+{% set ready = steps | rejectattr(0) | list | length == 0 %}
+{% block head %}{% if ready %}<script src="/static/overview.js" defer></script>{% endif %}{% endblock %}
+{% block heading %}
+<div class="opening">
+  {% if ready %}
+  <h1>What should your documents answer?</h1>
+  <form id="ask-any" class="ask">
+    <label class="hidden" for="assistant">Assistant</label>
+    <select id="assistant" name="assistant">{% for assistant in assistants %}<option value="{{ assistant.id }}">{{ assistant.name }}</option>{% endfor %}</select>
+    <label class="hidden" for="question">Question</label>
+    <input id="question" name="question" maxlength="{{ max_question }}" placeholder="Ask a question" autocomplete="off" required>
+    <button>Ask</button>
+  </form>
+  {% else %}
+  <h1>Four steps to your first assistant</h1>
+  {% endif %}
+</div>
+{% endblock %}
 {% block content %}
-{% if search_ready %}
-<p>The search service is running.</p>
-{% else %}
+{% if not search_ready %}
 <p class="message problem" role="alert">The search service (Qdrant) is not responding, so knowledge cannot be added or searched. Check that its container is running, then reload this page.</p>
 {% endif %}
-<section>
-  <h2>Set up RagItUp</h2>
+<div class="with-margin">
+  {% if ready %}
+  <section>
+    <h2>Your assistants</h2>
+    <ul class="entries">
+      {% for assistant in assistants %}{% include "assistant_entry.html" %}{% endfor %}
+    </ul>
+    <p><a class="button quiet" href="/assistants/new">Create an assistant</a></p>
+  </section>
+  {% else %}
   <ol class="steps">
-    {% for done, url, label in [
-      (connected, "/models", "Connect a model provider"),
-      (models_chosen, "/models", "Choose the default models"),
-      (has_files, "/knowledge", "Add files to a knowledge base"),
-      (has_assistant, "/assistants", "Create an assistant"),
-    ] %}
-    <li><a href="{{ url }}">{{ label }}</a> {% if done %}<span class="good">Done</span>{% else %}<span class="todo">To do</span>{% endif %}</li>
+    {% for done, url, label in steps %}
+    <li {% if done %}class="done"{% endif %}><h3><a href="{{ url }}">{{ label }}</a></h3> <span class="{{ "good" if done else "soft" }}">{{ "Done" if done else "To do" }}</span></li>
     {% endfor %}
   </ol>
-</section>
+  {% endif %}
+  <aside class="margin" aria-label="Status">
+    {% set disliked = assistants | selectattr("disliked") | list %}
+    {% if failed or disliked %}
+    <h2>Needs attention</h2>
+    {% for document in failed %}
+    <div class="note"><strong class="problem">{{ document.name }} failed</strong>{{ document.error }} <a href="/knowledge/{{ document.knowledge_base_id }}">Open {{ document.knowledge_base_name }}</a></div>
+    {% endfor %}
+    {% for assistant in disliked %}
+    <div class="note"><strong>{{ assistant.disliked }} disliked {{ "answer" if assistant.disliked == 1 else "answers" }}</strong>From {{ assistant.name }}, in the last 7 days. <a href="/assistants/{{ assistant.id }}/questions?disliked=1">Read {{ "it" if assistant.disliked == 1 else "them" }}</a></div>
+    {% endfor %}
+    {% endif %}
+    {% if search_ready %}
+    <h2>Working</h2>
+    <p>The search service is running.{% if connections %} Models come from {{ connections | join(", ", attribute="name") }}.{% endif %}</p>
+    {% endif %}
+  </aside>
+</div>
 {% endblock %}

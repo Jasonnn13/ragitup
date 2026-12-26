@@ -91,6 +91,22 @@ async function rate(button) {
   }
 }
 
+// Pointing at a number lights up its source.
+for (const [type, lit] of [["mouseover", true], ["mouseout", false], ["focusin", true], ["focusout", false]]) {
+  chat.addEventListener(type, (event) => {
+    const link = event.target.closest(".cite");
+    if (link) document.querySelector(link.hash).classList.toggle("lit", lit);
+  });
+}
+
+// The overview sends its question here.
+const sent = location.pathname.startsWith("/assistants/") && sessionStorage.getItem("question");
+if (form && sent) {
+  sessionStorage.removeItem("question");
+  form.question.value = sent;
+  form.requestSubmit();
+}
+
 chat.addEventListener("click", (event) => {
   const link = event.target.closest(".cite");
   if (link) document.querySelector(link.hash).open = true;

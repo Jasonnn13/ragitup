@@ -1,36 +1,41 @@
 {% extends "base_page.html" %}
 {% set tab = "Test search" %}
-{% block tab_content %}
-<p>Ask a question the way your colleagues would, and see which passages an assistant would get. Settings here are only for this test.</p>
+{% block content %}
 {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
-<form method="post" class="stack">
-  <label>Question
-    <input name="question" value="{{ form.question }}" maxlength="1000" required>
-  </label>
-  <details {% if error %}open{% endif %}>
-    <summary>Advanced</summary>
-    <div class="stack">
-      {% include "search_fields.html" %}
-      {% if ranking_model %}
-      <label class="check"><input type="checkbox" name="rerank" {% if form.rerank %}checked{% endif %}> Use the ranking model ({{ ranking_model }})</label>
-      {% endif %}
+<form method="post" class="with-margin">
+  <div>
+    <div class="ask">
+      <label class="hidden" for="question">Question</label>
+      <input id="question" name="question" value="{{ form.question }}" maxlength="1000" placeholder="Ask the way your colleagues would" required>
+      <button>Search</button>
     </div>
-  </details>
-  <button>Search</button>
+    {% if passages is defined %}
+    <section>
+      <h2>{% if passages %}{{ passages | length }} {{ "passage" if passages | length == 1 else "passages" }} found{% else %}Nothing found{% endif %}</h2>
+      {% if not passages %}<p>No passage scored high enough. Check that the files are ready, or lower the lowest score.</p>{% endif %}
+      <ol class="results">
+        {% for passage in passages %}
+        <li>
+          <p><strong>{{ (passage.score * 100) | round | int }}%</strong> <a href="/documents/{{ passage.document_id }}">{{ passage.document_name }}</a>
+            <span class="soft">Meaning {{ (passage.meaning_score * 100) | round | int }}%, keywords {{ (passage.keyword_score * 100) | round | int }}%</span></p>
+          <p class="passage">{{ passage.text }}</p>
+        </li>
+        {% endfor %}
+      </ol>
+    </section>
+    {% endif %}
+  </div>
+  <aside class="margin">
+    <p>See which passages an assistant would get for a question. Settings here are only for this test.</p>
+    <details {% if error %}open{% endif %}>
+      <summary>Advanced</summary>
+      <div class="stack">
+        {% include "search_fields.html" %}
+        {% if ranking_model %}
+        <label class="check"><input type="checkbox" name="rerank" {% if form.rerank %}checked{% endif %}> Use the ranking model ({{ ranking_model }})</label>
+        {% endif %}
+      </div>
+    </details>
+  </aside>
 </form>
-{% if passages is defined %}
-<section>
-  <h2>{% if passages %}{{ passages | length }} {{ "passage" if passages | length == 1 else "passages" }} found{% else %}Nothing found{% endif %}</h2>
-  {% if not passages %}<p>No passage scored high enough. Check that the files are ready, or lower the lowest score.</p>{% endif %}
-  <ol class="results">
-    {% for passage in passages %}
-    <li>
-      <p><strong>{{ (passage.score * 100) | round | int }}%</strong> <a href="/documents/{{ passage.document_id }}">{{ passage.document_name }}</a>
-        <span class="soft">Meaning {{ (passage.meaning_score * 100) | round | int }}%, keywords {{ (passage.keyword_score * 100) | round | int }}%</span></p>
-      <p class="passage">{{ passage.text }}</p>
-    </li>
-    {% endfor %}
-  </ol>
-</section>
-{% endif %}
 {% endblock %}

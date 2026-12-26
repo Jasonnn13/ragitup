@@ -31,6 +31,15 @@ A phase starts only when the previous one meets its exit criteria and the projec
 - [ ] Phase 6: send a question to a real Langfuse project
 - [ ] Phase 7: let a real model judge test answers
 
+## New design
+
+Requested by the project owner during phase 7 and done before the rest of that phase ([0023](decisions/0023-explanations-in-the-margin.md)).
+
+- [x] One layout for the dashboard, the web page and the website chat, in light and dark, on a computer and a phone
+- [x] Sources beside their answer, and highlighted when someone points at their number
+- [x] Overview: ask any assistant, and see failed files, disliked answers and unanswered questions
+- [x] Tests: a table of questions and runs
+
 ## Phase 1: Foundation
 
 **Goal:** the app runs on one machine, and an admin can sign in and connect a model provider.

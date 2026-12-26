@@ -1,12 +1,11 @@
 {% extends "base.html" %}
 {% block title %}{{ base.name }}{% endblock %}
-{% block above %}<p><a href="/knowledge">All knowledge</a></p>{% endblock %}
-{% block content %}
+{% block above %}<p class="above"><a href="/knowledge">All knowledge</a></p>{% endblock %}
+{% block below %}
 {% set root = "/knowledge/" ~ base.id %}
 <nav class="tabs" aria-label="Knowledge base">
   {% for url, label in [(root, "Files"), (root ~ "/sources", "Sources"), (root ~ "/test", "Test search"), (root ~ "/settings", "Settings")] %}
   <a href="{{ url }}" {% if tab == label %}aria-current="page"{% endif %}>{{ label }}</a>
   {% endfor %}
 </nav>
-{% block tab_content %}{% endblock %}
 {% endblock %}

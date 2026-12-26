@@ -1,7 +1,9 @@
 {% extends "base.html" %}
 {% block title %}{{ connection.name }}{% endblock %}
-{% block above %}<p><a href="/models">Models</a></p>{% endblock %}
+{% block above %}<p class="above"><a href="/models">Models</a></p>{% endblock %}
 {% block content %}
+<div class="with-margin">
+<div>
 {% if notice %}<p class="message good" role="status">{{ notice }}</p>{% endif %}
 {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
 {% if problem and problem != error %}<p class="message problem">{{ problem }}</p>{% endif %}
@@ -13,6 +15,8 @@
     <button class="quiet" formaction="/models/connections/{{ connection.id }}/test" formnovalidate>Test saved connection</button>
   </div>
 </form>
+</div>
+<aside class="margin">
 <section>
   <h2>Its models</h2>
   {% for type, label in labels.items() if available[type] %}
@@ -28,7 +32,7 @@
   <ul class="rows">
     {% for item in added %}
     <li>
-      <div class="file">{{ item.model }} <span class="soft">{{ labels[item.type] }}</span></div>
+      <div>{{ item.model }} <span class="soft">{{ labels[item.type] }}</span></div>
       <form method="post" action="/models/connections/{{ connection.id }}/models">
         <input type="hidden" name="type" value="{{ item.type }}">
         <input type="hidden" name="model" value="{{ item.model }}">
@@ -60,4 +64,6 @@
     <form method="post" action="/models/connections/{{ connection.id }}/delete"><button class="danger">Delete connection</button></form>
   </details>
 </section>
+</aside>
+</div>
 {% endblock %}

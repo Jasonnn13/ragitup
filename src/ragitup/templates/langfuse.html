@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 {% block title %}Langfuse{% endblock %}
-{% block above %}<p><a href="/models">Models</a></p>{% endblock %}
+{% block above %}<p class="above"><a href="/models">Models</a></p>{% endblock %}
 {% block content %}
+<div class="with-margin">
+<div>
 {% if notice %}<p class="message good" role="status">{{ notice }}</p>{% endif %}
 {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
 {% if problem and not error %}<p class="message problem">The latest question could not be sent. {{ problem }}</p>{% endif %}
-<p><a href="https://langfuse.com" target="_blank" rel="noreferrer">Langfuse</a> shows how each answer came about: the passages found, what the models were sent, what they answered and how long it took. It is optional.</p>
-<p><strong>Everything is sent there:</strong> the full questions, passages and answers of all assistants, also from web pages and Discord. Tell the people who use them, or run Langfuse yourself.</p>
 <form method="post" action="/models/langfuse" class="stack">
   <label>Address
     <input name="host" type="url" value="{{ form.host }}" maxlength="2000" aria-describedby="host-help" required>
@@ -25,6 +25,10 @@
     {% if secret %}<button class="quiet" formaction="/models/langfuse/test" formnovalidate>Test saved connection</button>{% endif %}
   </div>
 </form>
+</div>
+<aside class="margin">
+<p><a href="https://langfuse.com" target="_blank" rel="noreferrer">Langfuse</a> shows how each answer came about: the passages found, what the models were sent, what they answered and how long it took. It is optional.</p>
+<p><strong>Everything is sent there:</strong> the full questions, passages and answers of all assistants, also from web pages and Discord. Tell the people who use them, or run Langfuse yourself.</p>
 {% if secret %}
 <section>
   <h2>Disconnect</h2>
@@ -32,4 +36,6 @@
   <form method="post" action="/models/langfuse/delete"><button class="danger">Disconnect Langfuse</button></form>
 </section>
 {% endif %}
+</aside>
+</div>
 {% endblock %}

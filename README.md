@@ -2,7 +2,7 @@
 
 A self-hosted dashboard where non-technical people build a RAG assistant from their own documents and embed it in their own application.
 
-**Status:** early development. You can create the admin account, connect OpenRouter and choose default models. Adding documents and asking questions come next; see the [roadmap](docs/roadmap.md).
+**Status:** early development. You can connect OpenRouter, add documents and test what a search finds in them. Assistants that answer questions come next; see the [roadmap](docs/roadmap.md).
 
 ## Try it
 
@@ -12,6 +12,9 @@ You need [Docker](https://docs.docker.com/get-docker/) and an [OpenRouter API ke
 2. Run `docker compose up`. The first start takes a few minutes.
 3. Open <http://localhost:8000> and create the admin account.
 4. Open **Models**, enter the OpenRouter key and choose the default models.
+5. Open **Knowledge**, create a knowledge base, add files and try **Test search**.
+
+The text of your files and questions is sent to OpenRouter, which charges your account for it.
 
 Your data is kept in Docker volumes when you stop or update the app. To stop it, run `docker compose down`. **Adding `-v` to that command deletes all data.**
 
@@ -47,6 +50,8 @@ uv run ruff check .
 uv run mypy
 uv run pytest
 ```
+
+The tests need Qdrant on `127.0.0.1:6333`, started as shown above. They use a stand-in for OpenRouter. To check search quality with real models, set `RAGITUP_TEST_OPENROUTER_KEY` and run `uv run pytest tests/test_search.py`. It uses a free embedding model unless `RAGITUP_TEST_EMBEDDING` names another one.
 
 ## Documentation
 

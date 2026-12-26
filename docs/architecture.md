@@ -56,7 +56,7 @@ src/ragitup/
   accounts/       first-time setup, sign-in, sessions
   providers/      provider connections, default models, OpenRouter adapter
   knowledge/      knowledge bases, files, parsing, chunking, chunk editing
-  retrieval/      Qdrant index, hybrid search and reranking
+  retrieval/      Qdrant index, keyword scores, hybrid search and reranking
   assistants/     assistant settings, prompts, answers, conversations
   publishing/     widget, full-page chat, Discord channel
   sources/        data source connections and sync
@@ -77,13 +77,13 @@ SQLite is the source of truth:
 | `account`, `session` | Admin account and active sign-ins |
 | `provider`, `default_model` | Connections with encrypted keys, and the default for each model type |
 | `knowledge_base` | Name, embedding model, parsing and chunking settings |
-| `document` | File or synced page, its status, error and content hash |
+| `document` | File or synced page, its type, status and error, and a content hash for synced pages |
 | `chunk` | Text, position in the document, enabled flag and the ID of its Qdrant entry |
 | `assistant`, `assistant_knowledge_base` | Assistant settings and the knowledge bases it may use |
 | `conversation`, `message` | Questions, answers, cited chunks and an unanswered flag |
 | `channel` | Discord connection and its assistant |
 | `source`, `sync_run` | Data source connections and their sync history |
-| `job` | Pending, running, finished and failed background work |
+| `job` | Documents that still have to be processed. A row is deleted when its work ends |
 
 Qdrant has one collection for each embedding model in use, because vector sizes differ between models. Each entry holds a chunk's embedding, its text for keyword search, and its knowledge base, document and enabled flag for filtering.
 
@@ -93,15 +93,17 @@ Uploaded files are stored on disk in the data folder, named by ID and never by t
 
 1. The upload is checked for type and size, saved, and added to the job table.
 2. The worker extracts the text. A file with no text fails with a reason.
-3. The text is split into chunks using the knowledge base's settings.
+3. The text is split into chunks using the knowledge base's settings. Chunk size is in tokens, estimated as four characters each.
 4. Chunks are sent to the embedding model in batches.
 5. The new entries are written to Qdrant.
 6. One SQLite transaction replaces the document's old chunks with the new ones and marks it "ready".
 7. The old Qdrant entries are deleted.
 
-Search ignores any Qdrant entry that no current, enabled chunk in SQLite points to. A failure between these steps therefore never shows half a document or outdated text. Editing a chunk works the same way: it gets a new Qdrant entry, and the old one is removed. Jobs that were running when the app stopped are started again on the next start.
+Search ignores any Qdrant entry that no current, enabled chunk in SQLite points to. A failure between these steps therefore never shows half a document or outdated text. Editing a chunk works the same way: it gets a new Qdrant entry, and the old one is removed.
 
-Each knowledge base uses one embedding model, because vectors from different models cannot be compared. Changing the model embeds all of its chunks again.
+The worker handles one document at a time. If OpenRouter or Qdrant has a temporary problem, it tries again after 5, 15, 60 and 300 seconds, and then marks the document "failed". Work that was interrupted when the app stopped starts again on the next start. The file list asks the server for news every two seconds until nothing is waiting.
+
+Each knowledge base uses one embedding model, because vectors from different models cannot be compared. The model is the default at the time the knowledge base is created and cannot be changed later ([0011](decisions/0011-fixed-embedding-model.md)).
 
 ## How a question is answered
 
@@ -114,7 +116,9 @@ Each knowledge base uses one embedding model, because vectors from different mod
 7. Otherwise the numbered chunks go into the system prompt and the LLM's answer is streamed back.
 8. Citation numbers that do not match a supplied chunk are removed, and the message is saved with its sources.
 
-Keyword scores must be comparable between questions, or the similarity threshold means nothing. Qdrant's BM25 score has no fixed range, so it only selects candidates. The keyword score is the share of the question's important words found in the chunk. Phase 2 checks this against real questions.
+Keyword scores must be comparable between questions, or the similarity threshold means nothing. Qdrant's BM25 score has no fixed range, so it only selects candidates. The keyword score is the share of the question's important words found in the chunk, ignoring common words and English word endings.
+
+The defaults are a threshold of 20%, a keyword weight of 30%, 64 candidates and the best 8 chunks. The dashboard's test search uses the same search. Its settings apply to that one test and are not saved.
 
 ## Embedding
 
@@ -129,7 +133,7 @@ The Discord bot opens an outgoing connection, so it needs no public address. It 
 - **Authorization:** checked on the server for every dashboard route, not only hidden in the page.
 - **Credentials:** encrypted with `RAGITUP_SECRET_KEY` from `.env`, or with a key created on first start if none is set ([0009](decisions/0009-docker-compose.md)). If the key is lost, saved credentials have to be entered again.
 - **Network:** the app listens only on the same machine by default. Qdrant is reachable only from the app, and its port is not published.
-- **Uploads:** type and size are checked on the server. Files are never executed or served as web pages.
+- **Uploads:** type and size are checked on the server, and the request size before anything is read. Reading a file has limits on pages, text and unpacked size. Files are never executed or served as web pages.
 - **Untrusted text:** document text could contain instructions aimed at the model. Assistants have no tools, so the worst result is a wrong answer. Answers are sanitized before display.
 - **Sitemap sync:** only fetches pages on the sitemap's own host, with limits on page count and size.
 - **Logs:** never contain keys, passwords, questions or answers.
@@ -139,6 +143,7 @@ The Discord bot opens an outgoing connection, so it needs no public address. It 
 - **Embeddings exist only in Qdrant.** If its data is lost, the index can be rebuilt from SQLite, but every chunk has to be embedded again, which costs money.
 - **One app process only.** The worker and the Discord bot must not run twice, so the app cannot be scaled across several processes or machines.
 - **Sign-in can be blocked by others.** The pause after failed sign-ins applies to everyone, so someone who can reach the app can keep the admin from signing in. People who are already signed in are not affected. Revisit this when the app has more accounts.
+- **A file built to be slow can delay the others.** Reading a file has no time limit, and files are processed one at a time. The dashboard stays usable.
 - **One OpenRouter connection.** The database allows more, but the dashboard manages one.
 - **Content leaves the machine.** Chunks and questions are sent to OpenRouter.
 

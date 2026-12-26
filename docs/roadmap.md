@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current phase: 2, Knowledge.** Status: in progress. The stack is described in [architecture.md](architecture.md).
+**Current phase: 2, Knowledge.** Status: built, waiting for a test with a real OpenRouter key. The stack is described in [architecture.md](architecture.md).
 
 Phases 1 to 5 make up the first version: one complete path from content to a published assistant. The reasons behind the project are in [IDEA.md](../IDEA.md).
 
@@ -43,15 +43,15 @@ A phase starts only when the previous one meets its exit criteria and the projec
 
 **Goal:** a builder uploads files and can see what the assistant will find in them.
 
-- [ ] Create, rename and delete knowledge bases
-- [ ] Upload PDF (with a text layer), Word and plain text files
-- [ ] Process files in the background, with a status and a readable error for each file
-- [ ] General chunking: size, overlap and delimiters
-- [ ] Q&A parsing: one chunk for each question and answer
-- [ ] Embed chunks and index them in Qdrant for vector and keyword search
-- [ ] View, search, edit, add, enable, disable and delete chunks
-- [ ] Hybrid search: similarity threshold, keyword weight, rerank candidates, Top N and rerank model
-- [ ] Retrieval test screen showing passages and scores
+- [x] Create, rename and delete knowledge bases
+- [x] Upload PDF (with a text layer), Word and plain text files
+- [x] Process files in the background, with a status and a readable error for each file
+- [x] General chunking: size, overlap and delimiters
+- [x] Q&A parsing: one chunk for each question and answer
+- [x] Embed chunks and index them in Qdrant for vector and keyword search
+- [x] View, search, edit, add, enable, disable and delete chunks
+- [x] Hybrid search: similarity threshold, keyword weight, rerank candidates, Top N and rerank model
+- [x] Retrieval test screen showing passages and scores
 
 **Exit criteria**
 

@@ -1,8 +1,8 @@
 # Roadmap
 
-**Current phase: 6, More models.** Status: built, waiting for tests with real accounts. The stack is described in [architecture.md](architecture.md).
+**Current phase: 7, Quality and upkeep.** Status: in progress. The stack is described in [architecture.md](architecture.md).
 
-Phases 1 to 5 make up the first version: one complete path from content to a published assistant. Their [open tests](#open-tests) need real accounts or people. The reasons behind the project are in [IDEA.md](../IDEA.md).
+Phases 1 to 5 make up the first version: one complete path from content to a published assistant. The [open tests](#open-tests) need real accounts or people. The reasons behind the project are in [IDEA.md](../IDEA.md).
 
 | Phase | Result | Status |
 | --- | --- | --- |
@@ -11,14 +11,14 @@ Phases 1 to 5 make up the first version: one complete path from content to a pub
 | 3. Assistants | An assistant answers with sources | Done, except for open tests |
 | 4. Publishing | The assistant works in a web page and in Discord | Done, except for open tests |
 | 5. Data sources | Content syncs from a website and Notion | Done, except for open tests |
-| 6. More models | Any common model provider works, and answers can be followed in Langfuse | Current |
-| 7. Quality and upkeep | A builder can measure answers and find out why one is bad | |
+| 6. More models | Any common model provider works, and answers can be followed in Langfuse | Done, except for open tests |
+| 7. Quality and upkeep | A builder can measure answers, find out why one is bad, and keep the data tidy and safe | Current |
 | 8. Better answers | The remaining ways to read, split and search content | |
 | 9. More content | More file types and data sources | |
 | 10. People and API | Several people build together, and other programs can ask questions | |
 | 11. Channels and extras | More places to chat and more ways to answer | |
 
-A phase starts only when the previous one meets its exit criteria and the project owner agrees. The owner agreed to start phase 6 with these tests open.
+A phase starts only when the previous one meets its exit criteria and the project owner agrees. The owner agreed to start phases 6 and 7 with these tests open.
 
 ### Open tests
 
@@ -157,11 +157,29 @@ A phase starts only when the previous one meets its exit criteria and the projec
 - At least one hosted provider besides OpenRouter and one local model server work with real models.
 - A question shows up in Langfuse with its passages, answer, models and times. Answers do not wait for Langfuse and work when it is down.
 
+## Phase 7: Quality and upkeep
+
+**Goal:** a builder can measure how good the answers are, find out why one is bad, and keep the data tidy and safe.
+
+- [ ] Thumbs up and down in the test chat and on web pages, and a list of disliked answers
+- [ ] Test questions with the expected answer and file, also from a question that was really asked
+- [ ] Run all tests and score them: was the right file found, and is the answer correct
+- [ ] Compare the last 10 runs, and show the number of model requests before a run
+- [ ] Explain step by step why an answer is bad, and suggest a fix
+- [ ] Delete one conversation, all of them, or automatically after a number of days
+- [ ] Back up and restore the database, files and search index in one file
+- [ ] Copy the database before an update changes it
+
+**Exit criteria**
+
+- A changed setting shows up in the score of the next run.
+- In four prepared examples, the app tells apart text that is missing, was not found, scored too low, or was found but ignored by the model.
+- A backup restored into an empty installation gives working search without a request to the embedding model for the passages.
+
 ## Later phases
 
 Their tasks and exit criteria are agreed when they start.
 
-- **7. Quality and upkeep:** saved test questions with a score, guided diagnosis of bad answers, thumbs up and down, deleting conversations, backup and restore
 - **8. Better answers:** the remaining parsing methods, chunking and search settings, tables as separate passages, PDF reading options, file name weight
 - **9. More content:** Excel, PowerPoint and HTML files, more websites, files in Notion, GitHub, Google Drive, Slack, email, scans, images and audio
 - **10. People and API:** accounts, team sharing, description, language and picture of a knowledge base, public API, search page

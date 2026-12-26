@@ -1,4 +1,5 @@
 {% extends "base_page.html" %}
+{% from "model_options.html" import model_options %}
 {% set tab = "Settings" %}
 {% block tab_content %}
 {% if saved %}<p class="message good" role="status">Settings saved. They apply to files you add from now on.</p>{% endif %}
@@ -24,11 +25,25 @@
         <small id="split-help">Separate entries with spaces. \n means a new line.</small>
       </label>
       <p class="soft">These three apply to General only.</p>
-      <p class="soft">Search model: {{ search_model }}. It was set when this knowledge base was created and cannot be changed yet.</p>
     </div>
   </details>
   <button>Save settings</button>
 </form>
+<section>
+  <h2>Search model</h2>
+  {% for problem in models_problems %}<p class="message problem">{{ problem }}</p>{% endfor %}
+  {% if models %}
+  <p>It finds passages by meaning. You can change it until this knowledge base has its first passages. Files you already added are then processed again.</p>
+  <form method="post" action="/knowledge/{{ base.id }}/model" class="stack">
+    <label>Model
+      <select name="model" required>{{ model_options(models, base.embedding_model, search_model) }}</select>
+    </label>
+    <button class="quiet">Change search model</button>
+  </form>
+  {% else %}
+  <p>{{ search_model }}. It can change only while there are no passages and no files are being processed. To use another one, create a new knowledge base.</p>
+  {% endif %}
+</section>
 <section>
   <h2>Process all files again</h2>
   <p>Applies the current settings to files you already added. Passages you edited, added or turned off by hand are replaced, and the search model is charged again.</p>

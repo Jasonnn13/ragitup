@@ -40,6 +40,20 @@ Requested by the project owner during phase 7 and done before the rest of that p
 - [x] Overview: ask any assistant, and see failed files, disliked answers and unanswered questions
 - [x] Tests: a table of questions and runs
 
+## New storage
+
+Requested by the project owner during phase 7. The rest of that phase waits for it, so nothing is written for SQLite and then ported.
+
+- [ ] PostgreSQL instead of SQLite for accounts, settings, passages, conversations and tests
+- [ ] A bucket in SeaweedFS instead of a folder for uploaded files and synced pages
+- [ ] Copy the data of an existing installation, so saved API keys keep working
+
+**Exit criteria**
+
+- `docker compose up` on a fresh clone still works without editing any file.
+- PostgreSQL and the bucket cannot be reached from outside Docker.
+- After the move, an existing installation has the same accounts, connections, files and passages.
+
 ## Phase 1: Foundation
 
 **Goal:** the app runs on one machine, and an admin can sign in and connect a model provider.

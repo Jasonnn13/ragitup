@@ -1,3 +1,4 @@
+import json
 import logging
 import re
 from collections.abc import Callable
@@ -8,42 +9,57 @@ from fastapi.testclient import TestClient
 
 from ragitup.config import Config
 from ragitup.main import create_app
+from ragitup.providers.catalog import PROVIDERS
 from ragitup.retrieval.index import Index
-from tests.conftest import ADMIN, CONNECTION, DEFAULTS, KEY, Outside, openrouter, stored_data
+from tests.conftest import (
+    ADMIN,
+    CONNECTION,
+    DEFAULTS,
+    FORM,
+    KEY,
+    LEAVE,
+    Outside,
+    ask,
+    openrouter,
+    passages,
+    stored_data,
+    upload,
+)
 
 
 def test_models_can_be_chosen_only_after_connecting(admin: TestClient) -> None:
-    assert "Save the connection first" in admin.get("/models").text
+    assert "Connect a provider first" in admin.get("/models").text
     assert admin.post("/models/defaults", data=DEFAULTS).status_code == 400
-    admin.post("/models/connection", data=CONNECTION)
+    admin.post("/models/new/openrouter", data=CONNECTION)
     assert "Acme/Embed" in admin.get("/models").text
 
 
 def test_rejected_key_is_explained_and_not_saved(admin: TestClient) -> None:
-    response = admin.post("/models/connection", data={**CONNECTION, "api_key": "sk-wrong"})
+    response = admin.post("/models/new/openrouter", data={**CONNECTION, "api_key": "sk-wrong"})
     assert response.status_code == 400
     assert "did not accept this API key" in response.text
     assert "sk-wrong" not in response.text
-    assert "Save the connection first" in admin.get("/models").text
+    assert "Connect a provider first" in admin.get("/models").text
 
 
 @pytest.mark.parametrize("key", ["", "two words", "clé"])
-def test_malformed_key_is_explained(admin: TestClient, key: str) -> None:
-    response = admin.post("/models/connection", data={**CONNECTION, "api_key": key})
+def test_missing_or_malformed_key_is_explained(admin: TestClient, key: str) -> None:
+    response = admin.post("/models/new/openrouter", data={**CONNECTION, "api_key": key})
     assert response.status_code == 400
-    assert "Enter the API key exactly" in response.text
+    assert "Enter the API key" in response.text
 
 
 def test_rejected_replacement_keeps_the_working_key(connected: TestClient) -> None:
-    connected.post("/models/connection", data={**CONNECTION, "api_key": "sk-wrong"})
-    assert connected.post("/models/connection/test").status_code == 303
+    form = {**CONNECTION, "api_key": "sk-wrong"}
+    assert connected.post("/models/connections/1", data=form).status_code == 400
+    assert connected.post("/models/connections/1/test").status_code == 303
 
 
 def test_name_can_change_without_entering_the_key_again(connected: TestClient) -> None:
-    form = {"name": "Work account", "api_key": ""}
-    assert connected.post("/models/connection", data=form).status_code == 303
+    form = {**CONNECTION, "name": "Work account", "api_key": ""}
+    assert connected.post("/models/connections/1", data=form).status_code == 303
     assert "Work account" in connected.get("/models").text
-    assert connected.post("/models/connection/test").status_code == 303
+    assert connected.post("/models/connections/1/test").status_code == 303
 
 
 def unreachable(request: httpx.Request) -> httpx.Response:
@@ -66,7 +82,7 @@ def test_problems_with_openrouter_are_explained(
     message: str,
 ) -> None:
     outside.reply = reply
-    response = connected.post("/models/connection/test")
+    response = connected.post("/models/connections/1/test")
     assert response.status_code == 400
     assert message in response.text
     page = connected.get("/models")
@@ -78,8 +94,8 @@ def test_saved_key_never_appears_as_plain_text(
     admin: TestClient, config: Config, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.DEBUG)
-    admin.post("/models/connection", data=CONNECTION)
-    pages = admin.get("/models").text + admin.get("/").text
+    admin.post("/models/new/openrouter", data=CONNECTION)
+    pages = "".join(admin.get(url).text for url in ("/models", "/models/connections/1", "/"))
     stored = stored_data(config)
     assert b"OpenRouter" in stored
     assert KEY.encode() not in stored
@@ -102,7 +118,7 @@ def test_default_models_survive_a_restart(
     ("change", "message"),
     [
         ({"llm": ""}, "Choose a model for “Answer model”"),
-        ({"embedding": "acme/chat"}, "is not in OpenRouter&#39;s list for “Search model”"),
+        ({"embedding": "1:acme/chat"}, "is not in the list of “OpenRouter” for “Search model”"),
     ],
 )
 def test_bad_model_choice_is_explained(
@@ -123,9 +139,11 @@ def test_free_models_are_listed_first(connected: TestClient, outside: Outside) -
     models = [{"id": name, "name": name, "pricing": price} for name, price in prices.items()]
     outside.reply = lambda request: httpx.Response(200, json={"data": models})
     page = connected.get("/models").text
-    free, paid = page.split('<optgroup label="Free">')[1].split('<optgroup label="Paid">')[:2]
-    assert re.findall(r'value="(./[^"]+)"', free) == ["z/free"]
-    offered = re.findall(r'value="(./[^"]+)"', paid.split("</optgroup>")[0])
+    free, paid = page.split('<optgroup label="OpenRouter: free">')[1].split(
+        '<optgroup label="OpenRouter: paid">'
+    )[:2]
+    assert re.findall(r'value="1:(./[^"]+)"', free) == ["z/free"]
+    offered = re.findall(r'value="1:(./[^"]+)"', paid.split("</optgroup>")[0])
     assert offered == ["a/per-request", "b/unknown", "c/router"]
 
 
@@ -134,13 +152,13 @@ def test_chosen_model_that_is_no_longer_offered_stays_visible(
 ) -> None:
     connected.post("/models/defaults", data=DEFAULTS)
     outside.reply = lambda request: httpx.Response(200, json={"data": []})
-    assert 'value="acme/chat" selected' in connected.get("/models").text
+    assert 'value="1:acme/chat" selected' in connected.get("/models").text
 
 
 def test_models_can_be_tried_before_saving(connected: TestClient, outside: Outside) -> None:
     page = connected.post("/models/defaults/test", data=DEFAULTS).text
     assert page.count("This model works.") == 3
-    assert 'value="acme/chat" selected' not in connected.get("/models").text
+    assert 'value="1:acme/chat" selected' not in connected.get("/models").text
 
     def reply(request: httpx.Request) -> httpx.Response:
         busy = {"/embeddings": 404, "/rerank": 429}
@@ -175,3 +193,119 @@ def test_overview_shows_what_is_left_to_set_up(connected: TestClient) -> None:
     assert (page.count("Done"), page.count("To do")) == (1, 3)
     connected.post("/models/defaults", data=DEFAULTS)
     assert connected.get("/").text.count("Done") == 2
+
+
+LOCAL = {"name": "Workstation", "api_key": "", "base_url": "http://models.test:8032/v1"}
+
+
+def workstation(request: httpx.Request) -> httpx.Response:
+    """OpenRouter, and beside it a model server that needs no key and has no ranking model."""
+    if request.url.host != "models.test":
+        return openrouter(request)
+    assert "authorization" not in request.headers
+    if request.url.path == "/v1/models":
+        names = ("llama4:8b", "bge-m3", "whisper-1")
+        return httpx.Response(200, json={"data": [{"id": name} for name in names]})
+    request.headers["authorization"] = f"Bearer {KEY}"
+    return openrouter(request)
+
+
+@pytest.fixture
+def two(connected: TestClient, outside: Outside) -> TestClient:
+    """An admin connected to OpenRouter (ID 1) and a model server (ID 2)."""
+    outside.reply = workstation
+    assert connected.post("/models/new/compatible", data=LOCAL).status_code == 303
+    return connected
+
+
+def test_models_of_two_providers_work_together(two: TestClient, outside: Outside) -> None:
+    page = two.get("/models").text
+    assert re.findall(r'value="2:([^"]+)"', page) == ["llama4:8b", "bge-m3"]
+    chosen = {"llm": "2:llama4:8b", "embedding": "2:bge-m3", "rerank": "1:acme/rank"}
+    assert two.post("/models/defaults", data=chosen).status_code == 303
+    assert two.post("/knowledge", data={"name": "Handbook"}).status_code == 303
+    assert "Ready" in upload(two, "leave.txt", LEAVE)
+    outside.requests.clear()
+    assert passages(ask(two, "vacation days", rerank="on")) == [LEAVE.decode()]
+    used = [(r.url.host, json.loads(r.content)["model"]) for r in outside.requests]
+    assert used == [("models.test", "bge-m3"), ("openrouter.ai", "acme/rank")]
+    assert "bge-m3 (Workstation)" in two.get("/knowledge/1/settings").text
+
+
+def test_one_provider_can_be_down_while_the_others_work(two: TestClient, outside: Outside) -> None:
+    two.post("/models/defaults", data={**DEFAULTS, "llm": "2:llama4:8b"})
+    outside.reply = lambda r: unreachable(r) if r.url.host == "models.test" else openrouter(r)
+    page = two.get("/models").text
+    assert "Workstation could not be reached" in page
+    assert 'value="2:llama4:8b" selected>llama4:8b (Workstation)' in page
+    assert 'value="1:acme/chat"' in page
+    without_ranking = {**DEFAULTS, "llm": "2:llama4:8b", "rerank": ""}
+    assert two.post("/models/defaults", data=without_ranking).status_code == 303
+    response = two.post("/models/defaults", data={**DEFAULTS, "llm": "2:other"})
+    assert "Workstation could not be reached" in response.text
+
+
+def test_saved_key_is_never_sent_to_a_new_address(connected: TestClient, outside: Outside) -> None:
+    outside.requests.clear()
+    form = {**CONNECTION, "api_key": "", "base_url": "https://elsewhere.test/v1"}
+    response = connected.post("/models/connections/1", data=form)
+    assert response.status_code == 400
+    assert "Enter the API key again" in response.text
+    assert {request.url.host for request in outside.requests} == {"openrouter.ai"}
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["", "models.test/v1", "ftp://models.test", "http://", "http://me:pw@models.test/v1"]
+    + ["http://models.test/v1?key=1", "http://models.test/#x", "http://models.test/a b"],
+)
+def test_bad_address_is_explained(admin: TestClient, outside: Outside, url: str) -> None:
+    response = admin.post("/models/new/compatible", data={**LOCAL, "base_url": url})
+    assert response.status_code == 400
+    assert "Enter an address such as" in response.text
+    assert outside.requests == []
+
+
+def test_names_are_unique(connected: TestClient) -> None:
+    assert 'value="OpenRouter 2"' in connected.get("/models/new/openrouter").text
+    response = connected.post("/models/new/openrouter", data={**CONNECTION, "name": "openROUTER"})
+    assert "already a connection with this name" in response.text
+
+
+def test_connection_in_use_cannot_be_deleted(assistant: TestClient) -> None:
+    assistant.post("/assistants/1/settings", data=FORM | {"llm": "1:acme/chat"})
+    response = assistant.post("/models/connections/1/delete")
+    assert response.status_code == 400
+    for use in ("the default models", "base “Handbook”", "the assistant “HR helper”"):
+        assert use in response.text
+
+
+def test_unused_connection_can_be_deleted(two: TestClient) -> None:
+    assert two.post("/models/connections/2/delete").status_code == 303
+    assert two.get("/models/connections/2").status_code == 404
+    # A new connection must not take over the models of the deleted one.
+    two.post("/models/new/compatible", data=LOCAL)
+    assert two.get("/models/connections/3").status_code == 200
+
+
+def test_unlisted_model_can_be_added_by_hand(connected: TestClient) -> None:
+    form = {"type": "llm", "model": "acme/secret"}
+    chosen = {**DEFAULTS, "llm": "1:acme/secret"}
+    assert connected.post("/models/defaults", data=chosen).status_code == 400
+    assert connected.post("/models/connections/1/models", data=form).status_code == 303
+    assert connected.post("/models/defaults", data=chosen).status_code == 303
+    connected.post("/models/connections/1/models", data=form | {"action": "remove"})
+    assert 'value="acme/secret"' not in connected.get("/models/connections/1").text
+    for bad in ({"type": "llm", "model": "two words"}, {"type": "x", "model": "acme/x"}):
+        assert connected.post("/models/connections/1/models", data=bad).status_code == 400
+
+
+def test_unknown_provider_is_not_found(admin: TestClient) -> None:
+    assert admin.get("/models/new/acme").status_code == 404
+    assert admin.post("/models/new/acme", data=CONNECTION).status_code == 404
+
+
+@pytest.mark.parametrize("kind", PROVIDERS)
+def test_every_provider_has_a_form(admin: TestClient, kind: str) -> None:
+    page = admin.get(f"/models/new/{kind}").text
+    assert f'value="{PROVIDERS[kind].base_url}"' in page

@@ -1,0 +1,187 @@
+"""What each provider is sent, and how its answers are read."""
+
+import json
+from collections.abc import Callable
+from typing import Any
+
+import httpx
+import pytest
+
+from ragitup.providers.catalog import PROVIDERS
+from ragitup.providers.client import Client, Model, ProviderError
+
+QUESTION = [{"role": "system", "content": "Be brief."}, {"role": "user", "content": "Hi"}]
+Reply = Callable[[httpx.Request], httpx.Response]
+
+
+def client(kind: str, reply: Reply) -> Client:
+    provider = PROVIDERS[kind]
+    http = httpx.Client(transport=httpx.MockTransport(reply))
+    return provider.client(http, provider.label, provider.base_url or "http://models.test/v1", "k")
+
+
+def body(request: httpx.Request) -> Any:
+    return json.loads(request.content)
+
+
+def events(*items: dict[str, Any]) -> httpx.Response:
+    lines = [f"event: {item.get('type')}\ndata: {json.dumps(item)}\n\n" for item in items]
+    return httpx.Response(200, text="".join(lines))
+
+
+def said(text: str) -> dict[str, Any]:
+    return {"choices": [{"delta": {"content": text}}]}
+
+
+def test_anthropic_answers() -> None:
+    def reply(request: httpx.Request) -> httpx.Response:
+        assert request.url == "https://api.anthropic.com/v1/messages"
+        assert request.headers["x-api-key"] == "k"
+        assert "authorization" not in request.headers
+        sent = body(request)
+        # This version of the API refuses a temperature.
+        assert set(sent) == {"model", "max_tokens", "system", "messages", "stream"}
+        assert (sent["system"], sent["messages"]) == ("Be brief.", QUESTION[1:])
+        return events(
+            {"type": "message_start", "message": {}},
+            {"type": "content_block_delta", "delta": {"type": "thinking_delta", "thinking": "?"}},
+            {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Hel"}},
+            {"type": "ping"},
+            {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "lo"}},
+            {"type": "message_stop"},
+        )
+
+    assert "".join(client("anthropic", reply).chat("m", QUESTION, {"temperature": 0.1})) == "Hello"
+
+
+def test_anthropic_problems_during_an_answer() -> None:
+    failed = client("anthropic", lambda r: events({"type": "error", "error": {}}))
+    with pytest.raises(ProviderError, match="stopped before"):
+        list(failed.chat("m", QUESTION, {}))
+    refusal = {"type": "message_delta", "delta": {"stop_reason": "refusal"}}
+    with pytest.raises(ProviderError, match="refused"):
+        list(client("anthropic", lambda r: events(refusal)).chat("m", QUESTION, {}))
+
+
+def test_anthropic_models() -> None:
+    models = {"data": [{"id": "claude-x", "display_name": "Claude X"}]}
+    listed = client("anthropic", lambda r: httpx.Response(200, json=models)).list_models()
+    assert listed == {"llm": [Model("claude-x", "Claude X")], "embedding": [], "rerank": []}
+
+
+def test_model_that_refuses_a_setting_is_asked_again_without_it() -> None:
+    def reply(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400) if "temperature" in body(request) else events(said("Hi"))
+
+    assert list(client("openai", reply).chat("m", QUESTION, {"temperature": 0.1})) == ["Hi"]
+    with pytest.raises(ProviderError, match="HTTP 400"):
+        list(client("openai", lambda r: httpx.Response(400)).chat("m", QUESTION, {}))
+
+
+def test_types_are_read_from_the_names() -> None:
+    names = ["gpt-6", "text-embedding-3-small", "gpt-image-2", "tts-1", "bge-reranker-v2-m3"]
+    names += ["bge-m3", "sorata-7b", "gpt-realtime"]
+    answer = {"data": [{"id": name} for name in names]}
+    listed = client("compatible", lambda r: httpx.Response(200, json=answer)).list_models()
+    assert {kind: [model.id for model in models] for kind, models in listed.items()} == {
+        "llm": ["gpt-6", "sorata-7b"],
+        "embedding": ["bge-m3", "text-embedding-3-small"],
+        "rerank": ["bge-reranker-v2-m3"],
+    }
+
+
+def test_gemini_names_and_wrong_key() -> None:
+    answer = {"data": [{"id": "models/gemini-4-flash"}]}
+    listed = client("gemini", lambda r: httpx.Response(200, json=answer)).list_models()
+    assert listed["llm"] == [Model("gemini-4-flash", "gemini-4-flash")]
+    with pytest.raises(ProviderError, match="did not accept this API key"):
+        client("gemini", lambda r: httpx.Response(400)).check()
+
+
+def test_one_vector_for_several_texts_is_not_accepted() -> None:
+    def reply(request: httpx.Request) -> httpx.Response:
+        texts = body(request)["input"]
+        return httpx.Response(200, json={"data": [{"index": 0, "embedding": [len(texts[0])]}]})
+
+    assert client("gemini", reply).embed("m", ["a", "bbb"], "document") == [[1], [3]]
+
+
+def test_texts_are_sent_in_batches_and_stay_in_order() -> None:
+    sizes = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        texts = body(request)["input"]
+        sizes.append(len(texts))
+        items = [{"index": n, "embedding": [float(text)]} for n, text in enumerate(texts)]
+        return httpx.Response(200, json={"data": items[::-1]})
+
+    vectors = client("mistral", reply).embed("m", [str(n) for n in range(20)], "document")
+    assert vectors == [[float(n)] for n in range(20)]
+    assert sizes == [16, 4]
+
+
+@pytest.mark.parametrize(
+    ("kind", "document", "query"),
+    [
+        ("voyage", {"input_type": "document"}, {"input_type": "query"}),
+        ("jina", {"task": "retrieval.passage"}, {"task": "retrieval.query"}),
+        ("openrouter", {"input_type": "document"}, {"input_type": "query"}),
+        ("openai", {}, {}),
+    ],
+)
+def test_search_models_are_told_what_they_get(
+    kind: str, document: dict[str, str], query: dict[str, str]
+) -> None:
+    sent = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        sent.append(body(request))
+        return httpx.Response(200, json={"data": [{"index": 0, "embedding": [1.0]}]})
+
+    for input_type in ("document", "query"):
+        client(kind, reply).embed("m", ["a"], input_type)
+    assert sent == [{"model": "m", "input": ["a"]} | extra for extra in (document, query)]
+
+
+def test_cohere_uses_two_interfaces() -> None:
+    paths = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        if request.url.path == "/v1/models":
+            models = [
+                {"name": "command-x", "endpoints": ["chat", "generate"]},
+                {"name": "embed-x", "endpoints": ["embed"]},
+                {"name": "old", "endpoints": ["chat"], "is_deprecated": True},
+                {"name": "rerank-x", "endpoints": ["rerank"]},
+            ]
+            return httpx.Response(200, json={"models": models})
+        if request.url.path == "/v2/rerank":
+            return httpx.Response(200, json={"results": [{"index": 1, "relevance_score": 0.9}]})
+        assert body(request)["messages"][0]["role"] == "developer"
+        return events(said("Hi"))
+
+    cohere = client("cohere", reply)
+    names = {kind: [m.id for m in models] for kind, models in cohere.list_models().items()}
+    assert names == {"llm": ["command-x"], "embedding": ["embed-x"], "rerank": ["rerank-x"]}
+    assert cohere.rerank("rerank-x", "q", ["a", "b"]) == [0.0, 0.9]
+    assert list(cohere.chat("command-x", QUESTION, {})) == ["Hi"]
+    assert paths == ["/v1/models", "/v2/rerank", "/compatibility/v1/chat/completions"]
+
+
+def test_voyage_ranking() -> None:
+    scores = {"data": [{"index": 1, "relevance_score": 0.8}, {"index": 0, "relevance_score": 0.1}]}
+    voyage = client("voyage", lambda r: httpx.Response(200, json=scores))
+    assert voyage.rerank("rerank-3", "q", ["a", "b"]) == [0.1, 0.8]
+
+
+def test_redirect_does_not_receive_the_key() -> None:
+    hosts = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        hosts.append(request.url.host)
+        return httpx.Response(302, headers={"location": "https://elsewhere.test/"})
+
+    with pytest.raises(ProviderError, match="HTTP 302"):
+        client("compatible", reply).check()
+    assert hosts == ["models.test"]

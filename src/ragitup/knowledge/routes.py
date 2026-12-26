@@ -12,8 +12,8 @@ from ragitup.forms import FormError
 from ragitup.knowledge import parsing, service, store
 from ragitup.knowledge.service import Tools
 from ragitup.providers import service as providers
-from ragitup.providers.openrouter import ProviderError
-from ragitup.providers.store import get_default_models
+from ragitup.providers.client import ProviderError
+from ragitup.providers.store import get_default_models, model_label
 from ragitup.retrieval.index import IndexUnavailable
 from ragitup.retrieval.search import search, search_settings
 from ragitup.web import MAX_UPLOAD_BYTES, Db, templates
@@ -115,8 +115,8 @@ def process_all_files(request: Request, db: Db, base: Base) -> Response:
 
 
 @router.get("/knowledge/{base_id}/settings")
-def show_settings(request: Request, base: Base, saved: bool = False) -> Response:
-    return _settings_page(request, base, form=dict(base), saved=saved)
+def show_settings(request: Request, db: Db, base: Base, saved: bool = False) -> Response:
+    return _settings_page(request, db, base, form=dict(base), saved=saved)
 
 
 @router.post("/knowledge/{base_id}/settings")
@@ -140,7 +140,7 @@ def save_settings(
     try:
         service.save_settings(db, base["id"], **form)
     except FormError as error:
-        return _settings_page(request, base, form=form, error=str(error))
+        return _settings_page(request, db, base, form=form, error=str(error))
     return _go(f"/knowledge/{base['id']}/settings?saved=1")
 
 
@@ -149,7 +149,8 @@ def delete_base(request: Request, db: Db, tools: ToolsDep, base: Base) -> Respon
     try:
         service.delete_knowledge_base(db, tools, base)
     except IndexUnavailable as error:
-        return _settings_page(request, base, form=dict(base), error=f"{error} Nothing was deleted.")
+        problem = f"{error} Nothing was deleted."
+        return _settings_page(request, db, base, form=dict(base), error=problem)
     return _go("/knowledge")
 
 
@@ -157,7 +158,8 @@ def delete_base(request: Request, db: Db, tools: ToolsDep, base: Base) -> Respon
 def show_test(request: Request, db: Db, base: Base) -> Response:
     ranking_model = get_default_models(db).get("rerank")
     form = TEST_DEFAULTS | {"rerank": "on" if ranking_model else ""}
-    context = {"base": base, "ranking_model": ranking_model, "form": form}
+    label = model_label(db, ranking_model)
+    context = {"base": base, "ranking_model": label, "form": form}
     return templates.TemplateResponse(request, "search_test.html", context)
 
 
@@ -178,7 +180,7 @@ def run_test(
     ranking_model = get_default_models(db).get("rerank")
     context: dict[str, Any] = {
         "base": base,
-        "ranking_model": ranking_model,
+        "ranking_model": model_label(db, ranking_model),
         "form": {
             "question": question,
             "threshold": threshold,
@@ -194,9 +196,9 @@ def run_test(
         )
         if not question.strip():
             raise FormError("Enter a question.")
-        model = providers.open_saved(db, tools.vault, tools.http)
+        models = providers.open_saved(db, tools.vault, tools.http)
         context["passages"] = search(
-            db, tools.index, model, [base["id"]], question.strip(), settings
+            db, tools.index, models, [base["id"]], question.strip(), settings
         )
     except PROBLEMS as error:
         context["error"] = str(error)
@@ -327,8 +329,11 @@ def _files_page(
     return templates.TemplateResponse(request, "files.html", context, status_code=status)
 
 
-def _settings_page(request: Request, base: sqlite3.Row, **context: Any) -> Response:
-    context |= {"base": base, "parsers": service.PARSERS}
+def _settings_page(
+    request: Request, db: sqlite3.Connection, base: sqlite3.Row, **context: Any
+) -> Response:
+    search_model = model_label(db, base["embedding_model"])
+    context |= {"base": base, "parsers": service.PARSERS, "search_model": search_model}
     status = 400 if "error" in context else 200
     return templates.TemplateResponse(request, "base_settings.html", context, status_code=status)
 

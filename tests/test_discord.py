@@ -68,7 +68,7 @@ def client(config: Config, outside: Outside, index: Index) -> Iterator[TestClien
     app = create_app(config, httpx.MockTransport(outside), index, FakeBot)
     with TestClient(app, follow_redirects=False) as client:
         client.post("/setup", data=ADMIN)
-        client.post("/models/connection", data=CONNECTION)
+        client.post("/models/new/openrouter", data=CONNECTION)
         client.post("/models/defaults", data=DEFAULTS)
         client.post("/knowledge", data={"name": "Handbook"})
         upload(client, "leave.txt", LEAVE)

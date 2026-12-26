@@ -2,89 +2,150 @@ import re
 import sqlite3
 
 import httpx
+from pydantic import BaseModel
 
-from ragitup.crypto import DecryptError, Vault
+from ragitup.crypto import Vault
+from ragitup.forms import FormError, valid_name
 from ragitup.providers import store
-from ragitup.providers.openrouter import Model, OpenRouter, ProviderError
+from ragitup.providers.catalog import PROVIDERS
+from ragitup.providers.client import ProviderError
+from ragitup.providers.models import LABELS, Models, open_client, read_key
 
-MAX_NAME = 64
-LABELS = {"llm": "Answer model", "embedding": "Search model", "rerank": "Ranking model"}
+MAX_URL = 2000
+MAX_MODEL = 200
 REQUIRED = {"llm", "embedding"}
 
 
-def connect(
-    db: sqlite3.Connection, vault: Vault, client: httpx.Client, name: str, api_key: str
+class ConnectionForm(BaseModel):
+    name: str = ""
+    api_key: str = ""
+    base_url: str = ""
+
+
+def new_form(db: sqlite3.Connection, kind: str) -> ConnectionForm:
+    """Suggest a name that is not taken yet."""
+    provider = PROVIDERS[kind]
+    taken = {row["name"].lower() for row in store.list_connections(db)}
+    name, number = provider.label, 1
+    while name.lower() in taken:
+        number += 1
+        name = f"{provider.label} {number}"
+    return ConnectionForm(name=name, base_url=provider.base_url)
+
+
+def save_connection(
+    db: sqlite3.Connection,
+    vault: Vault,
+    http: httpx.Client,
+    kind: str,
+    saved: sqlite3.Row | None,
+    form: ConnectionForm,
 ) -> None:
-    """Check the key with OpenRouter and save the connection. An empty key keeps the saved one."""
-    name = name.strip()
-    if not name or len(name) > MAX_NAME:
-        raise ProviderError(f"Enter a name of 1 to {MAX_NAME} characters.")
-    api_key = api_key.strip()
-    provider = store.get_provider(db)
-    if not api_key and provider is not None:
-        store.save_provider(db, name, provider["api_key_encrypted"])
-        return
-    if not re.fullmatch(r"[!-~]+", api_key):
-        raise ProviderError("Enter the API key exactly as OpenRouter shows it, without spaces.")
-    OpenRouter(client, api_key).check_key()
-    store.save_provider(db, name, vault.encrypt(api_key))
-
-
-def open_saved(db: sqlite3.Connection, vault: Vault, client: httpx.Client) -> OpenRouter:
-    provider = store.get_provider(db)
-    if provider is None:
-        raise ProviderError("Connect OpenRouter first.")
+    """Check a new or changed connection with its provider, then save it."""
+    name = valid_name(form.name)
+    base_url = _valid_url(form.base_url)
+    api_key = form.api_key.strip()
+    if api_key and not re.fullmatch(r"[!-~]+", api_key):
+        raise FormError("Enter the API key exactly as the provider shows it, without spaces.")
+    encrypted = saved["api_key_encrypted"] if saved else None
+    moved = saved is not None and base_url != saved["base_url"]
+    if moved and encrypted is not None and not api_key:
+        # Otherwise a changed address could be used to read the saved key.
+        raise FormError("Enter the API key again, because the address has changed.")
+    if not api_key and encrypted is None and PROVIDERS[kind].needs_key:
+        raise FormError("Enter the API key.")
+    if api_key or moved or saved is None:
+        PROVIDERS[kind].client(http, name, base_url, api_key).check()
+        encrypted = vault.encrypt(api_key) if api_key else None
     try:
-        api_key = vault.decrypt(provider["api_key_encrypted"])
-    except DecryptError as error:
-        raise ProviderError(
-            "The saved API key can no longer be read, because RagItUp's secret key has changed."
-            " Enter the API key again."
-        ) from error
-    return OpenRouter(client, api_key)
+        if saved is None:
+            store.add_connection(db, kind, name, base_url, encrypted)
+        else:
+            store.update_connection(db, saved["id"], name, base_url, encrypted)
+    except sqlite3.IntegrityError as error:
+        raise FormError("There is already a connection with this name.") from error
 
 
-def list_models(router: OpenRouter) -> dict[str, list[Model]]:
-    return {model_type: router.list_models(model_type) for model_type in LABELS}
+def test_connection(connection: sqlite3.Row, vault: Vault, http: httpx.Client) -> None:
+    open_client(connection, vault, http).check()
 
 
-def choose_default_models(
-    db: sqlite3.Connection, available: dict[str, list[Model]], chosen: dict[str, str]
-) -> None:
-    provider = store.get_provider(db)
-    if provider is None:
-        raise ProviderError("Connect OpenRouter first.")
-    store.save_default_models(db, provider["id"], _checked(available, chosen))
+def delete_connection(db: sqlite3.Connection, connection: sqlite3.Row) -> None:
+    if uses := store.list_uses(db, connection["id"]):
+        raise FormError(
+            f"This connection is still used by {', '.join(uses)}."
+            " Choose other models there or delete them first."
+        )
+    store.delete_connection(db, connection["id"])
 
 
-def try_models(
-    router: OpenRouter, available: dict[str, list[Model]], chosen: dict[str, str]
-) -> dict[str, str]:
+def masked_key(connection: sqlite3.Row, vault: Vault) -> str:
+    """Return enough of the key to recognize it, or "" if there is none."""
+    try:
+        key = read_key(connection, vault)
+    except ProviderError:
+        return "cannot be read"
+    if not key:
+        return ""
+    return f"{key[:4]}********{key[-4:]}" if len(key) >= 16 else "********"
+
+
+def add_model(db: sqlite3.Connection, connection: sqlite3.Row, model_type: str, model: str) -> None:
+    """Offer a model that the provider does not list."""
+    model = model.strip()
+    if model_type not in LABELS or not re.fullmatch(rf"[!-~]{{1,{MAX_MODEL}}}", model):
+        raise FormError("Enter the model's name exactly as the provider writes it, without spaces.")
+    store.add_model(db, connection["id"], model_type, model)
+
+
+def open_saved(db: sqlite3.Connection, vault: Vault, http: httpx.Client) -> Models:
+    return Models(db, vault, http)
+
+
+def choose_default_models(db: sqlite3.Connection, models: Models, chosen: dict[str, str]) -> None:
+    checked = _without_empty(chosen)
+    saved = store.get_default_models(db)
+    for model_type, model in checked.items():
+        # A saved model is not checked again, so one provider can be down while another changes.
+        if model != saved.get(model_type):
+            models.require(model_type, model)
+    store.save_default_models(db, checked)
+
+
+def try_models(models: Models, chosen: dict[str, str]) -> dict[str, str]:
     """Send each chosen model a small request. Return the problems; "" means that it works."""
     problems = {}
-    for model_type, model in _checked(available, chosen).items():
+    for model_type, model in _without_empty(chosen).items():
         try:
             if model_type == "llm":
-                list(router.chat(model, [{"role": "user", "content": "Say OK."}], {}))
+                list(models.chat(model, [{"role": "user", "content": "Say OK."}], {}))
             elif model_type == "embedding":
-                router.embed(model, ["OK"], "query")
+                models.embed(model, ["OK"], "query")
             else:
-                router.rerank(model, "OK", ["OK"])
+                models.rerank(model, "OK", ["OK"])
             problems[model_type] = ""
         except ProviderError as error:
             problems[model_type] = str(error)
     return problems
 
 
-def _checked(available: dict[str, list[Model]], chosen: dict[str, str]) -> dict[str, str]:
-    """Return the chosen models without the empty ones, if OpenRouter offers them all."""
-    models = {}
-    for model_type, label in LABELS.items():
-        model = chosen[model_type].strip()
-        if not model and model_type in REQUIRED:
-            raise ProviderError(f"Choose a model for “{label}”.")
-        if model and model not in {item.id for item in available[model_type]}:
-            raise ProviderError(f"“{model}” is not in OpenRouter's list for “{label}”.")
-        if model:
-            models[model_type] = model
-    return models
+def _without_empty(chosen: dict[str, str]) -> dict[str, str]:
+    for model_type in REQUIRED:
+        if not chosen[model_type].strip():
+            raise FormError(f"Choose a model for “{LABELS[model_type]}”.")
+    return {model_type: model.strip() for model_type, model in chosen.items() if model.strip()}
+
+
+def _valid_url(text: str) -> str:
+    """Private addresses are allowed, because model servers often run on the same machine."""
+    text = text.strip().rstrip("/")
+    problem = FormError("Enter an address such as https://models.example.com/v1.")
+    if len(text) > MAX_URL or not re.fullmatch(r"https?://[!-~]+", text):
+        raise problem
+    try:
+        url = httpx.URL(text)
+    except httpx.InvalidURL as error:
+        raise problem from error
+    if not url.host or url.userinfo or "?" in text or "#" in text:
+        raise problem
+    return text

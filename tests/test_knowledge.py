@@ -214,7 +214,7 @@ def test_deleting_a_knowledge_base_removes_everything(
     assert builder.post("/knowledge/1/delete").headers["location"] == "/knowledge"
     assert builder.get("/knowledge/1").status_code == 404
     assert list((config.data_dir / "files").iterdir()) == []
-    assert index.find("acme/embed", [1], "refunds", [0.1] * 256, 10) == {}
+    assert index.find("1:acme/embed", [1], "refunds", [0.1] * 256, 10) == {}
 
 
 def test_nothing_is_deleted_while_search_is_down(

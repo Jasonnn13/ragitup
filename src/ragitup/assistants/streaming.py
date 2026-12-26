@@ -10,7 +10,7 @@ from pathlib import Path
 from ragitup.assistants import store
 from ragitup.db import connect
 from ragitup.forms import FormError
-from ragitup.providers.openrouter import ProviderError
+from ragitup.providers.client import ProviderError
 from ragitup.retrieval.index import IndexUnavailable
 from ragitup.web import templates
 

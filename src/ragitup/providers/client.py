@@ -1,0 +1,241 @@
+"""Talks to one model provider in the OpenAI API format, which most providers follow."""
+
+import json
+import re
+from collections.abc import Iterator
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+
+MODEL_TYPES = ("llm", "embedding", "rerank")
+# Seconds to wait for a connection, and for a list of models.
+CONNECT_TIMEOUT = 10
+
+# Providers rarely say what a model is for, but its name nearly always does.
+_WORDS = r"(?:^|[-_./: ])(?:{})(?:$|[-_./: ])"
+_RANKING = re.compile("rerank", re.IGNORECASE)
+_EMBEDDING = re.compile("embed|" + _WORDS.format("bge|gte|e5|minilm"), re.IGNORECASE)
+_NOT_FOR_TEXT = re.compile(
+    _WORDS.format(
+        "tts|whisper|dall-e|image|imagen|audio|realtime|transcribe|moderation|sora|veo|speech|ocr"
+    ),
+    re.IGNORECASE,
+)
+
+
+class ProviderError(Exception):
+    """A model provider could not be used. The message is shown on the page."""
+
+    def __init__(self, message: str, temporary: bool = False) -> None:
+        super().__init__(message)
+        self.temporary = temporary
+
+
+class _NotAccepted(ProviderError):
+    """The provider did not accept something in the request."""
+
+
+@dataclass(frozen=True)
+class Model:
+    id: str
+    name: str
+    free: bool = False
+
+
+Messages = list[dict[str, str]]
+
+
+class Client:
+    """A provider in the OpenAI API format. Subclasses override what a provider does differently."""
+
+    # Texts per embedding request.
+    batch = 64
+    # Seconds to wait for the next part of an answer.
+    patience = 60
+
+    def __init__(self, http: httpx.Client, name: str, base_url: str, api_key: str) -> None:
+        self._http = http
+        self._name = name
+        self._base_url = base_url
+        self._api_key = api_key
+
+    def check(self) -> None:
+        """Raise ProviderError unless the provider answers and accepts the key."""
+        self.list_models()
+
+    def list_models(self) -> dict[str, list[Model]]:
+        """Return the models of each type."""
+        answer = self._get("/models")
+        try:
+            ids = sorted({self._model_id(item["id"]) for item in answer["data"]})
+        except (KeyError, TypeError, AttributeError) as error:
+            raise self._unreadable("a model list") from error
+        found: dict[str, list[Model]] = {model_type: [] for model_type in MODEL_TYPES}
+        for model in ids:
+            if model_type := _type_of(model):
+                found[model_type].append(Model(model, model))
+        return found
+
+    def embed(self, model: str, texts: list[str], input_type: str) -> list[list[float]]:
+        """Return one vector per text. input_type is "document" or "query"."""
+        vectors: list[list[float]] = []
+        for start in range(0, len(texts), self.batch):
+            vectors += self._embed_batch(model, texts[start : start + self.batch], input_type)
+        return vectors
+
+    def rerank(self, model: str, question: str, texts: list[str]) -> list[float]:
+        """Return how well each text answers the question, from 0 to 1."""
+        body = {"model": model, "query": question, "documents": texts}
+        answer = self._post("/rerank", body)
+        try:
+            # Voyage calls the list "data", all others "results".
+            items = answer["results"] if "results" in answer else answer["data"]
+            found = {item["index"]: float(item["relevance_score"]) for item in items}
+        except (KeyError, TypeError, ValueError) as error:
+            raise self._unreadable("a ranking") from error
+        return [found.get(index, 0.0) for index in range(len(texts))]
+
+    def chat(self, model: str, messages: Messages, options: dict[str, float]) -> Iterator[str]:
+        """Yield the model's answer in pieces, as they arrive."""
+        body = {"model": model, "messages": messages, "stream": True}
+        try:
+            yield from self._stream("/chat/completions", body | options)
+        except _NotAccepted:
+            if not options:
+                raise
+            # Many reasoning models refuse a temperature or a penalty instead of ignoring it.
+            yield from self._stream("/chat/completions", body)
+
+    def _model_id(self, model: str) -> str:
+        return model
+
+    def _embed_options(self, input_type: str) -> dict[str, str]:
+        """Return how this provider is told whether it gets documents or a question."""
+        return {}
+
+    def _headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
+
+    def _url(self, path: str) -> str:
+        return self._base_url + path
+
+    def _piece(self, event: Any) -> str:
+        """Return the text in one event of a streamed answer. Most carry one or two words."""
+        if event.get("error"):
+            # The status was already sent as 200, so a later failure arrives as an event.
+            raise self._stopped()
+        return "".join(choice["delta"].get("content") or "" for choice in event["choices"])
+
+    def _embed_batch(self, model: str, texts: list[str], input_type: str) -> list[list[float]]:
+        body = {"model": model, "input": texts, **self._embed_options(input_type)}
+        answer = self._post("/embeddings", body)
+        try:
+            found = {
+                item.get("index", number): item["embedding"]
+                for number, item in enumerate(answer["data"])
+            }
+            if len(found) == 1 and len(texts) > 1:
+                # Some models that also read pictures join all texts into one vector.
+                return [self._embed_batch(model, [text], input_type)[0] for text in texts]
+            return [found[index] for index in range(len(texts))]
+        except (KeyError, TypeError, AttributeError) as error:
+            raise self._unreadable("vectors") from error
+
+    def _stream(self, path: str, body: dict[str, Any]) -> Iterator[str]:
+        options: dict[str, Any] = {"headers": self._headers(), "json": body}
+        try:
+            with self._http.stream(
+                "POST", self._url(path), timeout=self._timeout(), **options
+            ) as response:
+                self._check_status(response)
+                for line in response.iter_lines():
+                    # Other lines name the event or keep the connection open.
+                    if not line.startswith("data:"):
+                        continue
+                    data = line.removeprefix("data:").strip()
+                    if data == "[DONE]":
+                        continue
+                    try:
+                        yield self._piece(json.loads(data))
+                    except (ValueError, KeyError, TypeError, AttributeError) as error:
+                        raise self._unreadable("an answer") from error
+        except httpx.HTTPError as error:
+            raise ProviderError(
+                f"The connection to {self._name} was lost. Try again.", temporary=True
+            ) from error
+
+    def _get(self, path: str, params: dict[str, str] | None = None) -> Any:
+        return self._request("GET", path, params=params, timeout=CONNECT_TIMEOUT)
+
+    def _post(self, path: str, body: dict[str, Any]) -> Any:
+        return self._request("POST", path, json=body, timeout=self._timeout())
+
+    def _timeout(self) -> httpx.Timeout:
+        return httpx.Timeout(self.patience, connect=CONNECT_TIMEOUT)
+
+    def _request(self, method: str, path: str, **options: Any) -> Any:
+        try:
+            response = self._http.request(
+                method, self._url(path), headers=self._headers(), **options
+            )
+        except httpx.HTTPError as error:
+            raise ProviderError(
+                f"{self._name} could not be reached. Check its address and this machine's"
+                " internet connection.",
+                temporary=True,
+            ) from error
+        self._check_status(response)
+        try:
+            return response.json()
+        except ValueError as error:
+            raise self._unreadable("an answer") from error
+
+    def _check_status(self, response: httpx.Response) -> None:
+        status = response.status_code
+        # Only lists are read with GET. Gemini answers 400 there when the key is wrong.
+        is_list = response.request.method == "GET"
+        if status in {401, 403} or (status == 400 and is_list):
+            raise ProviderError(
+                f"{self._name} did not accept this API key. Copy it again from the provider."
+            )
+        if status == 402:
+            raise ProviderError(f"Your {self._name} account has no credits left. Add some first.")
+        if status == 404 and is_list:
+            raise ProviderError(f"{self._name} was not found at this address. Check the address.")
+        if status == 404:
+            raise ProviderError(
+                f"{self._name} cannot offer this model to your account. Choose another one, or"
+                " check your privacy settings there."
+            )
+        if status == 429:
+            raise ProviderError(
+                f"Too many requests to {self._name}. Wait a minute and try again. Free models"
+                " also have a limit per day.",
+                temporary=True,
+            )
+        if status in {400, 422}:
+            raise _NotAccepted(
+                f"{self._name} did not accept the request (HTTP {status}). Try another model."
+            )
+        if not response.is_success:
+            raise ProviderError(
+                f"{self._name} answered with an error (HTTP {status}). Try again later.",
+                temporary=status >= 500,
+            )
+
+    def _unreadable(self, what: str) -> ProviderError:
+        return ProviderError(f"{self._name} sent {what} that could not be read.")
+
+    def _stopped(self) -> ProviderError:
+        return ProviderError(
+            "The model stopped before the answer was finished. Try again.", temporary=True
+        )
+
+
+def _type_of(model: str) -> str | None:
+    if _RANKING.search(model):
+        return "rerank"
+    if _EMBEDDING.search(model):
+        return "embedding"
+    return None if _NOT_FOR_TEXT.search(model) else "llm"

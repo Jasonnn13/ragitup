@@ -15,7 +15,7 @@ from ragitup.knowledge.store import add_document, add_knowledge_base, get_docume
 def db(tmp_path: Path) -> Iterator[sqlite3.Connection]:
     connection = connect(tmp_path / "test.db")
     migrate(connection)
-    add_knowledge_base(connection, "Handbook", "acme/embed")
+    add_knowledge_base(connection, "Handbook", "1:acme/embed")
     with connection:
         document_id = add_document(connection, 1, "a.txt", "txt", 1)
         store.enqueue(connection, document_id)

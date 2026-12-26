@@ -2,7 +2,7 @@ import sqlite3
 from dataclasses import dataclass
 
 from ragitup.forms import FormError, whole_number
-from ragitup.providers.openrouter import OpenRouter
+from ragitup.providers.models import Models
 from ragitup.retrieval.index import Index
 from ragitup.retrieval.keywords import important_words, keyword_score
 
@@ -47,7 +47,7 @@ def search_settings(
 def search(
     db: sqlite3.Connection,
     index: Index,
-    router: OpenRouter,
+    models: Models,
     knowledge_base_ids: list[int],
     question: str,
     settings: Settings,
@@ -55,7 +55,7 @@ def search(
     """Find the passages that best match a question, best first."""
     vector_scores: dict[str, float] = {}
     for model, ids in _by_embedding_model(db, knowledge_base_ids).items():
-        vector = router.embed(model, [question], "query")[0]
+        vector = models.embed(model, [question], "query")[0]
         vector_scores |= index.find(model, ids, question, vector, settings.candidates)
 
     words = important_words(question)
@@ -82,7 +82,7 @@ def search(
     passages = [item for _, item in best]
     if settings.rerank_model and passages:
         texts = [item.text for item in passages]
-        scores = router.rerank(settings.rerank_model, question, texts)
+        scores = models.rerank(settings.rerank_model, question, texts)
         reranked = [passage(row, score) for (row, _), score in zip(best, scores, strict=True)]
         passages = sorted(reranked, key=lambda item: item.score, reverse=True)
     return [item for item in passages if item.score >= settings.threshold][: settings.top_n]

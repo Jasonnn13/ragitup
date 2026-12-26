@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}{{ connection.name }}{% endblock %}
+{% block above %}<p><a href="/models">Models</a></p>{% endblock %}
+{% block content %}
+{% if notice %}<p class="message good" role="status">{{ notice }}</p>{% endif %}
+{% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
+{% if problem and problem != error %}<p class="message problem">{{ problem }}</p>{% endif %}
+{% if provider.note %}<p>{{ provider.note }}</p>{% endif %}
+<form method="post" action="/models/connections/{{ connection.id }}" class="stack">
+  {% include "connection_fields.html" %}
+  <div class="actions">
+    <button>Save connection</button>
+    <button class="quiet" formaction="/models/connections/{{ connection.id }}/test" formnovalidate>Test saved connection</button>
+  </div>
+</form>
+<section>
+  <h2>Its models</h2>
+  {% for type, label in labels.items() if available[type] %}
+  <details>
+    <summary>{{ label }}s ({{ available[type] | length }})</summary>
+    <ul>{% for model in available[type] %}<li>{{ model.name }}</li>{% endfor %}</ul>
+  </details>
+  {% else %}
+  <p>No models are listed.</p>
+  {% endfor %}
+  {% if added %}
+  <h3>Added by hand</h3>
+  <ul class="rows">
+    {% for item in added %}
+    <li>
+      <div class="file">{{ item.model }} <span class="soft">{{ labels[item.type] }}</span></div>
+      <form method="post" action="/models/connections/{{ connection.id }}/models">
+        <input type="hidden" name="type" value="{{ item.type }}">
+        <input type="hidden" name="model" value="{{ item.model }}">
+        <button class="quiet small" name="action" value="remove" aria-label="Remove {{ item.model }}">Remove</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <details>
+    <summary>Add a model that is not listed</summary>
+    <form method="post" action="/models/connections/{{ connection.id }}/models" class="stack">
+      <label>Model
+        <input name="model" maxlength="200" aria-describedby="model-help" required>
+        <small id="model-help">Exactly as the provider writes it. Test it on the Models page.</small>
+      </label>
+      <label>Use it as
+        <select name="type">{% for type, label in labels.items() %}<option value="{{ type }}">{{ label }}</option>{% endfor %}</select>
+      </label>
+      <button>Add model</button>
+    </form>
+  </details>
+</section>
+<section>
+  <h2>Delete</h2>
+  <details>
+    <summary>Delete this connection</summary>
+    <p>This deletes the connection and its saved key. It is refused while something still uses one of its models.</p>
+    <form method="post" action="/models/connections/{{ connection.id }}/delete"><button class="danger">Delete connection</button></form>
+  </details>
+</section>
+{% endblock %}

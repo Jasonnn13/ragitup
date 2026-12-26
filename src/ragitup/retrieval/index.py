@@ -147,6 +147,8 @@ class Index:
 
     def _collection(self, model: str) -> str:
         """One collection per embedding model, because vector sizes differ between models."""
+        # The first connection was once the only one, so its collections do not name it.
+        model = model.removeprefix("1:")
         readable = re.sub(r"[^a-z0-9]+", "-", model.lower())
         return f"{self._prefix}-{readable}-{hashlib.sha256(model.encode()).hexdigest()[:8]}"
 

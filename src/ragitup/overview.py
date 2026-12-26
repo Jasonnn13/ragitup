@@ -14,7 +14,7 @@ router = APIRouter(dependencies=[Depends(require_account)])
 def show_overview(request: Request, db: Db) -> Response:
     context = {
         "search_ready": request.app.state.tools.index.is_reachable(),
-        "connected": providers.get_provider(db) is not None,
+        "connected": bool(providers.list_connections(db)),
         "models_chosen": bool(providers.get_default_models(db)),
         "has_files": any(base["files"] for base in list_knowledge_bases(db)),
         "has_assistant": bool(list_assistants(db)),

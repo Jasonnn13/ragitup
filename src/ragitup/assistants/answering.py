@@ -5,7 +5,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from ragitup.assistants import prompts
-from ragitup.providers.openrouter import OpenRouter, ProviderError
+from ragitup.providers.client import ProviderError
+from ragitup.providers.models import Models
 from ragitup.providers.store import get_default_models
 from ragitup.retrieval.index import Index
 from ragitup.retrieval.search import Passage, Settings, search
@@ -24,7 +25,7 @@ class Answer:
 def answer(
     db: sqlite3.Connection,
     index: Index,
-    router: OpenRouter,
+    models: Models,
     assistant: sqlite3.Row,
     knowledge_base_ids: list[int],
     history: list[prompts.Turn],
@@ -39,11 +40,11 @@ def answer(
     search_question = question
     if history and assistant["multi_turn"]:
         request = prompts.rewrite_messages(history, question)
-        search_question = "".join(router.chat(model, request, {"temperature": 0})).strip()
+        search_question = "".join(models.chat(model, request, {"temperature": 0})).strip()
 
     nothing_found = Answer(assistant["empty_reply"], unanswered=True)
     settings = _search_settings(assistant, defaults.get("rerank"))
-    passages = search(db, index, router, knowledge_base_ids, search_question or question, settings)
+    passages = search(db, index, models, knowledge_base_ids, search_question or question, settings)
     if not passages:
         yield nothing_found
         return
@@ -52,7 +53,7 @@ def answer(
     options = {name: assistant[name] for name in MODEL_OPTIONS if assistant[name] is not None}
     text = ""
     shown = 0
-    for piece in router.chat(model, messages, options):
+    for piece in models.chat(model, messages, options):
         text += piece
         # Hold back a possible NO_ANSWER, which must not appear on the page.
         if not prompts.NO_ANSWER.startswith(text.strip()[: len(prompts.NO_ANSWER)]):

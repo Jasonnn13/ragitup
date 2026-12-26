@@ -94,7 +94,7 @@ def save(
         model = str(values[field])
         # A saved model is not checked again, so other settings can be saved while offline.
         if model and (assistant is None or model != assistant[field]):
-            providers.open_saved(db, tools.vault, tools.http).require_model(model_type, model)
+            providers.open_saved(db, tools.vault, tools.http).require(model_type, model)
     try:
         return store.save_assistant(db, assistant["id"] if assistant else None, values, chosen)
     except sqlite3.IntegrityError as error:

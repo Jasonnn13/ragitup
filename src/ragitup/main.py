@@ -31,6 +31,7 @@ from ragitup.retrieval.index import Index
 from ragitup.sources import routes as sources
 from ragitup.sources.store import restart_interrupted
 from ragitup.sources.syncer import Syncer
+from ragitup.sqlite_copy import FILE, copy_from_sqlite
 from ragitup.testing import routes as testing
 from ragitup.testing.tester import Tester
 from ragitup.tracing import routes as tracing
@@ -72,6 +73,7 @@ def create_app(
             # The database may still be starting.
             with database.connection(timeout=30) as db:
                 migrate(db)
+                copy_from_sqlite(db, config.data_dir / FILE)
                 restart_interrupted(db, int(time.time()))
             app.state.http = client
             tracer = Tracer(app.state.vault, client)

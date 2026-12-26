@@ -7,6 +7,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "argon2-cffi>=25.1.0",
     "cryptography>=51.0.1",
+    "discord-py>=2.7.1",
     "fastapi>=0.168.5",
     "httpx>=0.29.0",
     "jinja2>=3.1.6",
@@ -40,6 +41,8 @@ filterwarnings = [
     "error",
     # Starlette's test client prefers httpx2. The app uses httpx, and both work.
     "ignore:Using `httpx` with `starlette.testclient`",
+    # discord.py imports it for voice, which RagItUp does not use.
+    "ignore:'audioop' is deprecated",
 ]
 
 [dependency-groups]

@@ -1,4 +1,3 @@
-import sqlite3
 import time
 from collections.abc import Callable
 from urllib.parse import urlsplit
@@ -6,6 +5,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel
 
 from ragitup.crypto import DecryptError
+from ragitup.db import Connection, Row
 from ragitup.forms import FormError, valid_name
 from ragitup.knowledge import store as knowledge
 from ragitup.knowledge.service import Tools, remove_files
@@ -38,7 +38,7 @@ class SourceForm(BaseModel):
 NEW = SourceForm(interval_hours="24", auto_process="on", remove_deleted="on")
 
 
-def form_of(source: sqlite3.Row) -> SourceForm:
+def form_of(source: Row) -> SourceForm:
     return SourceForm(
         name=source["name"],
         address=source["address"],
@@ -49,7 +49,7 @@ def form_of(source: sqlite3.Row) -> SourceForm:
     )
 
 
-def try_connection(tools: Tools, form: SourceForm, saved: sqlite3.Row) -> str:
+def try_connection(tools: Tools, form: SourceForm, saved: Row) -> str:
     """Try the settings in the form, and describe what was found."""
     kind = saved["kind"]
     address, scope, token = _connection(tools, kind, form, saved)
@@ -57,12 +57,12 @@ def try_connection(tools: Tools, form: SourceForm, saved: sqlite3.Row) -> str:
 
 
 def save_source(
-    db: sqlite3.Connection,
+    db: Connection,
     tools: Tools,
     knowledge_base_id: int,
     kind: str,
     form: SourceForm,
-    saved: sqlite3.Row | None = None,
+    saved: Row | None = None,
 ) -> int:
     """Add a source or change a saved one. A new connection must work before it is saved."""
     if form.interval_hours not in {str(hours) for hours in INTERVALS}:
@@ -100,14 +100,14 @@ def save_source(
     return int(saved["id"])
 
 
-def delete_source(db: sqlite3.Connection, tools: Tools, source: sqlite3.Row) -> None:
+def delete_source(db: Connection, tools: Tools, source: Row) -> None:
     # Qdrant goes first: if it is down, nothing is deleted and the builder can try again.
     document_ids = [page["id"] for page in knowledge.list_pages(db, source["id"])]
     tools.index.remove_documents(source["embedding_model"], document_ids)
     remove_files(tools, store.delete_source(db, source["id"]))
 
 
-def open_saved(tools: Tools, source: sqlite3.Row, pause: Callable[[float], None]) -> Origin:
+def open_saved(tools: Tools, source: Row, pause: Callable[[float], None]) -> Origin:
     token = _saved_token(tools, source)
     return open_origin(tools, source["kind"], source["address"], source["scope"], token, pause)
 
@@ -127,7 +127,7 @@ def open_origin(
 
 
 def _connection(
-    tools: Tools, kind: str, form: SourceForm, saved: sqlite3.Row | None
+    tools: Tools, kind: str, form: SourceForm, saved: Row | None
 ) -> tuple[str, str, str]:
     """Return the checked address, scope and token."""
     if kind == "notion":
@@ -145,7 +145,7 @@ def _connection(
     return address, scope, ""
 
 
-def _saved_token(tools: Tools, source: sqlite3.Row) -> str:
+def _saved_token(tools: Tools, source: Row) -> str:
     if source["token_encrypted"] is None:
         return ""
     try:

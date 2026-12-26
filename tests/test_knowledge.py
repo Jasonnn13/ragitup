@@ -1,13 +1,11 @@
 import re
-import sqlite3
-from contextlib import closing
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from ragitup.config import Config
-from ragitup.db import connect
+from ragitup.db import Connection
 from ragitup.jobs import store as jobs
 from ragitup.main import create_app
 from ragitup.retrieval.index import Index
@@ -242,18 +240,16 @@ def test_nothing_is_deleted_while_search_is_down(
 
 
 def test_file_interrupted_by_a_restart_is_finished(
-    builder: TestClient, config: Config, outside: Outside, index: Index
+    builder: TestClient, config: Config, db: Connection, outside: Outside, index: Index
 ) -> None:
     upload(builder, "rules.txt", RULES)
     # Two workers on one database would remove each other's search entries.
     builder.app.state.worker.stop()  # type: ignore[attr-defined]
-    with closing(connect(config.database_path)) as db:
-        # The state left behind when the app stops in the middle of processing.
-        with db:
-            jobs.enqueue(db, 1)
-        assert isinstance(jobs.start_next(db, 2**40), sqlite3.Row | None)
-        with db:
-            db.execute("UPDATE document SET status = 'processing'")
+    # The state left behind when the app stops in the middle of processing.
+    with db.transaction():
+        jobs.enqueue(db, 1)
+    jobs.start_next(db, 2**40)
+    db.execute("UPDATE document SET status = 'processing'")
     app = create_app(config, httpx.MockTransport(outside), index)
     with TestClient(app, follow_redirects=False) as restarted:
         restarted.post("/login", data=ADMIN)

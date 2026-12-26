@@ -1,9 +1,8 @@
 import logging
-import sqlite3
 import time
 from collections.abc import Callable
-from pathlib import Path
 
+from ragitup.db import Connection, Database
 from ragitup.jobs import store
 from ragitup.jobs.loop import Loop
 
@@ -26,16 +25,16 @@ class Worker(Loop):
 
     def __init__(
         self,
-        database: Path,
-        process: Callable[[sqlite3.Connection, int], None],
-        report: Callable[[sqlite3.Connection, int, str, str], None],
+        database: Database,
+        process: Callable[[Connection, int], None],
+        report: Callable[[Connection, int, str, str], None],
     ) -> None:
         """report receives the document ID, its new status and a message."""
         super().__init__(database, idle_seconds=2)
         self._process = process
         self._report = report
 
-    def run_next(self, db: sqlite3.Connection) -> bool:
+    def run_next(self, db: Connection) -> bool:
         job = store.start_next(db, int(time.time()))
         if job is None:
             return False

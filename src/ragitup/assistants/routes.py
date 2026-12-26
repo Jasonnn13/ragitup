@@ -1,4 +1,3 @@
-import sqlite3
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
@@ -8,6 +7,7 @@ from ragitup.accounts.routes import require_account
 from ragitup.assistants import prompts, service, store
 from ragitup.assistants.service import AssistantForm
 from ragitup.assistants.streaming import answer_lines
+from ragitup.db import Connection, Row
 from ragitup.forms import FormError
 from ragitup.knowledge.routes import ToolsDep
 from ragitup.knowledge.service import Tools
@@ -25,14 +25,14 @@ templates.env.filters["split_citations"] = prompts.split_citations
 router = APIRouter(prefix="/assistants", dependencies=[Depends(require_account)])
 
 
-def get_assistant(db: Db, assistant_id: int) -> sqlite3.Row:
+def get_assistant(db: Db, assistant_id: int) -> Row:
     assistant = store.get_assistant(db, assistant_id)
     if assistant is None:
         raise HTTPException(404)
     return assistant
 
 
-Assistant = Annotated[sqlite3.Row, Depends(get_assistant)]
+Assistant = Annotated[Row, Depends(get_assistant)]
 Settings = Annotated[AssistantForm, Form()]
 Rating = Annotated[Literal["-1", "0", "1"], Form()]
 
@@ -89,7 +89,7 @@ def chat(
         raise HTTPException(404)
     conversation_id = opened["id"] if opened else None
     lines = answer_lines(
-        request.app.state.config.database_path,
+        request.app.state.database,
         lambda own_db: service.ask(
             own_db, tools, assistant, "dashboard", conversation_id, question
         ),
@@ -161,7 +161,7 @@ def delete(request: Request, db: Db, assistant: Assistant) -> Response:
 
 
 def save_rating(
-    db: sqlite3.Connection,
+    db: Connection,
     assistant_id: int,
     channel: str,
     token: str,
@@ -177,7 +177,7 @@ def save_rating(
     return Response(status_code=204)
 
 
-def _conversation(db: sqlite3.Connection, assistant: sqlite3.Row, token: str) -> sqlite3.Row | None:
+def _conversation(db: Connection, assistant: Row, token: str) -> Row | None:
     """Return the conversation with this token, or None for a new one."""
     if not token:
         return None
@@ -188,7 +188,7 @@ def _conversation(db: sqlite3.Connection, assistant: sqlite3.Row, token: str) ->
 
 
 def _settings_page(
-    request: Request, db: sqlite3.Connection, tools: Tools, form: AssistantForm, **context: Any
+    request: Request, db: Connection, tools: Tools, form: AssistantForm, **context: Any
 ) -> Response:
     defaults = get_default_models(db)
     context |= {

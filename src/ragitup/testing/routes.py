@@ -1,4 +1,3 @@
-import sqlite3
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
@@ -9,6 +8,7 @@ from ragitup.accounts.routes import require_account
 from ragitup.assistants import store as assistants
 from ragitup.assistants.routes import Assistant
 from ragitup.assistants.service import MAX_QUESTION
+from ragitup.db import Connection, Row
 from ragitup.forms import FormError
 from ragitup.testing import service, store
 from ragitup.testing.service import QuestionForm
@@ -28,14 +28,14 @@ router = APIRouter(
 )
 
 
-def get_test(db: Db, assistant: Assistant, test_id: int) -> sqlite3.Row:
+def get_test(db: Db, assistant: Assistant, test_id: int) -> Row:
     test = store.get_test(db, assistant["id"], test_id)
     if test is None:
         raise HTTPException(404)
     return test
 
 
-Test = Annotated[sqlite3.Row, Depends(get_test)]
+Test = Annotated[Row, Depends(get_test)]
 Fields = Annotated[QuestionForm, Form()]
 
 
@@ -106,14 +106,14 @@ def delete(db: Db, assistant: Assistant, test: Test) -> Response:
     return _go(assistant)
 
 
-def _run(db: sqlite3.Connection, assistant: sqlite3.Row, run_id: int) -> sqlite3.Row:
+def _run(db: Connection, assistant: Row, run_id: int) -> Row:
     for run in store.list_runs(db, assistant["id"]):
         if run["id"] == run_id:
             return run
     raise HTTPException(404)
 
 
-def _overview(db: sqlite3.Connection, assistant: sqlite3.Row) -> dict[str, Any]:
+def _overview(db: Connection, assistant: Row) -> dict[str, Any]:
     runs = store.list_runs(db, assistant["id"])
     running = next((run for run in runs if run["status"] == "running"), None)
     tests = store.list_tests(db, assistant["id"])
@@ -130,9 +130,9 @@ def _overview(db: sqlite3.Connection, assistant: sqlite3.Row) -> dict[str, Any]:
 
 def _save(
     request: Request,
-    db: sqlite3.Connection,
-    assistant: sqlite3.Row,
-    test: sqlite3.Row | None,
+    db: Connection,
+    assistant: Row,
+    test: Row | None,
     form: QuestionForm,
 ) -> Response:
     try:
@@ -144,8 +144,8 @@ def _save(
 
 def _form_page(
     request: Request,
-    db: sqlite3.Connection,
-    assistant: sqlite3.Row,
+    db: Connection,
+    assistant: Row,
     form: QuestionForm,
     **context: Any,
 ) -> Response:
@@ -160,5 +160,5 @@ def _form_page(
     return templates.TemplateResponse(request, "test_form.html", context, status_code=status)
 
 
-def _go(assistant: sqlite3.Row) -> Response:
+def _go(assistant: Row) -> Response:
     return RedirectResponse(f"/assistants/{assistant['id']}/tests", status_code=303)

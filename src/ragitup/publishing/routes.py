@@ -1,5 +1,4 @@
 import json
-import sqlite3
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
@@ -10,6 +9,7 @@ from ragitup.assistants import store as conversations
 from ragitup.assistants.routes import Assistant, Rating, save_rating
 from ragitup.assistants.service import MAX_QUESTION
 from ragitup.assistants.streaming import answer_lines
+from ragitup.db import Connection, Row
 from ragitup.forms import FormError
 from ragitup.knowledge.routes import ToolsDep
 from ragitup.publishing import service, store
@@ -22,7 +22,7 @@ public = APIRouter()
 private = APIRouter(prefix="/assistants/{assistant_id}", dependencies=[Depends(require_account)])
 
 
-def get_published(db: Db, public_id: str) -> sqlite3.Row:
+def get_published(db: Db, public_id: str) -> Row:
     publication = store.find_published(db, public_id)
     if publication is None:
         raise HTTPException(404)
@@ -36,7 +36,7 @@ def get_preview(look: Annotated[LookForm, Query()]) -> dict[str, str]:
         raise HTTPException(400) from error
 
 
-Published = Annotated[sqlite3.Row, Depends(get_published)]
+Published = Annotated[Row, Depends(get_published)]
 Preview = Annotated[dict[str, str], Depends(get_preview)]
 
 
@@ -76,7 +76,7 @@ def answer(
     conversation_id = opened["id"] if opened else None
     state = request.app.state
     lines = answer_lines(
-        state.config.database_path,
+        state.database,
         lambda own_db: service.ask(
             own_db, tools, state.request_limit, assistant_id, "web", conversation_id, question
         ),
@@ -164,16 +164,14 @@ def preview_chat(request: Request, assistant: Assistant, look: Preview) -> Respo
     return _public_chat(request, assistant, look, url, framed_by="'self'", preview=True)
 
 
-def _assistant(db: sqlite3.Connection, publication: sqlite3.Row) -> sqlite3.Row:
+def _assistant(db: Connection, publication: Row) -> Row:
     assistant = conversations.get_assistant(db, publication["assistant_id"])
     if assistant is None:
         raise HTTPException(404)
     return assistant
 
 
-def _widget(
-    request: Request, assistant: sqlite3.Row, look: sqlite3.Row | dict[str, str], path: str
-) -> Response:
+def _widget(request: Request, assistant: Row, look: Row | dict[str, str], path: str) -> Response:
     config = {
         "url": str(request.base_url).rstrip("/") + path,
         "name": assistant["name"],
@@ -187,8 +185,8 @@ def _widget(
 
 def _public_chat(
     request: Request,
-    assistant: sqlite3.Row,
-    look: sqlite3.Row | dict[str, str],
+    assistant: Row,
+    look: Row | dict[str, str],
     action: str,
     framed_by: str | None = None,
     preview: bool = False,
@@ -206,9 +204,7 @@ def _public_chat(
     return templates.TemplateResponse(request, "public_chat.html", context, headers=headers)
 
 
-def _publish_page(
-    request: Request, db: sqlite3.Connection, assistant: sqlite3.Row, **context: Any
-) -> Response:
+def _publish_page(request: Request, db: Connection, assistant: Row, **context: Any) -> Response:
     publication = store.get_publication(db, assistant["id"])
     address = str(request.base_url)
     failed = "look_error" in context or "bot_error" in context
@@ -228,5 +224,5 @@ def _publish_page(
     return templates.TemplateResponse(request, "publish.html", context, status_code=status)
 
 
-def _go(assistant: sqlite3.Row, suffix: str = "") -> Response:
+def _go(assistant: Row, suffix: str = "") -> Response:
     return RedirectResponse(f"/assistants/{assistant['id']}/publish{suffix}", status_code=303)

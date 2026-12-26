@@ -1,28 +1,70 @@
-import sqlite3
+"""The PostgreSQL database: its connections, and the numbered SQL files that create its tables."""
+
+from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
+
+import psycopg
+from psycopg.abc import Buffer
+from psycopg.rows import dict_row
+from psycopg.types.string import StrDumper
+from psycopg_pool import ConnectionPool
 
 MIGRATIONS = Path(__file__).parent / "migrations"
 
-
-def connect(path: Path) -> sqlite3.Connection:
-    # FastAPI may open and close a request's connection in different threads.
-    connection = sqlite3.connect(path, check_same_thread=False)
-    connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA foreign_keys = ON")
-    connection.execute("PRAGMA journal_mode = WAL")
-    return connection
+Row = dict[str, Any]
+# Statements outside "with db.transaction():" are saved at once.
+Connection = psycopg.Connection[Row]
+Database = ConnectionPool[Connection]
 
 
-def migrate(connection: sqlite3.Connection, directory: Path = MIGRATIONS) -> None:
+class _Text(StrDumper):
+    """Leaves out the NUL character. PostgreSQL refuses it, and some files contain it."""
+
+    def dump(self, obj: str) -> Buffer | None:
+        return super().dump(obj.replace("\0", ""))
+
+
+def open_database(url: str) -> Database:
+    """Return a pool of connections. Use it in a "with" statement, which closes them."""
+    return ConnectionPool(
+        url,
+        connection_class=Connection,
+        kwargs={"autocommit": True, "row_factory": dict_row},
+        configure=lambda db: db.adapters.register_dumper(str, _Text),
+        # Replaces connections that broke because the database was restarted.
+        check=ConnectionPool.check_connection,
+        min_size=1,
+        max_size=50,
+        timeout=10,
+        # The time between attempts keeps doubling, so start over soon.
+        reconnect_timeout=10,
+        open=False,
+    )
+
+
+def migrate(db: Connection, directory: Path = MIGRATIONS) -> None:
     """Apply each numbered SQL file that is newer than the database, one transaction per file."""
-    current = connection.execute("PRAGMA user_version").fetchone()[0]
+    db.execute("CREATE TABLE IF NOT EXISTS migration (version INTEGER PRIMARY KEY)")
+    current = single(db, "SELECT coalesce(max(version), 0) AS version FROM migration")["version"]
     for file in sorted(directory.glob("*.sql")):
         version = int(file.name.split("_")[0])
         if version <= current:
             continue
-        sql = file.read_text(encoding="utf-8")
-        try:
-            connection.executescript(f"BEGIN;\n{sql}\nPRAGMA user_version = {version};\nCOMMIT;")
-        except sqlite3.Error:
-            connection.rollback()
-            raise
+        with db.transaction():
+            db.execute(file.read_text(encoding="utf-8"))
+            db.execute("INSERT INTO migration VALUES (%s)", (version,))
+
+
+def single(
+    db: Connection, sql: str, values: Sequence[object] | Mapping[str, object] | None = None
+) -> Row:
+    """Return the row of a statement that always gives one, such as a count or a new ID."""
+    row = db.execute(sql, values).fetchone()
+    assert row is not None  # noqa: S101
+    return row
+
+
+def as_text(column: str) -> str:
+    """Return SQL that shows a column with Unix time as text."""
+    return f"to_char(to_timestamp({column}) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')"

@@ -169,7 +169,6 @@ def test_every_channel_is_sent(traced: TestClient, outside: Outside) -> None:
 
 def test_visitor_who_leaves_early_is_recorded(traced: TestClient, outside: Outside) -> None:
     from ragitup.assistants import service, store
-    from ragitup.db import connect
 
     app: Any = traced.app
     outside.reply = lambda r: (
@@ -177,12 +176,11 @@ def test_visitor_who_leaves_early_is_recorded(traced: TestClient, outside: Outsi
         if r.url.path.endswith("/completions")
         else langfuse(r)
     )
-    db = connect(app.state.config.database_path)
-    row = store.get_assistant(db, 1)
-    assert row is not None
-    answer: Any = service.ask(db, app.state.tools, row, "web", None, "How many vacation days?")
-    assert next(answer) == "Yes "
-    db.close()
+    with app.state.database.connection() as db:
+        row = store.get_assistant(db, 1)
+        assert row is not None
+        answer: Any = service.ask(db, app.state.tools, row, "web", None, "How many vacation days?")
+        assert next(answer) == "Yes "
     answer.close()
     whole, *_, last = spans(outside)
     assert last["attributes"]["observation.output"] == "Yes "

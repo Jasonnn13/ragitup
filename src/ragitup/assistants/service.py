@@ -1,11 +1,12 @@
-import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
 
+import psycopg
 from pydantic import BaseModel
 
 from ragitup.assistants import prompts, store
 from ragitup.assistants.answering import answer, parse_variables
+from ragitup.db import Connection, Row
 from ragitup.forms import FormError, optional_decimal, valid_name
 from ragitup.knowledge.service import Tools
 from ragitup.knowledge.store import list_knowledge_bases
@@ -74,7 +75,7 @@ NEW = AssistantForm(
 )
 
 
-def form_of(db: sqlite3.Connection, assistant: sqlite3.Row) -> AssistantForm:
+def form_of(db: Connection, assistant: Row) -> AssistantForm:
     boxes = {"show_citations", "multi_turn", "rerank"}
     fields: dict[str, str | list[int]] = {
         name: ("on" if value else "") if name in boxes else "" if value is None else str(value)
@@ -85,9 +86,7 @@ def form_of(db: sqlite3.Connection, assistant: sqlite3.Row) -> AssistantForm:
     return AssistantForm.model_validate(fields)
 
 
-def save(
-    db: sqlite3.Connection, tools: Tools, assistant: sqlite3.Row | None, form: AssistantForm
-) -> int:
+def save(db: Connection, tools: Tools, assistant: Row | None, form: AssistantForm) -> int:
     """Check and save the settings of a new or existing assistant. Return its ID."""
     values = _checked(form)
     known = {base["id"] for base in list_knowledge_bases(db)}
@@ -101,18 +100,18 @@ def save(
             providers.open_saved(db, tools.vault, tools.http).require(model_type, model)
     try:
         return store.save_assistant(db, assistant["id"] if assistant else None, values, chosen)
-    except sqlite3.IntegrityError as error:
+    except psycopg.IntegrityError as error:
         raise FormError("There is already an assistant with this name.") from error
 
 
 def ask(
-    db: sqlite3.Connection,
+    db: Connection,
     tools: Tools,
-    assistant: sqlite3.Row,
+    assistant: Row,
     channel: str,
     conversation_id: int | None,
     question: str,
-) -> Iterator[str | sqlite3.Row]:
+) -> Iterator[str | Row]:
     """Answer and save a question. Yield pieces of the answer, then the saved message."""
     question = question.strip()
     if not question or len(question) > MAX_QUESTION:

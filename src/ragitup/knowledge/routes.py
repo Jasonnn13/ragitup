@@ -1,4 +1,3 @@
-import sqlite3
 from collections.abc import AsyncIterator
 from typing import Annotated, Any
 from urllib.parse import urlencode
@@ -8,6 +7,7 @@ from fastapi.responses import RedirectResponse, Response
 from starlette.datastructures import UploadFile
 
 from ragitup.accounts.routes import require_account
+from ragitup.db import Connection, Row
 from ragitup.forms import FormError
 from ragitup.knowledge import parsing, service, store
 from ragitup.knowledge.service import Tools
@@ -26,21 +26,21 @@ TEST_DEFAULTS = {"threshold": "20", "keyword_weight": "30", "candidates": "64", 
 router = APIRouter(dependencies=[Depends(require_account)])
 
 
-def get_base(db: Db, base_id: int) -> sqlite3.Row:
+def get_base(db: Db, base_id: int) -> Row:
     base = store.get_knowledge_base(db, base_id)
     if base is None:
         raise HTTPException(404)
     return base
 
 
-def get_document(db: Db, document_id: int) -> sqlite3.Row:
+def get_document(db: Db, document_id: int) -> Row:
     document = store.get_document(db, document_id)
     if document is None:
         raise HTTPException(404)
     return document
 
 
-def get_chunk(db: Db, chunk_id: int) -> sqlite3.Row:
+def get_chunk(db: Db, chunk_id: int) -> Row:
     chunk = store.get_chunk(db, chunk_id)
     if chunk is None:
         raise HTTPException(404)
@@ -60,9 +60,9 @@ async def get_uploads(
         yield [item for item in form.getlist("files") if isinstance(item, UploadFile)]
 
 
-Base = Annotated[sqlite3.Row, Depends(get_base)]
-Document = Annotated[sqlite3.Row, Depends(get_document)]
-Chunk = Annotated[sqlite3.Row, Depends(get_chunk)]
+Base = Annotated[Row, Depends(get_base)]
+Document = Annotated[Row, Depends(get_document)]
+Chunk = Annotated[Row, Depends(get_chunk)]
 ToolsDep = Annotated[Tools, Depends(get_tools)]
 Uploads = Annotated[list[UploadFile], Depends(get_uploads)]
 Text = Annotated[str, Form()]
@@ -294,12 +294,12 @@ def _go(url: str) -> Response:
     return RedirectResponse(url, status_code=303)
 
 
-def _last_page(db: sqlite3.Connection, document_id: int) -> int:
+def _last_page(db: Connection, document_id: int) -> int:
     _, total = store.list_chunks(db, document_id, "", 0, 0)
     return max(1, -(-total // PAGE_SIZE))
 
 
-def _bases_page(request: Request, db: sqlite3.Connection, **context: Any) -> Response:
+def _bases_page(request: Request, db: Connection, **context: Any) -> Response:
     context |= {
         "bases": store.list_knowledge_bases(db),
         "ready": "embedding" in get_default_models(db),
@@ -310,7 +310,7 @@ def _bases_page(request: Request, db: sqlite3.Connection, **context: Any) -> Res
     return templates.TemplateResponse(request, "knowledge.html", context, status_code=status)
 
 
-def _file_list(db: sqlite3.Connection, base: sqlite3.Row, page: int) -> dict[str, Any]:
+def _file_list(db: Connection, base: Row, page: int) -> dict[str, Any]:
     page = min(max(page, 1), 1_000_000)
     total = len(store.list_document_ids(db, base["id"]))
     return {
@@ -324,8 +324,8 @@ def _file_list(db: sqlite3.Connection, base: sqlite3.Row, page: int) -> dict[str
 
 def _files_page(
     request: Request,
-    db: sqlite3.Connection,
-    base: sqlite3.Row,
+    db: Connection,
+    base: Row,
     page: int = 1,
     problems: list[str] | None = None,
 ) -> Response:
@@ -344,9 +344,7 @@ def _files_page(
     return templates.TemplateResponse(request, "files.html", context, status_code=status)
 
 
-def _settings_page(
-    request: Request, db: sqlite3.Connection, base: sqlite3.Row, **context: Any
-) -> Response:
+def _settings_page(request: Request, db: Connection, base: Row, **context: Any) -> Response:
     search_model = model_label(db, base["embedding_model"])
     context |= {"base": base, "parsers": service.PARSERS, "search_model": search_model}
     if store.can_change_model(db, base["id"]):
@@ -364,8 +362,8 @@ def _settings_page(
 
 def _document_page(
     request: Request,
-    db: sqlite3.Connection,
-    document: sqlite3.Row,
+    db: Connection,
+    document: Row,
     q: str = "",
     page: int = 1,
     **context: Any,

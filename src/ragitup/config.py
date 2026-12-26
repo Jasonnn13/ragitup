@@ -6,14 +6,11 @@ from pathlib import Path
 @dataclass(frozen=True)
 class Config:
     data_dir: Path
+    database_url: str
     qdrant_url: str
     secret_key: str | None = None
     allowed_hosts: tuple[str, ...] = ("localhost", "127.0.0.1")
     private_sites: tuple[str, ...] = ()
-
-    @property
-    def database_path(self) -> Path:
-        return self.data_dir / "ragitup.db"
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -22,6 +19,9 @@ class Config:
         return cls(
             data_dir=Path(os.environ.get("RAGITUP_DATA_DIR", "data")),
             # Not "localhost": on Windows that name adds a delay to every connection.
+            database_url=os.environ.get(
+                "RAGITUP_DATABASE_URL", "postgresql://ragitup:ragitup@127.0.0.1:5432/ragitup"
+            ),
             qdrant_url=os.environ.get("RAGITUP_QDRANT_URL", "http://127.0.0.1:6333"),
             # Docker Compose passes an empty string when the variable is not set.
             secret_key=os.environ.get("RAGITUP_SECRET_KEY") or None,

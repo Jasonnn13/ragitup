@@ -1,11 +1,12 @@
 import re
-import sqlite3
 
 import httpx
+import psycopg
 from pydantic import BaseModel
 
 from ragitup.addresses import valid_address
 from ragitup.crypto import Vault, masked
+from ragitup.db import Connection, Row
 from ragitup.forms import FormError, valid_name
 from ragitup.providers import store
 from ragitup.providers.catalog import PROVIDERS
@@ -22,7 +23,7 @@ class ConnectionForm(BaseModel):
     base_url: str = ""
 
 
-def new_form(db: sqlite3.Connection, kind: str) -> ConnectionForm:
+def new_form(db: Connection, kind: str) -> ConnectionForm:
     """Suggest a name that is not taken yet."""
     provider = PROVIDERS[kind]
     taken = {row["name"].lower() for row in store.list_connections(db)}
@@ -34,11 +35,11 @@ def new_form(db: sqlite3.Connection, kind: str) -> ConnectionForm:
 
 
 def save_connection(
-    db: sqlite3.Connection,
+    db: Connection,
     vault: Vault,
     http: httpx.Client,
     kind: str,
-    saved: sqlite3.Row | None,
+    saved: Row | None,
     form: ConnectionForm,
 ) -> None:
     """Check a new or changed connection with its provider, then save it."""
@@ -62,15 +63,15 @@ def save_connection(
             store.add_connection(db, kind, name, base_url, encrypted)
         else:
             store.update_connection(db, saved["id"], name, base_url, encrypted)
-    except sqlite3.IntegrityError as error:
+    except psycopg.IntegrityError as error:
         raise FormError("There is already a connection with this name.") from error
 
 
-def test_connection(connection: sqlite3.Row, vault: Vault, http: httpx.Client) -> None:
+def test_connection(connection: Row, vault: Vault, http: httpx.Client) -> None:
     open_client(connection, vault, http).check()
 
 
-def delete_connection(db: sqlite3.Connection, connection: sqlite3.Row) -> None:
+def delete_connection(db: Connection, connection: Row) -> None:
     if uses := store.list_uses(db, connection["id"]):
         raise FormError(
             f"This connection is still used by {', '.join(uses)}."
@@ -79,7 +80,7 @@ def delete_connection(db: sqlite3.Connection, connection: sqlite3.Row) -> None:
     store.delete_connection(db, connection["id"])
 
 
-def masked_key(connection: sqlite3.Row, vault: Vault) -> str:
+def masked_key(connection: Row, vault: Vault) -> str:
     """Return enough of the key to recognize it, or "" if there is none."""
     try:
         key = read_key(connection, vault)
@@ -88,7 +89,7 @@ def masked_key(connection: sqlite3.Row, vault: Vault) -> str:
     return masked(key)
 
 
-def add_model(db: sqlite3.Connection, connection: sqlite3.Row, model_type: str, model: str) -> None:
+def add_model(db: Connection, connection: Row, model_type: str, model: str) -> None:
     """Offer a model that the provider does not list."""
     model = model.strip()
     if model_type not in LABELS or not re.fullmatch(rf"[!-~]{{1,{MAX_MODEL}}}", model):
@@ -96,11 +97,11 @@ def add_model(db: sqlite3.Connection, connection: sqlite3.Row, model_type: str, 
     store.add_model(db, connection["id"], model_type, model)
 
 
-def open_saved(db: sqlite3.Connection, vault: Vault, http: httpx.Client) -> Models:
+def open_saved(db: Connection, vault: Vault, http: httpx.Client) -> Models:
     return Models(db, vault, http)
 
 
-def choose_default_models(db: sqlite3.Connection, models: Models, chosen: dict[str, str]) -> None:
+def choose_default_models(db: Connection, models: Models, chosen: dict[str, str]) -> None:
     checked = _without_empty(chosen)
     saved = store.get_default_models(db)
     for model_type, model in checked.items():

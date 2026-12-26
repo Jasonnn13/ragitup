@@ -1,7 +1,6 @@
 import logging
-import sqlite3
-from pathlib import Path
 
+from ragitup.db import Connection, Database, Row
 from ragitup.jobs.loop import Loop
 from ragitup.knowledge.service import Tools
 from ragitup.providers.client import ProviderError
@@ -25,11 +24,11 @@ class Stopping(Exception):
 class Tester(Loop):
     """Asks one test question at a time in a background thread."""
 
-    def __init__(self, database: Path, tools: Tools) -> None:
+    def __init__(self, database: Database, tools: Tools) -> None:
         super().__init__(database, idle_seconds=30)
         self._tools = tools
 
-    def run_next(self, db: sqlite3.Connection) -> bool:
+    def run_next(self, db: Connection) -> bool:
         test = store.next_waiting(db)
         if test is None:
             return False
@@ -50,7 +49,7 @@ class Tester(Loop):
         store.save_verdict(db, test["id"], verdict)
         return True
 
-    def _check(self, db: sqlite3.Connection, test: sqlite3.Row) -> Verdict:
+    def _check(self, db: Connection, test: Row) -> Verdict:
         for delay in RETRY_DELAYS:
             try:
                 return check(db, self._tools, test)

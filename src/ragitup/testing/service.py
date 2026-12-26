@@ -1,4 +1,3 @@
-import sqlite3
 from dataclasses import dataclass
 
 from pydantic import BaseModel
@@ -7,6 +6,7 @@ from ragitup.assistants import store as assistants
 from ragitup.assistants.answering import Answer, answer, answer_model
 from ragitup.assistants.prompts import keep_citations
 from ragitup.assistants.service import MAX_QUESTION
+from ragitup.db import Connection, Row
 from ragitup.forms import FormError
 from ragitup.knowledge.service import Tools
 from ragitup.providers import service as providers
@@ -35,7 +35,7 @@ class Cost:
     free_model: bool
 
 
-def form_from_message(db: sqlite3.Connection, message: sqlite3.Row) -> QuestionForm:
+def form_from_message(db: Connection, message: Row) -> QuestionForm:
     """Prepare a test from a question that was really asked. A bad answer is left out."""
     if message["unanswered"] or message["rating"] == -1:
         return QuestionForm(question=message["question"])
@@ -47,9 +47,7 @@ def form_from_message(db: sqlite3.Connection, message: sqlite3.Row) -> QuestionF
     )
 
 
-def save_test(
-    db: sqlite3.Connection, assistant_id: int, test_id: int | None, form: QuestionForm
-) -> None:
+def save_test(db: Connection, assistant_id: int, test_id: int | None, form: QuestionForm) -> None:
     question = form.question.strip()
     expected = form.expected.replace("\r\n", "\n").strip()
     document_name = form.document_name.strip()
@@ -65,7 +63,7 @@ def save_test(
         store.change_test(db, test_id, question, expected, document_name)
 
 
-def cost_of_run(db: sqlite3.Connection, assistant: sqlite3.Row, tests: int) -> Cost:
+def cost_of_run(db: Connection, assistant: Row, tests: int) -> Cost:
     defaults = get_default_models(db)
     reranks = bool(assistant["rerank"] and (assistant["rerank_model"] or defaults.get("rerank")))
     return Cost(
@@ -75,7 +73,7 @@ def cost_of_run(db: sqlite3.Connection, assistant: sqlite3.Row, tests: int) -> C
     )
 
 
-def check(db: sqlite3.Connection, tools: Tools, test: sqlite3.Row) -> Verdict:
+def check(db: Connection, tools: Tools, test: Row) -> Verdict:
     """Ask the assistant a test question and judge its answer. Nothing is saved."""
     assistant = assistants.get_assistant(db, test["assistant_id"])
     if assistant is None:

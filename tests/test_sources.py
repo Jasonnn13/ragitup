@@ -2,10 +2,8 @@ import gzip
 import json
 import re
 import socket
-import sqlite3
 import time
-from collections.abc import Callable, Iterator
-from contextlib import closing
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -14,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from ragitup.config import Config
-from ragitup.db import connect
+from ragitup.db import Connection, single
 from ragitup.main import create_app
 from ragitup.retrieval.index import Index
 from ragitup.sources import store
@@ -155,13 +153,6 @@ def notion(builder: TestClient, world: World) -> TestClient:
     assert "2 added" in wait_for_sync(builder)
     wait_for_files(builder)
     return builder
-
-
-@pytest.fixture
-def db(config: Config) -> Iterator[sqlite3.Connection]:
-    """The database of the running app."""
-    with closing(connect(config.database_path)) as connection:
-        yield connection
 
 
 def add(client: TestClient, kind: str, form: dict[str, str]) -> None:
@@ -404,7 +395,7 @@ def test_source_can_be_deleted_during_a_sync(
     site: TestClient,
     world: World,
     config: Config,
-    db: sqlite3.Connection,
+    db: Connection,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     def delete(request: httpx.Request) -> None:
@@ -416,25 +407,25 @@ def test_source_can_be_deleted_during_a_sync(
     world.pages["/new"] = html("New", "A new page.")
     world.before = delete
     store.request_sync(db, 1, 1000)
-    syncer = Syncer(config.database_path, site.app.state.tools)  # type: ignore[attr-defined]
+    syncer = Syncer(site.app.state.database, site.app.state.tools)  # type: ignore[attr-defined]
     assert syncer.run_next(db)
     assert "No files yet" in site.get("/knowledge/1").text
     assert not list((config.data_dir / "files").iterdir())
     assert "could not be synced" not in caplog.text
 
 
-def test_sync_is_repeated_on_schedule(site: TestClient, db: sqlite3.Connection) -> None:
-    due = db.execute("SELECT next_sync_at FROM source").fetchone()[0]
+def test_sync_is_repeated_on_schedule(site: TestClient, db: Connection) -> None:
+    due = single(db, "SELECT next_sync_at FROM source")["next_sync_at"]
     assert due == pytest.approx(time.time() + 24 * 3600, abs=60)
     assert store.start_next(db, due - 1) is None
     assert store.start_next(db, due) is not None
     assert store.start_next(db, due) is None
 
     site.post("/sources/1", data={**WEBSITE, "interval_hours": "0"})
-    assert db.execute("SELECT next_sync_at FROM source").fetchone()[0] is None
+    assert single(db, "SELECT next_sync_at FROM source")["next_sync_at"] is None
 
 
-def test_request_during_a_sync_starts_another(site: TestClient, db: sqlite3.Connection) -> None:
+def test_request_during_a_sync_starts_another(site: TestClient, db: Connection) -> None:
     site.app.state.syncer.stop()  # type: ignore[attr-defined]
     store.request_sync(db, 1, 1000)
     assert store.start_next(db, 1000)
@@ -442,7 +433,7 @@ def test_request_during_a_sync_starts_another(site: TestClient, db: sqlite3.Conn
     assert store.start_next(db, 1002)
 
 
-def test_only_recent_syncs_are_kept(site: TestClient, db: sqlite3.Connection) -> None:
+def test_only_recent_syncs_are_kept(site: TestClient, db: Connection) -> None:
     site.app.state.syncer.stop()  # type: ignore[attr-defined]
     for now in range(store.KEPT_RUNS + 5):
         store.request_sync(db, 1, now)
@@ -453,13 +444,17 @@ def test_only_recent_syncs_are_kept(site: TestClient, db: sqlite3.Connection) ->
 
 
 def test_sync_interrupted_by_a_restart_runs_again(
-    site: TestClient, world: World, config: Config, outside: Outside, index: Index
+    site: TestClient,
+    world: World,
+    config: Config,
+    db: Connection,
+    outside: Outside,
+    index: Index,
 ) -> None:
     site.app.state.syncer.stop()  # type: ignore[attr-defined]
     site.app.state.worker.stop()  # type: ignore[attr-defined]
-    with closing(connect(config.database_path)) as db:
-        store.request_sync(db, 1, 1000)
-        store.start_next(db, 1000)
+    store.request_sync(db, 1, 1000)
+    store.start_next(db, 1000)
     world.pages["/remote"] = html("Remote work", "Two days a week at home.")
     app = create_app(config, httpx.MockTransport(outside), index)
     with TestClient(app, follow_redirects=False) as client:

@@ -1,5 +1,6 @@
-import sqlite3
 from typing import Any
+
+from ragitup.db import Connection, Row, single
 
 _UNUSED = (
     "NOT EXISTS (SELECT 1 FROM document WHERE knowledge_base_id = knowledge_base.id"
@@ -7,242 +8,247 @@ _UNUSED = (
 )
 
 
-def list_knowledge_bases(db: sqlite3.Connection) -> list[sqlite3.Row]:
+def list_knowledge_bases(db: Connection) -> list[Row]:
     """Return all knowledge bases with their number of files, and how many of those failed."""
     return db.execute(
         "SELECT knowledge_base.id, knowledge_base.name, count(document.id) AS files,"
         " count(*) FILTER (WHERE status = 'failed') AS failed"
         " FROM knowledge_base LEFT JOIN document ON knowledge_base_id = knowledge_base.id"
-        " GROUP BY knowledge_base.id ORDER BY knowledge_base.name COLLATE NOCASE"
+        " GROUP BY knowledge_base.id ORDER BY lower(knowledge_base.name)"
     ).fetchall()
 
 
-def get_knowledge_base(db: sqlite3.Connection, knowledge_base_id: int) -> sqlite3.Row | None:
-    return _one(db, "SELECT * FROM knowledge_base WHERE id = ?", (knowledge_base_id,))
+def get_knowledge_base(db: Connection, knowledge_base_id: int) -> Row | None:
+    return _one(db, "SELECT * FROM knowledge_base WHERE id = %s", (knowledge_base_id,))
 
 
 def add_knowledge_base(
-    db: sqlite3.Connection, name: str, embedding_model: str, parser: str = "general"
+    db: Connection, name: str, embedding_model: str, parser: str = "general"
 ) -> int:
-    with db:
-        cursor = db.execute(
-            "INSERT INTO knowledge_base (name, embedding_model, parser) VALUES (?, ?, ?)",
+    with db.transaction():
+        knowledge_base_id: int = single(
+            db,
+            "INSERT INTO knowledge_base (name, embedding_model, parser) VALUES (%s, %s, %s)"
+            " RETURNING id",
             (name, embedding_model, parser),
-        )
-    assert cursor.lastrowid is not None  # noqa: S101
-    return cursor.lastrowid
+        )["id"]
+    return knowledge_base_id
 
 
 def update_knowledge_base(
-    db: sqlite3.Connection, knowledge_base_id: int, settings: dict[str, str | int]
+    db: Connection, knowledge_base_id: int, settings: dict[str, str | int]
 ) -> None:
-    with db:
+    with db.transaction():
         db.execute(
-            "UPDATE knowledge_base SET name = :name, parser = :parser, chunk_size = :chunk_size,"
-            " overlap = :overlap, delimiters = :delimiters WHERE id = :id",
+            "UPDATE knowledge_base SET name = %(name)s, parser = %(parser)s,"
+            " chunk_size = %(chunk_size)s, overlap = %(overlap)s, delimiters = %(delimiters)s"
+            " WHERE id = %(id)s",
             {**settings, "id": knowledge_base_id},
         )
 
 
-def can_change_model(db: sqlite3.Connection, knowledge_base_id: int) -> bool:
+def can_change_model(db: Connection, knowledge_base_id: int) -> bool:
     """Tell whether nothing was embedded with the current model, or is about to be."""
-    query = f"SELECT 1 FROM knowledge_base WHERE id = ? AND {_UNUSED}"  # noqa: S608
+    query = f"SELECT 1 FROM knowledge_base WHERE id = %s AND {_UNUSED}"  # noqa: S608
     return _one(db, query, (knowledge_base_id,)) is not None
 
 
-def change_model(db: sqlite3.Connection, knowledge_base_id: int, embedding_model: str) -> bool:
+def change_model(db: Connection, knowledge_base_id: int, embedding_model: str) -> bool:
     """Return whether the model was changed. See can_change_model."""
-    query = f"UPDATE knowledge_base SET embedding_model = ? WHERE id = ? AND {_UNUSED}"  # noqa: S608
-    with db:
+    query = (
+        "UPDATE knowledge_base SET embedding_model = %s"  # noqa: S608
+        f" WHERE id = %s AND {_UNUSED}"
+    )
+    with db.transaction():
         return db.execute(query, (embedding_model, knowledge_base_id)).rowcount == 1
 
 
-def delete_knowledge_base(db: sqlite3.Connection, knowledge_base_id: int) -> None:
-    with db:
-        db.execute("DELETE FROM knowledge_base WHERE id = ?", (knowledge_base_id,))
+def delete_knowledge_base(db: Connection, knowledge_base_id: int) -> None:
+    with db.transaction():
+        db.execute("DELETE FROM knowledge_base WHERE id = %s", (knowledge_base_id,))
 
 
-def list_document_ids(db: sqlite3.Connection, knowledge_base_id: int) -> list[int]:
-    rows = db.execute("SELECT id FROM document WHERE knowledge_base_id = ?", (knowledge_base_id,))
+def list_document_ids(db: Connection, knowledge_base_id: int) -> list[int]:
+    rows = db.execute("SELECT id FROM document WHERE knowledge_base_id = %s", (knowledge_base_id,))
     return [row["id"] for row in rows]
 
 
-def list_documents(
-    db: sqlite3.Connection, knowledge_base_id: int, limit: int, offset: int
-) -> list[sqlite3.Row]:
+def list_documents(db: Connection, knowledge_base_id: int, limit: int, offset: int) -> list[Row]:
     return db.execute(
         "SELECT document.*, (SELECT count(*) FROM chunk WHERE document_id = document.id) AS chunks"
-        " FROM document WHERE knowledge_base_id = ? ORDER BY id DESC LIMIT ? OFFSET ?",
+        " FROM document WHERE knowledge_base_id = %s ORDER BY id DESC LIMIT %s OFFSET %s",
         (knowledge_base_id, limit, offset),
     ).fetchall()
 
 
-def list_failed_documents(db: sqlite3.Connection, limit: int) -> list[sqlite3.Row]:
+def list_failed_documents(db: Connection, limit: int) -> list[Row]:
     """Return the latest documents that could not be processed, in all knowledge bases."""
     return db.execute(
         "SELECT document.name, error, knowledge_base_id, knowledge_base.name AS knowledge_base_name"
         " FROM document JOIN knowledge_base ON knowledge_base.id = knowledge_base_id"
-        " WHERE status = 'failed' ORDER BY document.id DESC LIMIT ?",
+        " WHERE status = 'failed' ORDER BY document.id DESC LIMIT %s",
         (limit,),
     ).fetchall()
 
 
-def list_users(db: sqlite3.Connection, knowledge_base_id: int) -> list[sqlite3.Row]:
+def list_users(db: Connection, knowledge_base_id: int) -> list[Row]:
     """Return the assistants that answer from a knowledge base."""
     return db.execute(
         "SELECT id, name FROM assistant JOIN assistant_knowledge_base ON assistant_id = id"
-        " WHERE knowledge_base_id = ? ORDER BY name COLLATE NOCASE",
+        " WHERE knowledge_base_id = %s ORDER BY lower(name)",
         (knowledge_base_id,),
     ).fetchall()
 
 
-def get_document(db: sqlite3.Connection, document_id: int) -> sqlite3.Row | None:
+def get_document(db: Connection, document_id: int) -> Row | None:
     """Return a document with the settings of its knowledge base."""
     return _one(
         db,
         "SELECT document.*, embedding_model, parser, chunk_size, overlap, delimiters,"
         " knowledge_base.name AS knowledge_base_name"
         " FROM document JOIN knowledge_base ON knowledge_base.id = knowledge_base_id"
-        " WHERE document.id = ?",
+        " WHERE document.id = %s",
         (document_id,),
     )
 
 
-def add_document(
-    db: sqlite3.Connection, knowledge_base_id: int, name: str, kind: str, size: int
-) -> int:
-    """Add a document without committing, so its file can be saved in the same step."""
-    cursor = db.execute(
-        "INSERT INTO document (knowledge_base_id, name, kind, size) VALUES (?, ?, ?, ?)",
+def add_document(db: Connection, knowledge_base_id: int, name: str, kind: str, size: int) -> int:
+    """Add a document. Runs in the caller's transaction, so its file is saved in the same step."""
+    document_id: int = single(
+        db,
+        "INSERT INTO document (knowledge_base_id, name, kind, size) VALUES (%s, %s, %s, %s)"
+        " RETURNING id",
         (knowledge_base_id, name, kind, size),
-    )
-    assert cursor.lastrowid is not None  # noqa: S101
-    return cursor.lastrowid
+    )["id"]
+    return document_id
 
 
-def list_pages(db: sqlite3.Connection, source_id: int) -> list[sqlite3.Row]:
+def list_pages(db: Connection, source_id: int) -> list[Row]:
     """Return the documents that came from a data source."""
-    return db.execute("SELECT * FROM document WHERE source_id = ?", (source_id,)).fetchall()
+    return db.execute("SELECT * FROM document WHERE source_id = %s", (source_id,)).fetchall()
 
 
-def add_page(db: sqlite3.Connection, knowledge_base_id: int, page: dict[str, Any]) -> int:
-    """Add a page from a data source without committing, like add_document."""
+def add_page(db: Connection, knowledge_base_id: int, page: dict[str, Any]) -> int:
+    """Add a page from a data source. Runs in the caller's transaction, like add_document."""
     document_id = add_document(db, knowledge_base_id, page["name"], "txt", page["size"])
     db.execute(
-        "UPDATE document SET source_id = :source_id, external_id = :external_id WHERE id = :id",
+        "UPDATE document SET source_id = %(source_id)s, external_id = %(external_id)s"
+        " WHERE id = %(id)s",
         {**page, "id": document_id},
     )
     update_page(db, document_id, page)
     return document_id
 
 
-def update_page(db: sqlite3.Connection, document_id: int, page: dict[str, Any]) -> bool:
-    """Save a page's new details without committing. Return False if it was deleted."""
+def update_page(db: Connection, document_id: int, page: dict[str, Any]) -> bool:
+    """Save a page's new details in the caller's transaction. Return False if it was deleted."""
     updated = db.execute(
-        "UPDATE document SET name = :name, size = :size, url = :url,"
-        " content_hash = :content_hash, version = :version WHERE id = :id",
+        "UPDATE document SET name = %(name)s, size = %(size)s, url = %(url)s,"
+        " content_hash = %(content_hash)s, version = %(version)s WHERE id = %(id)s",
         {**page, "id": document_id},
     )
     return updated.rowcount == 1
 
 
-def mark_outdated(db: sqlite3.Connection, document_id: int) -> None:
-    db.execute("UPDATE document SET outdated = 1 WHERE id = ?", (document_id,))
+def mark_outdated(db: Connection, document_id: int) -> None:
+    db.execute("UPDATE document SET outdated = true WHERE id = %s", (document_id,))
 
 
-def set_status(
-    db: sqlite3.Connection, document_id: int, status: str, error: str | None = None
-) -> None:
-    with db:
+def set_status(db: Connection, document_id: int, status: str, error: str | None = None) -> None:
+    with db.transaction():
         db.execute(
-            "UPDATE document SET status = ?, error = ? WHERE id = ?", (status, error, document_id)
+            "UPDATE document SET status = %s, error = %s WHERE id = %s",
+            (status, error, document_id),
         )
 
 
-def delete_document(db: sqlite3.Connection, document_id: int) -> None:
-    with db:
-        db.execute("DELETE FROM document WHERE id = ?", (document_id,))
+def delete_document(db: Connection, document_id: int) -> None:
+    with db.transaction():
+        db.execute("DELETE FROM document WHERE id = %s", (document_id,))
 
 
-def replace_chunks(db: sqlite3.Connection, document_id: int, chunks: list[tuple[str, str]]) -> bool:
+def replace_chunks(db: Connection, document_id: int, chunks: list[tuple[str, str]]) -> bool:
     """Swap in new (point ID, text) chunks and mark the document ready.
 
     Return False if the document was deleted in the meantime.
     """
-    with db:
+    with db.transaction():
         updated = db.execute(
-            "UPDATE document SET status = 'ready', error = NULL WHERE id = ?", (document_id,)
+            "UPDATE document SET status = 'ready', error = NULL WHERE id = %s", (document_id,)
         )
         if updated.rowcount == 0:
             return False
-        db.execute("DELETE FROM chunk WHERE document_id = ?", (document_id,))
-        db.executemany(
-            "INSERT INTO chunk (document_id, position, point_id, text) VALUES (?, ?, ?, ?)",
+        db.execute("DELETE FROM chunk WHERE document_id = %s", (document_id,))
+        db.cursor().executemany(
+            "INSERT INTO chunk (document_id, position, point_id, text) VALUES (%s, %s, %s, %s)",
             [(document_id, n, point_id, text) for n, (point_id, text) in enumerate(chunks, 1)],
         )
     return True
 
 
 def list_chunks(
-    db: sqlite3.Connection, document_id: int, words: str, limit: int, offset: int
-) -> tuple[list[sqlite3.Row], int]:
+    db: Connection, document_id: int, words: str, limit: int, offset: int
+) -> tuple[list[Row], int]:
     """Return one page of chunks containing the words, and how many there are in total."""
-    total = db.execute(
-        "SELECT count(*) FROM chunk WHERE document_id = ? AND instr(lower(text), lower(?)) > 0",
+    total = single(
+        db,
+        "SELECT count(*) AS total FROM chunk"
+        " WHERE document_id = %s AND strpos(lower(text), lower(%s)) > 0",
         (document_id, words),
-    ).fetchone()[0]
+    )["total"]
     rows = db.execute(
-        "SELECT * FROM chunk WHERE document_id = ? AND instr(lower(text), lower(?)) > 0"
-        " ORDER BY position LIMIT ? OFFSET ?",
+        "SELECT * FROM chunk WHERE document_id = %s AND strpos(lower(text), lower(%s)) > 0"
+        " ORDER BY position LIMIT %s OFFSET %s",
         (document_id, words, limit, offset),
     ).fetchall()
     return rows, total
 
 
-def get_chunk(db: sqlite3.Connection, chunk_id: int) -> sqlite3.Row | None:
+def get_chunk(db: Connection, chunk_id: int) -> Row | None:
     return _one(
         db,
         "SELECT chunk.*, knowledge_base_id, embedding_model FROM chunk"
         " JOIN document ON document.id = document_id"
-        " JOIN knowledge_base ON knowledge_base.id = knowledge_base_id WHERE chunk.id = ?",
+        " JOIN knowledge_base ON knowledge_base.id = knowledge_base_id WHERE chunk.id = %s",
         (chunk_id,),
     )
 
 
-def count_chunks_before(db: sqlite3.Connection, chunk: sqlite3.Row) -> int:
-    count: int = db.execute(
-        "SELECT count(*) FROM chunk WHERE document_id = ? AND position < ?",
+def count_chunks_before(db: Connection, chunk: Row) -> int:
+    count: int = single(
+        db,
+        "SELECT count(*) AS count FROM chunk WHERE document_id = %s AND position < %s",
         (chunk["document_id"], chunk["position"]),
-    ).fetchone()[0]
+    )["count"]
     return count
 
 
-def add_chunk(db: sqlite3.Connection, document_id: int, point_id: str, text: str) -> None:
-    with db:
+def add_chunk(db: Connection, document_id: int, point_id: str, text: str) -> None:
+    with db.transaction():
         db.execute(
             "INSERT INTO chunk (document_id, position, point_id, text)"
-            " SELECT ?, coalesce(max(position), 0) + 1, ?, ? FROM chunk WHERE document_id = ?",
+            " SELECT %s, coalesce(max(position), 0) + 1, %s, %s FROM chunk WHERE document_id = %s",
             (document_id, point_id, text, document_id),
         )
 
 
-def update_chunk_text(db: sqlite3.Connection, chunk_id: int, point_id: str, text: str) -> None:
-    with db:
+def update_chunk_text(db: Connection, chunk_id: int, point_id: str, text: str) -> None:
+    with db.transaction():
         db.execute(
-            "UPDATE chunk SET point_id = ?, text = ? WHERE id = ?", (point_id, text, chunk_id)
+            "UPDATE chunk SET point_id = %s, text = %s WHERE id = %s", (point_id, text, chunk_id)
         )
 
 
-def set_chunk_enabled(db: sqlite3.Connection, chunk_id: int, enabled: bool) -> None:
-    with db:
-        db.execute("UPDATE chunk SET enabled = ? WHERE id = ?", (enabled, chunk_id))
+def set_chunk_enabled(db: Connection, chunk_id: int, enabled: bool) -> None:
+    with db.transaction():
+        db.execute("UPDATE chunk SET enabled = %s WHERE id = %s", (enabled, chunk_id))
 
 
-def delete_chunk(db: sqlite3.Connection, chunk_id: int) -> None:
-    with db:
-        db.execute("DELETE FROM chunk WHERE id = ?", (chunk_id,))
+def delete_chunk(db: Connection, chunk_id: int) -> None:
+    with db.transaction():
+        db.execute("DELETE FROM chunk WHERE id = %s", (chunk_id,))
 
 
-def _one(db: sqlite3.Connection, sql: str, values: tuple[Any, ...]) -> sqlite3.Row | None:
-    row: sqlite3.Row | None = db.execute(sql, values).fetchone()
+def _one(db: Connection, sql: str, values: tuple[Any, ...]) -> Row | None:
+    row: Row | None = db.execute(sql, values).fetchone()
     return row

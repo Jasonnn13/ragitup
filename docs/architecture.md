@@ -7,7 +7,7 @@ RagItUp runs as two containers, started together with Docker Compose:
 - **App:** one Python process that serves the dashboard and the embedded chat, processes documents and syncs data sources in the background, and runs the Discord bot. Its data is in one SQLite file and a folder of uploaded files.
 - **Qdrant:** the search index over all knowledge.
 
-The only outside services it calls are OpenRouter, Discord and the connected data sources.
+The only outside services it calls are the connected model providers, Discord and the connected data sources.
 
 ```mermaid
 flowchart LR
@@ -22,7 +22,7 @@ flowchart LR
     end
     Discord <--> Bot
     Core --> Qdrant[(Qdrant)]
-    Core --> OpenRouter
+    Core --> Providers[Model providers]
     Syncer --> Sources[Websites and Notion]
 ```
 
@@ -36,7 +36,7 @@ flowchart LR
 | App data | SQLite | [0007](decisions/0007-sqlite-for-app-data.md) |
 | Background work | A job table, one worker thread and one sync thread inside the app | [0008](decisions/0008-single-app-process.md) |
 | Running it | Docker Compose | [0009](decisions/0009-docker-compose.md) |
-| Models | OpenRouter over HTTP, using httpx | [0004](decisions/0004-openrouter-first.md) |
+| Models | The providers' HTTP APIs, using httpx | [0018](decisions/0018-model-providers-over-http.md) |
 | File reading | pypdf, python-docx | |
 | Discord | discord.py | [0008](decisions/0008-single-app-process.md) |
 | Encryption and passwords | cryptography, argon2-cffi | |
@@ -56,7 +56,7 @@ src/ragitup/
   crypto.py       encrypts and decrypts stored credentials
   forms.py        checks for form fields that several features share
   accounts/       first-time setup, sign-in, sessions
-  providers/      provider connections, default models, OpenRouter adapter
+  providers/      provider connections, default models, one client per API format
   knowledge/      knowledge bases, files, parsing, chunking, chunk editing
   retrieval/      Qdrant index, keyword scores, hybrid search and reranking
   assistants/     assistant settings, prompts, answers, conversations
@@ -70,6 +70,8 @@ tests/
 
 Only `retrieval` talks to Qdrant. It does not know about assistants, and `assistants` does not know whether a question came from the dashboard, the widget or Discord. All three use the same answer function.
 
+Only `providers` talks to model providers. Its `models.py` finds the connection of a model and passes the request on, so the other features do not know which provider they use.
+
 ## Data model
 
 SQLite is the source of truth:
@@ -77,7 +79,8 @@ SQLite is the source of truth:
 | Table | Holds |
 | --- | --- |
 | `account`, `session` | Admin account and active sign-ins |
-| `provider`, `default_model` | Connections with encrypted keys, and the default for each model type |
+| `provider`, `provider_model` | Connections with their address and encrypted key, and models added by hand |
+| `default_model` | The default for each model type. Models are stored as `<connection ID>:<model>` everywhere ([0019](decisions/0019-models-named-with-their-connection.md)) |
 | `knowledge_base` | Name, embedding model, parsing and chunking settings |
 | `document` | File or synced page, its type, status and error. A synced page also has its source, its address, a hash of its text and a mark if the text is not processed yet |
 | `chunk` | Text, position in the document, enabled flag and the ID of its Qdrant entry |
@@ -89,7 +92,7 @@ SQLite is the source of truth:
 | `source`, `sync_run` | Data source settings with encrypted credentials, the time of the next sync, and the last 50 syncs of each source |
 | `job` | Documents that still have to be processed. A row is deleted when its work ends |
 
-Qdrant has one collection for each embedding model in use, because vector sizes differ between models. Each entry holds a chunk's embedding, its text for keyword search, and its knowledge base, document and enabled flag for filtering.
+Qdrant has one collection for each connection and embedding model in use, because vector sizes differ between models. Each entry holds a chunk's embedding, its text for keyword search, and its knowledge base, document and enabled flag for filtering.
 
 Uploaded files and the text of synced pages are stored on disk in the data folder, named by ID and never by their original file name.
 
@@ -105,7 +108,7 @@ Uploaded files and the text of synced pages are stored on disk in the data folde
 
 Search ignores any Qdrant entry that no current, enabled chunk in SQLite points to. A failure between these steps therefore never shows half a document or outdated text. Editing a chunk works the same way: it gets a new Qdrant entry, and the old one is removed.
 
-The worker handles one document at a time. If OpenRouter or Qdrant has a temporary problem, it tries again after 5, 15, 60 and 300 seconds, and then marks the document "failed". Work that was interrupted when the app stopped starts again on the next start. The file list asks the server for news every two seconds until nothing is waiting.
+The worker handles one document at a time. If the model provider or Qdrant has a temporary problem, it tries again after 5, 15, 60 and 300 seconds, and then marks the document "failed". Work that was interrupted when the app stopped starts again on the next start. The file list asks the server for news every two seconds until nothing is waiting.
 
 Each knowledge base uses one embedding model, because vectors from different models cannot be compared. The model is the default at the time the knowledge base is created and cannot be changed later ([0011](decisions/0011-fixed-embedding-model.md)).
 
@@ -155,8 +158,9 @@ An assistant answers outside the dashboard only while it is published. Every que
 - **Requests from other websites:** refused for anything that changes data ([0010](decisions/0010-csrf-by-request-headers.md)). Only known host names are accepted.
 - **Published assistants:** have no sign-in and rely on the private network ([0014](decisions/0014-private-network-for-embedded-users.md)). Visitors see the text of cited passages, but no links to the dashboard and no technical errors. An hourly limit per assistant caps the cost.
 - **Authorization:** checked on the server for every dashboard route, not only hidden in the page. Public are only sign-in, first-time setup, `/chat/…` and `/embed/…`.
-- **Credentials:** encrypted with `RAGITUP_SECRET_KEY` from `.env`, or with a key created on first start if none is set ([0009](decisions/0009-docker-compose.md)). If the key is lost, saved credentials have to be entered again.
+- **Credentials:** encrypted with `RAGITUP_SECRET_KEY` from `.env`, or with a key created on first start if none is set ([0009](decisions/0009-docker-compose.md)). If the key is lost, saved credentials have to be entered again. The dashboard shows only the first and last four characters of an API key.
 - **Network:** the app listens only on the same machine by default. Qdrant is reachable only from the app, and its port is not published.
+- **Model servers:** the admin may enter any address, also in the private network, because local models are there. Redirects are not followed, and a saved key is not sent to a changed address.
 - **Uploads:** type and size are checked on the server, and the request size before anything is read. Reading a file has limits on pages, text and unpacked size. Files are never executed or served as web pages.
 - **Untrusted text:** document text could contain instructions aimed at the model. Assistants have no tools, so the worst result is a wrong answer. The rule to ignore requests in passages is always added to the system prompt. Answers are shown as plain text, never as HTML.
 - **Data sources:** a website source only fetches pages on the sitemap's own host, also after a redirect. The host's IP address is checked before every request and must be public, unless the host is allowed by name ([0017](decisions/0017-private-websites-must-be-allowed.md)). A website therefore cannot make the app read servers in the private network. A sync reads at most 2,000 pages, 5 MB for each web page and 60 seconds for each request.
@@ -171,5 +175,5 @@ An assistant answers outside the dashboard only while it is published. Every que
 - **A website sync reads every page every time.** Dates in sitemaps are often wrong, so they are not trusted. `robots.txt` is not checked, because the builder chooses the website.
 - **Some content is not synced:** pages that need a browser or a sign-in to show their text, and the properties, comments and files of Notion pages.
 - **The question limit restarts with the app.** It is counted in memory.
-- **One OpenRouter connection.** The database allows more, but the dashboard manages one.
-- **Content leaves the machine.** Chunks and questions are sent to OpenRouter.
+- **Model types are guessed.** Most providers only list names, so a model with an unusual name can be missing or in the wrong list. It can be added by hand.
+- **Content leaves the machine.** Chunks and questions are sent to the model providers, unless all models run locally.

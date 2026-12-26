@@ -1,6 +1,6 @@
 # 0008: One app process with a job table
 
-- **Status:** proposed
+- **Status:** accepted
 - **Context:** Reading files, embedding and syncing are too slow for a web request. The Discord bot needs a permanent connection.
 - **Decision:** Run the web app, one background worker and the Discord bot in a single process. Keep pending work in a `job` table in SQLite.
 - **Why:** There is only one app container to run and debug, and jobs survive a restart because they are stored in the database.

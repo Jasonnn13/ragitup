@@ -1,6 +1,6 @@
 # Architecture
 
-**Status:** planned. No code exists yet. Qdrant, OpenRouter and Docker Compose are decided. The rest of the stack is proposed; the main choices link to their decision records.
+**Status:** planned. The stack is agreed; the main choices link to their decision records. The [roadmap](roadmap.md) shows what is built so far.
 
 RagItUp runs as two containers, started together with Docker Compose:
 

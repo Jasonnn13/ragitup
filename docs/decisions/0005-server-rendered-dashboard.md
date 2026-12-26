@@ -1,6 +1,6 @@
 # 0005: Server-rendered dashboard
 
-- **Status:** proposed
+- **Status:** accepted
 - **Context:** The dashboard is mostly forms, lists and status pages, plus one streaming chat. The project is written in Python by one person.
 - **Decision:** Use FastAPI with Jinja2 templates and HTMX. Write small pieces of plain JavaScript for the chat and the widget.
 - **Why:** One language and one codebase, with no separate frontend build. FastAPI also handles streaming and validates input.

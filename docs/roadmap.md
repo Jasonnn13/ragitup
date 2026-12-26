@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current phase: 1, Foundation.** Status: not started. Parts of the stack in [architecture.md](architecture.md) are still proposed and need approval before the first task.
+**Current phase: 1, Foundation.** Status: in progress. The stack is described in [architecture.md](architecture.md).
 
 Phases 1 to 5 make up the first version: one complete path from content to a published assistant. The reasons behind the project are in [IDEA.md](../IDEA.md).
 

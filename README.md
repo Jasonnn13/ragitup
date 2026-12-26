@@ -2,7 +2,7 @@
 
 A self-hosted dashboard where non-technical people build a RAG assistant from their own documents and embed it in their own application.
 
-**Status:** early development. You can add documents, create assistants that answer from them with sources, and publish them in a web page or in Discord. Syncing content from a website or Notion comes next; see the [roadmap](docs/roadmap.md).
+**Status:** early development. You can add documents or sync them from a website or Notion, create assistants that answer from them with sources, and publish them in a web page or in Discord. The [roadmap](docs/roadmap.md) shows what is not tested yet.
 
 ## Try it
 
@@ -12,11 +12,11 @@ You need [Docker](https://docs.docker.com/get-docker/) and an [OpenRouter API ke
 2. Run `docker compose up`. The first start takes a few minutes.
 3. Open <http://localhost:8000> and create the admin account.
 4. Open **Models**, enter the OpenRouter key and choose the default models.
-5. Open **Knowledge**, create a knowledge base and add files.
+5. Open **Knowledge**, create a knowledge base and add files. Its **Sources** tab copies pages from a website or Notion and keeps them up to date.
 6. Open **Assistants**, create one and ask it something in **Test chat**.
 7. Open its **Publish** tab to get a link, a chat button for your website or a Discord bot.
 
-The text of your files and questions is sent to OpenRouter, which charges your account for it.
+The text of your files, synced pages and questions is sent to OpenRouter, which charges your account for it.
 
 Your data is kept in Docker volumes when you stop or update the app. To stop it, run `docker compose down`. **Adding `-v` to that command deletes all data.**
 
@@ -28,10 +28,10 @@ All settings are optional. To change one, copy `.env.example` to `.env` and edit
 | --- | --- | --- |
 | `RAGITUP_PORT` | `8000` | Port on this machine where the app opens |
 | `RAGITUP_BIND` | `127.0.0.1` | Network address the app listens on. `0.0.0.0` opens it to your network |
-| `RAGITUP_SECRET_KEY` | created on first start | Encrypts saved API keys. Use at least 32 random characters |
+| `RAGITUP_SECRET_KEY` | created on first start | Encrypts saved API keys and tokens. Use at least 32 random characters |
 | `RAGITUP_ALLOWED_HOSTS` | `localhost,127.0.0.1` | Host names that may be used to open the app, separated by commas |
 
-Set `RAGITUP_SECRET_KEY` for anything beyond a trial. The key created on first start is stored next to the data it protects. If the key changes, saved API keys must be entered again.
+Set `RAGITUP_SECRET_KEY` for anything beyond a trial. The key created on first start is stored next to the data it protects. If the key changes, saved API keys and tokens must be entered again.
 
 ## Open it to your network
 
@@ -70,7 +70,7 @@ uv run mypy
 uv run pytest
 ```
 
-The tests need Qdrant on `127.0.0.1:6333`, started as shown above. They use a stand-in for OpenRouter. To check search quality with real models, set `RAGITUP_TEST_OPENROUTER_KEY` and run `uv run pytest tests/test_search.py`. It uses a free embedding model unless `RAGITUP_TEST_EMBEDDING` names another one.
+The tests need Qdrant on `127.0.0.1:6333`, started as shown above. They use stand-ins for OpenRouter, Discord, websites and Notion. To check search quality with real models, set `RAGITUP_TEST_OPENROUTER_KEY` and run `uv run pytest tests/test_search.py`. It uses a free embedding model unless `RAGITUP_TEST_EMBEDDING` names another one.
 
 ## Documentation
 

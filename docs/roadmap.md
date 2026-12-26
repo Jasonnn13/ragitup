@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current phase: 4, Publishing.** Status: built, waiting for a test with a real Discord bot. The stack is described in [architecture.md](architecture.md).
+**Current phase: 5, Data sources.** Status: built, waiting for a test with a real Notion workspace. The stack is described in [architecture.md](architecture.md).
 
 Phases 1 to 5 make up the first version: one complete path from content to a published assistant. The reasons behind the project are in [IDEA.md](../IDEA.md).
 
@@ -9,8 +9,8 @@ Phases 1 to 5 make up the first version: one complete path from content to a pub
 | 1. Foundation | An admin signs in and connects OpenRouter | Done, except for a test with a real OpenRouter key |
 | 2. Knowledge | Uploaded files become searchable passages | Done, except for a test with a real OpenRouter key |
 | 3. Assistants | An assistant answers with sources | Done, except for tests with a real OpenRouter key and with a person who has not seen the app |
-| 4. Publishing | The assistant works in a web page and in Discord | Current |
-| 5. Data sources | Content syncs from a website and Notion | Planned |
+| 4. Publishing | The assistant works in a web page and in Discord | Done, except for a test with a real Discord bot |
+| 5. Data sources | Content syncs from a website and Notion | Current |
 
 A phase starts only when the previous one meets its exit criteria and the project owner agrees.
 
@@ -106,12 +106,12 @@ A phase starts only when the previous one meets its exit criteria and the projec
 
 **Goal:** knowledge stays up to date without manual uploads.
 
-- [ ] Data source connections: credentials, scope, refresh interval, connection test
-- [ ] Sitemap source
-- [ ] Notion source
-- [ ] Link a connection to a knowledge base, with automatic parsing on or off
-- [ ] Scheduled sync, "sync now" and a sync log
-- [ ] Remove content that was deleted at the source, as an option
+- [x] Data source connections: credentials, scope, refresh interval, connection test
+- [x] Sitemap source
+- [x] Notion source
+- [x] Add a source to a knowledge base ([0015](decisions/0015-source-belongs-to-one-knowledge-base.md)), with automatic processing on or off
+- [x] Scheduled sync, "sync now" and a sync log
+- [x] Remove content that was deleted at the source, as an option ([0016](decisions/0016-when-a-sync-removes-pages.md))
 
 **Exit criteria**
 
@@ -127,7 +127,7 @@ Not scheduled. An item moves into a phase only by agreement. The full list of se
 - **Parsing:** the remaining methods, heading-based chunking, sub-chunks, enrichment, table column roles, OCR, vision, audio, email
 - **Retrieval:** metadata filters, keyword analysis, cross-language search, knowledge base priority, decision model
 - **Model providers:** Ollama, OpenAI, Anthropic, Google Gemini and other OpenAI-compatible services
-- **Data sources:** Google Drive, GitHub, Slack, databases and the other RAGFlow sources
+- **Data sources:** websites without a sitemap or behind a sign-in, properties of Notion database entries, files in Notion, Google Drive, GitHub, Slack, databases and the other RAGFlow sources
 - **Chat apps:** Telegram, WhatsApp, Lark, DingTalk, WeCom and QQ
 - **Widget:** more colors, footer link, languages, sounds, uploaded pictures
 - **Conversations:** delete one conversation or all older than a set time

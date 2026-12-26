@@ -1,10 +1,10 @@
 # Architecture
 
-**Status:** partly built. This document describes the whole first version; the [roadmap](roadmap.md) shows which parts exist. The main choices link to their decision records.
+This document describes the first version. The main choices link to their decision records. What is still untested is listed in the [roadmap](roadmap.md).
 
 RagItUp runs as two containers, started together with Docker Compose:
 
-- **App:** one Python process that serves the dashboard and the embedded chat, processes documents in the background and runs the Discord bot. Its data is in one SQLite file and a folder of uploaded files.
+- **App:** one Python process that serves the dashboard and the embedded chat, processes documents and syncs data sources in the background, and runs the Discord bot. Its data is in one SQLite file and a folder of uploaded files.
 - **Qdrant:** the search index over all knowledge.
 
 The only outside services it calls are OpenRouter, Discord and the connected data sources.
@@ -16,13 +16,14 @@ flowchart LR
     subgraph App[RagItUp process]
         Web[Web pages and routes] --> Core[Features]
         Bot[Discord bot] --> Core
-        Worker[Background worker] --> Core
+        Worker[Worker] --> Core
+        Syncer --> Core
         Core --> Store[(SQLite and uploaded files)]
     end
     Discord <--> Bot
     Core --> Qdrant[(Qdrant)]
     Core --> OpenRouter
-    Worker --> Sources[Websites and Notion]
+    Syncer --> Sources[Websites and Notion]
 ```
 
 ## Stack
@@ -33,7 +34,7 @@ flowchart LR
 | Web and dashboard | FastAPI, Jinja2 templates, HTMX | [0005](decisions/0005-server-rendered-dashboard.md) |
 | Knowledge search | Qdrant server with qdrant-client, for vectors and keywords | [0006](decisions/0006-qdrant-for-knowledge-search.md) |
 | App data | SQLite | [0007](decisions/0007-sqlite-for-app-data.md) |
-| Background work | A job table and one worker inside the app | [0008](decisions/0008-single-app-process.md) |
+| Background work | A job table, one worker thread and one sync thread inside the app | [0008](decisions/0008-single-app-process.md) |
 | Running it | Docker Compose | [0009](decisions/0009-docker-compose.md) |
 | Models | OpenRouter over HTTP, using httpx | [0004](decisions/0004-openrouter-first.md) |
 | File reading | pypdf, python-docx | |
@@ -46,7 +47,7 @@ Code is organized by feature. Each feature keeps its routes, logic and database 
 
 ```
 src/ragitup/
-  main.py         starts the web app, the worker and the Discord bot
+  main.py         starts the web app, the worker, the sync and the Discord bot
   web.py          shared by all pages: templates, database access, request checks
   overview.py     start page with setup steps and service status
   config.py       reads settings from the environment
@@ -60,7 +61,7 @@ src/ragitup/
   retrieval/      Qdrant index, keyword scores, hybrid search and reranking
   assistants/     assistant settings, prompts, answers, conversations
   publishing/     widget, full-page chat, Discord channel
-  sources/        data source connections and sync
+  sources/        data source settings, website and Notion readers, sync
   jobs/           job table and worker
   templates/      HTML pages
   static/         styles and scripts
@@ -78,19 +79,19 @@ SQLite is the source of truth:
 | `account`, `session` | Admin account and active sign-ins |
 | `provider`, `default_model` | Connections with encrypted keys, and the default for each model type |
 | `knowledge_base` | Name, embedding model, parsing and chunking settings |
-| `document` | File or synced page, its type, status and error, and a content hash for synced pages |
+| `document` | File or synced page, its type, status and error. A synced page also has its source, its address, a hash of its text and a mark if the text is not processed yet |
 | `chunk` | Text, position in the document, enabled flag and the ID of its Qdrant entry |
 | `assistant`, `assistant_knowledge_base` | Assistant settings and the knowledge bases it may use |
 | `conversation`, `message` | Questions with their answers and an unanswered flag. A conversation knows its channel, and has a random token with which a visitor continues it |
 | `citation` | The passages an answer refers to, with a copy of their text |
 | `publication` | Whether an assistant is published, its public ID, look, allowed websites and question limit |
 | `discord_bot` | The encrypted bot token of an assistant |
-| `source`, `sync_run` | Data source connections and their sync history |
+| `source`, `sync_run` | Data source settings with encrypted credentials, the time of the next sync, and the last 50 syncs of each source |
 | `job` | Documents that still have to be processed. A row is deleted when its work ends |
 
 Qdrant has one collection for each embedding model in use, because vector sizes differ between models. Each entry holds a chunk's embedding, its text for keyword search, and its knowledge base, document and enabled flag for filtering.
 
-Uploaded files are stored on disk in the data folder, named by ID and never by their original file name.
+Uploaded files and the text of synced pages are stored on disk in the data folder, named by ID and never by their original file name.
 
 ## How a document becomes searchable
 
@@ -107,6 +108,22 @@ Search ignores any Qdrant entry that no current, enabled chunk in SQLite points 
 The worker handles one document at a time. If OpenRouter or Qdrant has a temporary problem, it tries again after 5, 15, 60 and 300 seconds, and then marks the document "failed". Work that was interrupted when the app stopped starts again on the next start. The file list asks the server for news every two seconds until nothing is waiting.
 
 Each knowledge base uses one embedding model, because vectors from different models cannot be compared. The model is the default at the time the knowledge base is created and cannot be changed later ([0011](decisions/0011-fixed-embedding-model.md)).
+
+## How a data source is synced
+
+One thread syncs one source at a time, so a long sync delays other sources but not the processing of files. A source belongs to one knowledge base ([0015](decisions/0015-source-belongs-to-one-knowledge-base.md)).
+
+1. The source is asked for its list of pages. If that fails or the list is empty, the sync fails and nothing changes.
+2. New pages and pages that may have changed are read. A website's pages are always read. A Notion page is read when its time of last change differs, or is so recent that another change could have the same time, because Notion rounds it to the minute.
+3. The text of a page is compared with the hash of the last version. If it is the same, nothing happens, so nothing is embedded again.
+4. Otherwise the text is saved like an uploaded text file and added to the job table. The old passages stay in use until the new ones are ready. If automatic processing is off, the page is only marked, and the builder starts the processing.
+5. Pages that no longer exist are removed, if the source is set up that way ([0016](decisions/0016-when-a-sync-removes-pages.md)).
+
+A page that cannot be read keeps its old text and is named in the sync log. After ten such pages in a row, the sync fails. A busy server is asked again up to three times, after the time it asks for but at most a minute.
+
+The time of the next sync is set when a sync starts, so a request made during a sync starts another one. A sync that was interrupted when the app stopped runs again on the next start.
+
+**Websites:** the pages come from a sitemap, a sitemap index or a packed sitemap. The text is taken from the `<main>` part of a page, or else from the whole page without navigation, header and footer. **Notion:** the pages are those that the connection may see, read as Markdown.
 
 ## How a question is answered
 
@@ -142,15 +159,17 @@ An assistant answers outside the dashboard only while it is published. Every que
 - **Network:** the app listens only on the same machine by default. Qdrant is reachable only from the app, and its port is not published.
 - **Uploads:** type and size are checked on the server, and the request size before anything is read. Reading a file has limits on pages, text and unpacked size. Files are never executed or served as web pages.
 - **Untrusted text:** document text could contain instructions aimed at the model. Assistants have no tools, so the worst result is a wrong answer. The rule to ignore requests in passages is always added to the system prompt. Answers are shown as plain text, never as HTML.
-- **Sitemap sync:** only fetches pages on the sitemap's own host, with limits on page count and size.
+- **Data sources:** a website source only fetches pages on the sitemap's own host, also after a redirect, so a foreign website cannot make the app read addresses in the private network. An admin can still enter an address in the private network on purpose. A sync reads at most 2,000 pages, 5 MB for each web page and 60 seconds for each request.
 - **Logs:** never contain keys, passwords, questions or answers.
 
 ## Known limits
 
 - **Embeddings exist only in Qdrant.** If its data is lost, the index can be rebuilt from SQLite, but every chunk has to be embedded again, which costs money.
-- **One app process only.** The worker and the Discord bot must not run twice, so the app cannot be scaled across several processes or machines.
+- **One app process only.** The worker, the sync and the Discord bot must not run twice, so the app cannot be scaled across several processes or machines.
 - **Sign-in can be blocked by others.** The pause after failed sign-ins applies to everyone, so someone who can reach the app can keep the admin from signing in. People who are already signed in are not affected. Revisit this when the app has more accounts.
 - **A file built to be slow can delay the others.** Reading a file has no time limit, and files are processed one at a time. The dashboard stays usable.
+- **A website sync reads every page every time.** Dates in sitemaps are often wrong, so they are not trusted. `robots.txt` is not checked, because the builder chooses the website.
+- **Some content is not synced:** pages that need a browser or a sign-in to show their text, and the properties, comments and files of Notion pages.
 - **The question limit restarts with the app.** It is counted in memory.
 - **One OpenRouter connection.** The database allows more, but the dashboard manages one.
 - **Content leaves the machine.** Chunks and questions are sent to OpenRouter.

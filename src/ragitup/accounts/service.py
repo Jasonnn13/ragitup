@@ -61,6 +61,7 @@ def sign_in(db: sqlite3.Connection, guard: SignInGuard, username: str, password:
             guard.failures += 1
             if guard.failures >= MAX_FAILURES:
                 guard.paused_until = time.monotonic() + PAUSE_SECONDS
+                guard.failures = 0
             raise AccountError("The username or password is not correct.")
         guard.failures = 0
     return _start_session(db, account_id)

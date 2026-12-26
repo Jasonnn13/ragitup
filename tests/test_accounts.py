@@ -117,4 +117,6 @@ def test_repeated_failures_pause_sign_in(
 
     later = time.monotonic() + service.PAUSE_SECONDS + 1
     monkeypatch.setattr(time, "monotonic", lambda: later)
+    # One more mistake must not start the next pause.
+    assert "not correct" in admin.post("/login", data=wrong).text
     assert admin.post("/login", data=ADMIN).status_code == 303

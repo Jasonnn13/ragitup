@@ -19,7 +19,8 @@ A phase starts only when the previous one meets its exit criteria and the projec
 **Goal:** the app runs on one machine, and an admin can sign in and connect a model provider.
 
 - [ ] Set up the Python project with formatting, linting, type checks and tests
-- [ ] Start the app and Qdrant with one Docker Compose command
+- [ ] Add a `Dockerfile` and `docker-compose.yml` that start the app and Qdrant with `docker compose up`
+- [ ] Keep data in Docker volumes, and create the encryption key on first start if none is set
 - [ ] Apply versioned database migrations on start
 - [ ] Create the admin account on first start, then sign in and out
 - [ ] Build the dashboard layout and navigation
@@ -30,12 +31,12 @@ A phase starts only when the previous one meets its exit criteria and the projec
 
 **Exit criteria**
 
-- On a clean checkout, the documented steps lead to a working first-time setup page.
+- On a machine with only Docker and Git, cloning the project and running `docker compose up` leads to a working first-time setup page, without editing any file.
+- Accounts and settings are still there after `docker compose down` and `docker compose up`.
 - If Qdrant is not reachable, the dashboard says so instead of failing without a reason.
 - Every page except sign-in and first-time setup redirects a visitor who is not signed in.
 - A valid OpenRouter key passes the connection test. An invalid one shows a clear error.
 - The saved key does not appear in the database file, the logs or any page as plain text.
-- The default models are still set after a restart.
 
 ## Phase 2: Knowledge
 
@@ -129,7 +130,7 @@ Not scheduled. An item moves into a phase only by agreement. The full list of se
 - **Chat apps:** Telegram, WhatsApp, Lark, DingTalk, WeCom and QQ
 - **Assistants:** agentic mode, web search, voice input and output
 - **Access:** more accounts, team sharing, public API with an OpenAI-compatible endpoint
-- **Other:** search page, backup and restore
+- **Other:** search page, ready-made Docker image, backup and restore
 
 ## Not planned
 

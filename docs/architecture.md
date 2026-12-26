@@ -1,6 +1,6 @@
 # Architecture
 
-**Status:** planned. No code exists yet. Qdrant and OpenRouter are decided. The rest of the stack is proposed; the main choices link to their decision records.
+**Status:** planned. No code exists yet. Qdrant, OpenRouter and Docker Compose are decided. The rest of the stack is proposed; the main choices link to their decision records.
 
 RagItUp runs as two containers, started together with Docker Compose:
 
@@ -34,7 +34,7 @@ flowchart LR
 | Knowledge search | Qdrant server with qdrant-client, for vectors and keywords | [0006](decisions/0006-qdrant-for-knowledge-search.md) |
 | App data | SQLite | [0007](decisions/0007-sqlite-for-app-data.md) |
 | Background work | A job table and one worker inside the app | [0008](decisions/0008-single-app-process.md) |
-| Running it | Docker Compose | [0006](decisions/0006-qdrant-for-knowledge-search.md) |
+| Running it | Docker Compose | [0009](decisions/0009-docker-compose.md) |
 | Models | OpenRouter over HTTP, using httpx | [0004](decisions/0004-openrouter-first.md) |
 | File reading | pypdf, python-docx | |
 | Discord | discord.py | |
@@ -122,8 +122,8 @@ The Discord bot opens an outgoing connection, so it needs no public address. It 
 
 - **Sign-in:** passwords are hashed with Argon2. Sessions use `HttpOnly`, `SameSite` cookies, and forms that change data carry a CSRF token.
 - **Authorization:** checked on the server for every dashboard route, not only hidden in the page.
-- **Credentials:** encrypted with a key from `RAGITUP_SECRET_KEY` in `.env`. If that key is lost, saved credentials have to be entered again.
-- **Qdrant:** reachable only from the app inside the Docker network. Its port is not published.
+- **Credentials:** encrypted with `RAGITUP_SECRET_KEY` from `.env`, or with a key created on first start if none is set ([0009](decisions/0009-docker-compose.md)). If the key is lost, saved credentials have to be entered again.
+- **Network:** the app listens only on the same machine by default. Qdrant is reachable only from the app, and its port is not published.
 - **Uploads:** type and size are checked on the server. Files are never executed or served as web pages.
 - **Untrusted text:** document text could contain instructions aimed at the model. Assistants have no tools, so the worst result is a wrong answer. Answers are sanitized before display.
 - **Sitemap sync:** only fetches pages on the sitemap's own host, with limits on page count and size.

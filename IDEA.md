@@ -13,6 +13,7 @@ This is a personal project and a proof of concept, not a commercial product.
 | Engine | Our own, written in Python ([decision 0001](docs/decisions/0001-own-python-engine.md)) |
 | Hosting | Self-hosted only ([decision 0002](docs/decisions/0002-self-hosted-only.md)) |
 | Model costs | Users add their own provider API keys and choose default models ([decision 0003](docs/decisions/0003-user-supplied-model-keys.md)) |
+| Running it | Docker Compose, so testers need only Docker ([decision 0009](docs/decisions/0009-docker-compose.md)) |
 | Knowledge search | Qdrant ([decision 0006](docs/decisions/0006-qdrant-for-knowledge-search.md)) |
 | First provider | OpenRouter ([decision 0004](docs/decisions/0004-openrouter-first.md)) |
 | First audience | Internal use |
@@ -161,7 +162,7 @@ A search box over chosen knowledge bases, as an alternative to chat. It uses the
 
 ## Success criteria
 
-- RagItUp starts on one machine with a single command.
+- RagItUp starts on one machine with `docker compose up`.
 - A non-technical person builds a working assistant without help, once the admin has set up the models. Proposed target: under 30 minutes.
 - The assistant answers most of the builder's own test questions correctly, cites the right source, and says it does not know when the content has no answer.
 - An assistant works in a real web page through the widget, and in Discord.

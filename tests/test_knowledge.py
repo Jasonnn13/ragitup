@@ -38,6 +38,14 @@ def test_bad_names_are_explained(builder: TestClient, name: str, message: str) -
     assert message in response.text
 
 
+def test_files_are_not_read_before_the_sign_in_check(builder: TestClient) -> None:
+    # Reading this broken form would answer with 400.
+    broken = {"content": b"x", "headers": {"Content-Type": "multipart/form-data"}}
+    assert builder.post("/knowledge/1/files", **broken).status_code == 400
+    builder.cookies.clear()
+    assert builder.post("/knowledge/1/files", **broken).headers["location"] == "/login"
+
+
 def test_rename(builder: TestClient) -> None:
     form = {**SETTINGS, "name": "Staff handbook"}
     assert builder.post("/knowledge/1/settings", data=form).status_code == 303

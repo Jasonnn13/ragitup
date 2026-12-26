@@ -1,5 +1,6 @@
 """Pieces shared by every page: templates, the database dependency and request checks."""
 
+import re
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
@@ -13,6 +14,10 @@ from ragitup.db import connect
 
 PACKAGE = Path(__file__).parent
 templates = Jinja2Templates(directory=PACKAGE / "templates")
+
+# Large enough for every form except the one for files.
+MAX_BODY_BYTES = 1024 * 1024
+MAX_UPLOAD_BYTES = 500 * 1024 * 1024
 
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
@@ -39,6 +44,18 @@ def get_db(request: Request) -> Iterator[sqlite3.Connection]:
 
 
 Db = Annotated[sqlite3.Connection, Depends(get_db)]
+
+
+def body_problem(request: Request) -> tuple[int, str] | None:
+    """Refuse a request by its stated size, before any of it is read or stored."""
+    if "transfer-encoding" in request.headers:
+        return 411, "This request does not say how large it is."
+    is_upload = re.fullmatch(r"/knowledge/\d+/files", request.url.path)
+    limit = MAX_UPLOAD_BYTES if is_upload else MAX_BODY_BYTES
+    # The server has already checked that this is a number and that the body is not longer.
+    if int(request.headers.get("content-length", 0)) > limit:
+        return 413, f"This is too large. The limit is {limit // 1024**2} MB at once."
+    return None
 
 
 def is_cross_site(request: Request) -> bool:

@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from ragitup.accounts import service
 from ragitup.config import Config
+from ragitup.web import MAX_BODY_BYTES
 from tests.conftest import ADMIN
 
 PUBLIC = {"/static", "/setup", "/login"}
@@ -106,6 +107,12 @@ def test_unknown_host_names_are_refused(visitor: TestClient) -> None:
     headers = {"Host": "evil.example", "Origin": "http://evil.example"}
     assert visitor.post("/setup", data=ADMIN, headers=headers).status_code == 400
     assert visitor.get("/setup").status_code == 200
+
+
+def test_large_requests_are_refused_before_they_are_read(visitor: TestClient) -> None:
+    assert visitor.post("/login", content=b"x" * (MAX_BODY_BYTES + 1)).status_code == 413
+    # A generator is sent without saying how large it is.
+    assert visitor.post("/login", content=iter([b"x"])).status_code == 411
 
 
 def test_repeated_failures_pause_sign_in(

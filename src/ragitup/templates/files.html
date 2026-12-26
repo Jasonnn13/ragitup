@@ -6,7 +6,7 @@
 <form method="post" action="/knowledge/{{ base.id }}/files" enctype="multipart/form-data" class="stack">
   <label>Add files
     <input type="file" name="files" accept="{{ accept }}" aria-describedby="files-help" multiple required>
-    <small id="files-help">PDF with selectable text, Word (.docx) or plain text. Up to {{ max_megabytes }} MB each.</small>
+    <small id="files-help">PDF with selectable text, Word (.docx) or plain text. Up to {{ max_megabytes }} MB each, {{ max_upload_megabytes }} MB at once.</small>
   </label>
   <button>Add files</button>
 </form>

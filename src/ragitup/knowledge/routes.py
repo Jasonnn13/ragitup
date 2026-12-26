@@ -1,9 +1,11 @@
 import sqlite3
+from collections.abc import AsyncIterator
 from typing import Annotated, Any
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
+from starlette.datastructures import UploadFile
 
 from ragitup.accounts.routes import require_account
 from ragitup.knowledge import parsing, service, store
@@ -13,7 +15,7 @@ from ragitup.providers.openrouter import ProviderError
 from ragitup.providers.store import get_default_models
 from ragitup.retrieval.index import IndexUnavailable
 from ragitup.retrieval.search import search
-from ragitup.web import Db, templates
+from ragitup.web import MAX_UPLOAD_BYTES, Db, templates
 
 PAGE_SIZE = 25
 PROBLEMS = (KnowledgeError, ProviderError, IndexUnavailable)
@@ -48,10 +50,19 @@ def get_tools(request: Request) -> Tools:
     return tools
 
 
+async def get_uploads(
+    request: Request, signed_in: Annotated[None, Depends(require_account)]
+) -> AsyncIterator[list[UploadFile]]:
+    """Read uploaded files. FastAPI would store them before checking who sent them."""
+    async with request.form() as form:
+        yield [item for item in form.getlist("files") if isinstance(item, UploadFile)]
+
+
 Base = Annotated[sqlite3.Row, Depends(get_base)]
 Document = Annotated[sqlite3.Row, Depends(get_document)]
 Chunk = Annotated[sqlite3.Row, Depends(get_chunk)]
 ToolsDep = Annotated[Tools, Depends(get_tools)]
+Uploads = Annotated[list[UploadFile], Depends(get_uploads)]
 Text = Annotated[str, Form()]
 
 
@@ -81,11 +92,9 @@ def show_file_list(request: Request, db: Db, base: Base) -> Response:
 
 
 @router.post("/knowledge/{base_id}/files")
-def add_files(
-    request: Request, db: Db, tools: ToolsDep, base: Base, files: list[UploadFile] | None = None
-) -> Response:
+def add_files(request: Request, db: Db, tools: ToolsDep, base: Base, files: Uploads) -> Response:
     problems = []
-    for file in files or []:
+    for file in files:
         try:
             service.add_file(db, tools, base["id"], file.filename or "", file.file)
         except KnowledgeError as error:
@@ -285,6 +294,7 @@ def _files_page(
         "problems": problems or [],
         "accept": ",".join(parsing.KINDS),
         "max_megabytes": service.MAX_FILE_BYTES // 1024**2,
+        "max_upload_megabytes": MAX_UPLOAD_BYTES // 1024**2,
     }
     status = 400 if problems else 200
     return templates.TemplateResponse(request, "files.html", context, status_code=status)

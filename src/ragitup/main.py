@@ -20,7 +20,14 @@ from ragitup.knowledge.service import Tools, process_document
 from ragitup.knowledge.store import set_status
 from ragitup.providers import routes as providers
 from ragitup.retrieval.index import Index
-from ragitup.web import PACKAGE, SECURITY_HEADERS, RedirectTo, is_cross_site, templates
+from ragitup.web import (
+    PACKAGE,
+    SECURITY_HEADERS,
+    RedirectTo,
+    body_problem,
+    is_cross_site,
+    templates,
+)
 
 
 def create_app(
@@ -83,6 +90,9 @@ def create_app(
     ) -> Response:
         if is_cross_site(request):
             return PlainTextResponse("This request came from another website.", status_code=403)
+        if problem := body_problem(request):
+            status, message = problem
+            return PlainTextResponse(message, status_code=status)
         response = await call_next(request)
         response.headers.update(SECURITY_HEADERS)
         return response

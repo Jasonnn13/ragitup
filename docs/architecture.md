@@ -1,0 +1,142 @@
+# Architecture
+
+**Status:** planned. No code exists yet. Qdrant and OpenRouter are decided. The rest of the stack is proposed; the main choices link to their decision records.
+
+RagItUp runs as two containers, started together with Docker Compose:
+
+- **App:** one Python process that serves the dashboard and the embedded chat, processes documents in the background and runs the Discord bot. Its data is in one SQLite file and a folder of uploaded files.
+- **Qdrant:** the search index over all knowledge.
+
+The only outside services it calls are OpenRouter, Discord and the connected data sources.
+
+```mermaid
+flowchart LR
+    Builder[Admin or builder] --> Web
+    Widget[Embedded chat] --> Web
+    subgraph App[RagItUp process]
+        Web[Web pages and routes] --> Core[Features]
+        Bot[Discord bot] --> Core
+        Worker[Background worker] --> Core
+        Core --> Store[(SQLite and uploaded files)]
+    end
+    Discord <--> Bot
+    Core --> Qdrant[(Qdrant)]
+    Core --> OpenRouter
+    Worker --> Sources[Websites and Notion]
+```
+
+## Stack
+
+| Part | Choice | Decision |
+| --- | --- | --- |
+| Language and tools | Python 3.12, uv, ruff, mypy, pytest | |
+| Web and dashboard | FastAPI, Jinja2 templates, HTMX | [0005](decisions/0005-server-rendered-dashboard.md) |
+| Knowledge search | Qdrant server with qdrant-client, for vectors and keywords | [0006](decisions/0006-qdrant-for-knowledge-search.md) |
+| App data | SQLite | [0007](decisions/0007-sqlite-for-app-data.md) |
+| Background work | A job table and one worker inside the app | [0008](decisions/0008-single-app-process.md) |
+| Running it | Docker Compose | [0006](decisions/0006-qdrant-for-knowledge-search.md) |
+| Models | OpenRouter over HTTP, using httpx | [0004](decisions/0004-openrouter-first.md) |
+| File reading | pypdf, python-docx | |
+| Discord | discord.py | |
+| Encryption and passwords | cryptography, argon2-cffi | |
+
+## Code structure
+
+Code is organized by feature. Each feature keeps its routes, logic and database access in separate files.
+
+```
+src/ragitup/
+  main.py         starts the web app, the worker and the Discord bot
+  config.py       reads settings from the environment
+  db.py           opens the database and applies migrations
+  migrations/     numbered SQL files
+  crypto.py       encrypts and decrypts stored credentials
+  accounts/       first-time setup, sign-in, sessions
+  providers/      provider connections, default models, OpenRouter adapter
+  knowledge/      knowledge bases, files, parsing, chunking, chunk editing
+  retrieval/      Qdrant index, hybrid search and reranking
+  assistants/     assistant settings, prompts, answers, conversations
+  publishing/     widget, full-page chat, Discord channel
+  sources/        data source connections and sync
+  jobs/           job table and worker
+tests/
+```
+
+Only `retrieval` talks to Qdrant. It does not know about assistants, and `assistants` does not know whether a question came from the dashboard, the widget or Discord. All three use the same answer function.
+
+## Data model
+
+SQLite is the source of truth:
+
+| Table | Holds |
+| --- | --- |
+| `account`, `session` | Admin account and active sign-ins |
+| `provider`, `default_model` | Connections with encrypted keys, and the default for each model type |
+| `knowledge_base` | Name, embedding model, parsing and chunking settings |
+| `document` | File or synced page, its status, error and content hash |
+| `chunk` | Text, position in the document, enabled flag and the ID of its Qdrant entry |
+| `assistant`, `assistant_knowledge_base` | Assistant settings and the knowledge bases it may use |
+| `conversation`, `message` | Questions, answers, cited chunks and an unanswered flag |
+| `channel` | Discord connection and its assistant |
+| `source`, `sync_run` | Data source connections and their sync history |
+| `job` | Pending, running, finished and failed background work |
+
+Qdrant has one collection for each embedding model in use, because vector sizes differ between models. Each entry holds a chunk's embedding, its text for keyword search, and its knowledge base, document and enabled flag for filtering.
+
+Uploaded files are stored on disk in the data folder, named by ID and never by their original file name.
+
+## How a document becomes searchable
+
+1. The upload is checked for type and size, saved, and added to the job table.
+2. The worker extracts the text. A file with no text fails with a reason.
+3. The text is split into chunks using the knowledge base's settings.
+4. Chunks are sent to the embedding model in batches.
+5. The new entries are written to Qdrant.
+6. One SQLite transaction replaces the document's old chunks with the new ones and marks it "ready".
+7. The old Qdrant entries are deleted.
+
+Search ignores any Qdrant entry that no current, enabled chunk in SQLite points to. A failure between these steps therefore never shows half a document or outdated text. Editing a chunk works the same way: it gets a new Qdrant entry, and the old one is removed. Jobs that were running when the app stopped are started again on the next start.
+
+Each knowledge base uses one embedding model, because vectors from different models cannot be compared. Changing the model embeds all of its chunks again.
+
+## How a question is answered
+
+1. For a follow-up question, multi-turn optimization can rewrite it to stand on its own.
+2. The question is embedded with the model of each assigned knowledge base.
+3. Qdrant returns candidates from a keyword search and a vector search, filtered to enabled chunks in those knowledge bases. The app then checks them against SQLite.
+4. Both scores are scaled from 0 to 1 and combined: `keyword weight × keyword score + (1 − keyword weight) × vector score`. If a rerank model is set, its score replaces the vector score.
+5. Chunks below the similarity threshold are dropped, and the best Top N are kept.
+6. If nothing is left, the configured reply is returned without calling the LLM, and the question is marked as unanswered.
+7. Otherwise the numbered chunks go into the system prompt and the LLM's answer is streamed back.
+8. Citation numbers that do not match a supplied chunk are removed, and the message is saved with its sources.
+
+Keyword scores must be comparable between questions, or the similarity threshold means nothing. Qdrant's BM25 score has no fixed range, so it only selects candidates. The keyword score is the share of the question's important words found in the chunk. Phase 2 checks this against real questions.
+
+## Embedding
+
+The snippet loads a small script that adds an iframe pointing at `/embed/<public assistant ID>`. The iframe keeps the chat separate from the host page's styles and scripts. The server sends a `frame-ancestors` header with the assistant's allowed domains, so browsers refuse to show it anywhere else.
+
+The Discord bot opens an outgoing connection, so it needs no public address. It answers when it is mentioned or messaged directly.
+
+## Security
+
+- **Sign-in:** passwords are hashed with Argon2. Sessions use `HttpOnly`, `SameSite` cookies, and forms that change data carry a CSRF token.
+- **Authorization:** checked on the server for every dashboard route, not only hidden in the page.
+- **Credentials:** encrypted with a key from `RAGITUP_SECRET_KEY` in `.env`. If that key is lost, saved credentials have to be entered again.
+- **Qdrant:** reachable only from the app inside the Docker network. Its port is not published.
+- **Uploads:** type and size are checked on the server. Files are never executed or served as web pages.
+- **Untrusted text:** document text could contain instructions aimed at the model. Assistants have no tools, so the worst result is a wrong answer. Answers are sanitized before display.
+- **Sitemap sync:** only fetches pages on the sitemap's own host, with limits on page count and size.
+- **Logs:** never contain keys, passwords, questions or answers.
+
+## Known limits
+
+- **Embeddings exist only in Qdrant.** If its data is lost, the index can be rebuilt from SQLite, but every chunk has to be embedded again, which costs money.
+- **One app process only.** The worker and the Discord bot must not run twice, so the app cannot be scaled across several processes or machines.
+- **Content leaves the machine.** Chunks and questions are sent to OpenRouter.
+
+## Open questions
+
+- **How are embedded users identified?** Internal content should need a sign-in, but the first version has only an admin account. Decide at the start of Phase 4. The options:
+  - Rely on the private network: simple, but anyone on that network can ask questions.
+  - Let the host application sign a short-lived token for its own users: safer, but needs a small change on its server.

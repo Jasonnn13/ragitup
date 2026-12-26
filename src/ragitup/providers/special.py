@@ -1,10 +1,14 @@
 """Providers that differ from the OpenAI API format, each in one class."""
 
+import re
 from collections.abc import Iterator
 from typing import Any
 
 from ragitup.providers.client import Client, Messages, Model, ProviderError
 
+_NOT_FOR_CHAT = re.compile(
+    "live|omni|banana|lyria|genie|robotics|antigravity|deep-research|computer-use|decision|^aqa$"
+)
 _MODALITIES = {"llm": "text", "embedding": "embeddings", "rerank": "rerank"}
 
 
@@ -67,6 +71,12 @@ class Anthropic(Client):
 
 
 class Gemini(Client):
+    def list_models(self) -> dict[str, list[Model]]:
+        found = super().list_models()
+        # Its list also names models for video, music, robots and spoken conversations.
+        found["llm"] = [model for model in found["llm"] if not _NOT_FOR_CHAT.search(model.id)]
+        return found
+
     def _model_id(self, model: str) -> str:
         return model.removeprefix("models/")
 

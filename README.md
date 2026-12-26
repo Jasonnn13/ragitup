@@ -2,7 +2,7 @@
 
 A self-hosted dashboard where non-technical people build a RAG assistant from their own documents and embed it in their own application.
 
-**Status:** early development. You can add documents and create assistants that answer from them with sources. Publishing an assistant in a web page or in Discord comes next; see the [roadmap](docs/roadmap.md).
+**Status:** early development. You can add documents, create assistants that answer from them with sources, and publish them in a web page or in Discord. Syncing content from a website or Notion comes next; see the [roadmap](docs/roadmap.md).
 
 ## Try it
 
@@ -14,6 +14,7 @@ You need [Docker](https://docs.docker.com/get-docker/) and an [OpenRouter API ke
 4. Open **Models**, enter the OpenRouter key and choose the default models.
 5. Open **Knowledge**, create a knowledge base and add files.
 6. Open **Assistants**, create one and ask it something in **Test chat**.
+7. Open its **Publish** tab to get a link, a chat button for your website or a Discord bot.
 
 The text of your files and questions is sent to OpenRouter, which charges your account for it.
 
@@ -26,10 +27,27 @@ All settings are optional. To change one, copy `.env.example` to `.env` and edit
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `RAGITUP_PORT` | `8000` | Port on this machine where the app opens |
+| `RAGITUP_BIND` | `127.0.0.1` | Network address the app listens on. `0.0.0.0` opens it to your network |
 | `RAGITUP_SECRET_KEY` | created on first start | Encrypts saved API keys. Use at least 32 random characters |
 | `RAGITUP_ALLOWED_HOSTS` | `localhost,127.0.0.1` | Host names that may be used to open the app, separated by commas |
 
 Set `RAGITUP_SECRET_KEY` for anything beyond a trial. The key created on first start is stored next to the data it protects. If the key changes, saved API keys must be entered again.
+
+## Open it to your network
+
+By default only the machine that runs RagItUp can open it. Do this to let colleagues use a published assistant:
+
+1. Create the admin account first. Until it exists, the first visitor can create it.
+2. Set these in `.env`, with the name or IP address others use to reach this machine:
+
+   ```
+   RAGITUP_BIND=0.0.0.0
+   RAGITUP_ALLOWED_HOSTS=localhost,127.0.0.1,ragitup.example.internal
+   ```
+
+3. Run `docker compose up -d` and open the dashboard at that address. The **Publish** tab then shows links that work for others.
+
+**Use this on a private network only.** Anyone who can reach the app can ask a published assistant questions, without signing in. The connection is not encrypted unless you put an HTTPS proxy in front of it. A website that uses HTTPS cannot show the chat button without one.
 
 ## Development
 

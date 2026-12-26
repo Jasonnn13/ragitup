@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current phase: 3, Assistants.** Status: built, waiting for a test with a real OpenRouter key and one with a person who has not seen the app. The stack is described in [architecture.md](architecture.md).
+**Current phase: 4, Publishing.** Status: built, waiting for a test with a real Discord bot. The stack is described in [architecture.md](architecture.md).
 
 Phases 1 to 5 make up the first version: one complete path from content to a published assistant. The reasons behind the project are in [IDEA.md](../IDEA.md).
 
@@ -8,8 +8,8 @@ Phases 1 to 5 make up the first version: one complete path from content to a pub
 | --- | --- | --- |
 | 1. Foundation | An admin signs in and connects OpenRouter | Done, except for a test with a real OpenRouter key |
 | 2. Knowledge | Uploaded files become searchable passages | Done, except for a test with a real OpenRouter key |
-| 3. Assistants | An assistant answers with sources | Current |
-| 4. Publishing | The assistant works in a web page and in Discord | Planned |
+| 3. Assistants | An assistant answers with sources | Done, except for tests with a real OpenRouter key and with a person who has not seen the app |
+| 4. Publishing | The assistant works in a web page and in Discord | Current |
 | 5. Data sources | Content syncs from a website and Notion | Planned |
 
 A phase starts only when the previous one meets its exit criteria and the project owner agrees.
@@ -86,13 +86,13 @@ A phase starts only when the previous one meets its exit criteria and the projec
 
 **Goal:** people use the assistant outside the dashboard.
 
-- [ ] Decide how embedded users are identified (see the [open question](architecture.md#open-questions))
-- [ ] Publish and unpublish an assistant, unpublished by default
-- [ ] Full-page chat and floating widget, with a copyable snippet
-- [ ] Widget style, theme and allowed domains, with a live preview
-- [ ] Request limit for each assistant
-- [ ] Discord channel: bot token, assigned assistant and connection status
-- [ ] List of questions asked, with a filter for unanswered ones
+- [x] Decide how embedded users are identified ([0014](decisions/0014-private-network-for-embedded-users.md))
+- [x] Publish and unpublish an assistant, unpublished by default
+- [x] Full-page chat and floating widget, with a copyable snippet
+- [x] Widget style, theme and allowed domains, with a live preview
+- [x] Request limit for each assistant
+- [x] Discord channel: bot token, assigned assistant and connection status
+- [x] List of questions asked, with a filter for unanswered ones
 
 **Exit criteria**
 
@@ -129,6 +129,8 @@ Not scheduled. An item moves into a phase only by agreement. The full list of se
 - **Model providers:** Ollama, OpenAI, Anthropic, Google Gemini and other OpenAI-compatible services
 - **Data sources:** Google Drive, GitHub, Slack, databases and the other RAGFlow sources
 - **Chat apps:** Telegram, WhatsApp, Lark, DingTalk, WeCom and QQ
+- **Widget:** more colors, footer link, languages, sounds, uploaded pictures
+- **Conversations:** delete one conversation or all older than a set time
 - **Assistants:** agentic mode, web search, voice input and output
 - **Access:** more accounts, team sharing, public API with an OpenAI-compatible endpoint
 - **Other:** search page, ready-made Docker image, backup and restore

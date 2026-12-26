@@ -37,7 +37,7 @@ flowchart LR
 | Running it | Docker Compose | [0009](decisions/0009-docker-compose.md) |
 | Models | OpenRouter over HTTP, using httpx | [0004](decisions/0004-openrouter-first.md) |
 | File reading | pypdf, python-docx | |
-| Discord | discord.py | |
+| Discord | discord.py | [0008](decisions/0008-single-app-process.md) |
 | Encryption and passwords | cryptography, argon2-cffi | |
 
 ## Code structure
@@ -81,9 +81,10 @@ SQLite is the source of truth:
 | `document` | File or synced page, its type, status and error, and a content hash for synced pages |
 | `chunk` | Text, position in the document, enabled flag and the ID of its Qdrant entry |
 | `assistant`, `assistant_knowledge_base` | Assistant settings and the knowledge bases it may use |
-| `conversation`, `message` | Questions with their answers and an unanswered flag |
+| `conversation`, `message` | Questions with their answers and an unanswered flag. A conversation knows its channel, and has a random token with which a visitor continues it |
 | `citation` | The passages an answer refers to, with a copy of their text |
-| `channel` | Discord connection and its assistant |
+| `publication` | Whether an assistant is published, its public ID, look, allowed websites and question limit |
+| `discord_bot` | The encrypted bot token of an assistant |
 | `source`, `sync_run` | Data source connections and their sync history |
 | `job` | Documents that still have to be processed. A row is deleted when its work ends |
 
@@ -122,17 +123,21 @@ Keyword scores must be comparable between questions, or the similarity threshold
 
 The defaults are a threshold of 20%, a keyword weight of 30%, 64 candidates and the best 8 chunks. The dashboard's test search uses the same search. Its settings apply to that one test and are not saved.
 
-## Embedding
+## Publishing
 
-The snippet loads a small script that adds an iframe pointing at `/embed/<public assistant ID>`. The iframe keeps the chat separate from the host page's styles and scripts. The server sends a `frame-ancestors` header with the assistant's allowed domains, so browsers refuse to show it anywhere else.
+An assistant answers outside the dashboard only while it is published. Every question from outside checks this again.
 
-The Discord bot opens an outgoing connection, so it needs no public address. It answers when it is mentioned or messaged directly.
+- **Full-page chat:** `/chat/<public ID>`.
+- **Chat button:** the snippet loads `/embed/<public ID>.js`, which adds a button and an iframe with `/embed/<public ID>`. The iframe and a shadow root keep the styles of the website and the chat apart. The server sends a `frame-ancestors` header with the allowed websites, so browsers refuse to show the chat anywhere else. The button appears only after the chat in the iframe has loaded.
+- **Preview:** the same script and pages, under `/assistants/<ID>/preview`, for signed-in builders only.
+- **Discord:** each assistant can have its own bot. It runs in the web app's event loop and opens an outgoing connection, so it needs no public address. It answers when it is mentioned or messaged directly, which needs no special permission from Discord. After a lost connection or a restart it connects again. A person's conversation in a channel ends after an hour without a message.
 
 ## Security
 
 - **Sign-in:** passwords are hashed with Argon2. Sessions use `HttpOnly`, `SameSite` cookies, and the server stores only a hash of each session token. Sign-in checks one password at a time and pauses for 30 seconds after five failures.
 - **Requests from other websites:** refused for anything that changes data ([0010](decisions/0010-csrf-by-request-headers.md)). Only known host names are accepted.
-- **Authorization:** checked on the server for every dashboard route, not only hidden in the page.
+- **Published assistants:** have no sign-in and rely on the private network ([0014](decisions/0014-private-network-for-embedded-users.md)). Visitors see the text of cited passages, but no links to the dashboard and no technical errors. An hourly limit per assistant caps the cost.
+- **Authorization:** checked on the server for every dashboard route, not only hidden in the page. Public are only sign-in, first-time setup, `/chat/…` and `/embed/…`.
 - **Credentials:** encrypted with `RAGITUP_SECRET_KEY` from `.env`, or with a key created on first start if none is set ([0009](decisions/0009-docker-compose.md)). If the key is lost, saved credentials have to be entered again.
 - **Network:** the app listens only on the same machine by default. Qdrant is reachable only from the app, and its port is not published.
 - **Uploads:** type and size are checked on the server, and the request size before anything is read. Reading a file has limits on pages, text and unpacked size. Files are never executed or served as web pages.
@@ -146,11 +151,6 @@ The Discord bot opens an outgoing connection, so it needs no public address. It 
 - **One app process only.** The worker and the Discord bot must not run twice, so the app cannot be scaled across several processes or machines.
 - **Sign-in can be blocked by others.** The pause after failed sign-ins applies to everyone, so someone who can reach the app can keep the admin from signing in. People who are already signed in are not affected. Revisit this when the app has more accounts.
 - **A file built to be slow can delay the others.** Reading a file has no time limit, and files are processed one at a time. The dashboard stays usable.
+- **The question limit restarts with the app.** It is counted in memory.
 - **One OpenRouter connection.** The database allows more, but the dashboard manages one.
 - **Content leaves the machine.** Chunks and questions are sent to OpenRouter.
-
-## Open questions
-
-- **How are embedded users identified?** Internal content should need a sign-in, but the first version has only an admin account. Decide at the start of Phase 4. The options:
-  - Rely on the private network: simple, but anyone on that network can ask questions.
-  - Let the host application sign a short-lived token for its own users: safer, but needs a small change on its server.

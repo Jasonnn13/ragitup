@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from ragitup.config import Config
 from ragitup.main import create_app
 from ragitup.retrieval.index import Index
-from tests.conftest import ADMIN, CONNECTION, DEFAULTS, KEY, Outside, stored_data
+from tests.conftest import ADMIN, CONNECTION, DEFAULTS, KEY, Outside, openrouter, stored_data
 
 
 def test_models_can_be_chosen_only_after_connecting(admin: TestClient) -> None:
@@ -135,6 +135,26 @@ def test_chosen_model_that_is_no_longer_offered_stays_visible(
     connected.post("/models/defaults", data=DEFAULTS)
     outside.reply = lambda request: httpx.Response(200, json={"data": []})
     assert 'value="acme/chat" selected' in connected.get("/models").text
+
+
+def test_models_can_be_tried_before_saving(connected: TestClient, outside: Outside) -> None:
+    page = connected.post("/models/defaults/test", data=DEFAULTS).text
+    assert page.count("This model works.") == 3
+    assert 'value="acme/chat" selected' not in connected.get("/models").text
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        busy = {"/embeddings": 404, "/rerank": 429}
+        for path, status in busy.items():
+            if request.url.path.endswith(path):
+                return httpx.Response(status)
+        return openrouter(request)
+
+    outside.reply = reply
+    page = connected.post("/models/defaults/test", data=DEFAULTS).text
+    assert page.count("This model works.") == 1
+    assert "cannot offer this model to your account" in page
+    assert "Free models also have a limit per day" in page
+    assert connected.post("/models/defaults/test", data={}).status_code == 400
 
 
 def test_ranking_model_is_optional(connected: TestClient) -> None:

@@ -126,10 +126,21 @@ def _check(response: httpx.Response) -> None:
         )
     if response.status_code == 402:
         raise ProviderError("Your OpenRouter account has no credits left. Add credits first.")
+    if response.status_code == 404:
+        raise ProviderError(
+            "OpenRouter cannot offer this model to your account. Choose another one, or check"
+            " your OpenRouter privacy settings."
+        )
+    if response.status_code == 429:
+        raise ProviderError(
+            "Too many requests to this model. Wait a minute and try again. Free models also have"
+            " a limit per day.",
+            temporary=True,
+        )
     if not response.is_success:
         raise ProviderError(
             f"OpenRouter answered with an error (HTTP {response.status_code}). Try again later.",
-            temporary=response.status_code == 429 or response.status_code >= 500,
+            temporary=response.status_code >= 500,
         )
 
 

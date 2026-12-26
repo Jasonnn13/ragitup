@@ -28,7 +28,7 @@
   </form>
 </section>
 
-<section>
+<section id="defaults">
   <h2>Default models</h2>
   {% if not connected %}
   <p>Save the connection first. Then you can choose models here.</p>
@@ -46,8 +46,12 @@
       </select>
       <small id="{{ type }}-help">{{ help[type] }}</small>
     </label>
+    {% if problems and type in problems %}<p class="{{ 'problem' if problems[type] else 'good' }}" role="status">{{ problems[type] or "This model works." }}</p>{% endif %}
     {% endfor %}
-    <button>Save default models</button>
+    <div class="actions">
+      <button>Save default models</button>
+      <button class="quiet" formaction="/models/defaults/test#defaults">Test these models</button>
+    </div>
   </form>
   {% endif %}
   {% endif %}

@@ -1,0 +1,21 @@
+# 0027: One backup file in our own format
+
+- **Status:** accepted
+- **Context:** The data is spread over PostgreSQL, Qdrant and SeaweedFS. A non-technical admin should be able to save all of it, and restore it into another installation, without a terminal. Search must work after a restore without paying for the embeddings again.
+- **Decision:** The dashboard creates one zip file. It holds the rows of each table as PostgreSQL's `COPY` text, the files, the vectors, and a manifest with the database version. A restore first reads the whole file to check it. Then it creates the tables in the version of the backup, loads the rows, and applies the newer migrations. The encryption key is not in the file, and the page says so. Before an update changes the database, the app saves a file of the same format with only the database.
+- **Why:**
+  - One file from one page works the same on every machine and needs nothing installed.
+  - `COPY` is fast and exact, and is part of the database driver we already use.
+  - The database is replaced in one transaction, so a damaged file or a failure leaves the old one in place.
+  - With the key in the file, anyone who finds a backup could use the API keys.
+- **Rejected alternatives:**
+  - **`pg_dump`:** complete, but the app's image would need PostgreSQL's programs in the same version as the server. It also knows nothing about the files and vectors.
+  - **Qdrant snapshots:** fast for large collections, but bound to Qdrant's version. They contain old entries, and their text is already in PostgreSQL.
+  - **Copying the Docker volumes:** needs a terminal and stopped containers. It stays possible.
+  - **Encrypting the file with a password:** protects the documents too, but a forgotten password makes the backup worthless. It can be added later.
+- **Consequences:**
+  - The file contains documents and conversations as readable text.
+  - A restore replaces everything, including the account, and signs everyone out. Two restored copies that run at the same time would both connect the same Discord bot.
+  - Files are replaced one by one. If the file storage or Qdrant fails during a restore, the database keeps its old content but some files can already be new. The restore has to be repeated.
+  - A backup from a newer version of the app is refused.
+  - A copy made before an update can only be restored on the page of an app that has this feature, and only while the files and the index are still there.

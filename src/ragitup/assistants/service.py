@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from ragitup.assistants import prompts, store
 from ragitup.assistants.answering import answer, parse_variables
 from ragitup.db import Connection, Row
-from ragitup.forms import FormError, optional_decimal, valid_name
+from ragitup.forms import FormError, optional_decimal, valid_name, whole_number
 from ragitup.knowledge.service import Tools
 from ragitup.knowledge.store import list_knowledge_bases
 from ragitup.providers import service as providers
@@ -104,6 +104,10 @@ def save(db: Connection, tools: Tools, assistant: Row | None, form: AssistantFor
         raise FormError("There is already an assistant with this name.") from error
 
 
+def save_keep_days(db: Connection, assistant_id: int, days: str) -> None:
+    store.set_keep_days(db, assistant_id, whole_number("Days", days, 0, 3650))
+
+
 def ask(
     db: Connection,
     tools: Tools,
@@ -117,6 +121,8 @@ def ask(
     if not question or len(question) > MAX_QUESTION:
         raise FormError(f"Enter a question of 1 to {MAX_QUESTION:,} characters.")
     earlier = store.list_messages(db, conversation_id) if conversation_id else []
+    if not earlier:  # Discord does not notice when a conversation was deleted.
+        conversation_id = None
     history = [
         (message["question"], message["answer"]) for message in earlier if not message["unanswered"]
     ]

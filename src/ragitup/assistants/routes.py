@@ -109,6 +109,35 @@ def rate(
     return save_rating(db, assistant["id"], "dashboard", conversation, message, rating)
 
 
+@router.post("/{assistant_id}/chat/delete")
+def delete_conversation(
+    db: Db, assistant: Assistant, conversation: Annotated[str, Form()] = ""
+) -> Response:
+    opened = _conversation(db, assistant, conversation)
+    if opened is None:
+        raise HTTPException(404)
+    store.delete_conversation(db, opened["id"])
+    return RedirectResponse(f"/assistants/{assistant['id']}/questions", status_code=303)
+
+
+@router.post("/{assistant_id}/questions/delete")
+def delete_all_conversations(db: Db, assistant: Assistant) -> Response:
+    store.delete_all_conversations(db, assistant["id"])
+    return RedirectResponse(f"/assistants/{assistant['id']}/questions", status_code=303)
+
+
+@router.post("/{assistant_id}/questions/keep")
+def save_keep_days(
+    request: Request, db: Db, assistant: Assistant, days: Annotated[str, Form()] = ""
+) -> Response:
+    try:
+        service.save_keep_days(db, assistant["id"], days)
+    except FormError as error:
+        return _questions_page(request, db, assistant | {"keep_days": days}, error=str(error))
+    request.app.state.cleaner.wake()
+    return RedirectResponse(f"/assistants/{assistant['id']}/questions", status_code=303)
+
+
 @router.get("/{assistant_id}/questions")
 def show_questions(
     request: Request,
@@ -118,20 +147,7 @@ def show_questions(
     disliked: bool = False,
     page: int = 1,
 ) -> Response:
-    page = min(max(page, 1), 1_000_000)
-    questions, total = store.list_questions(
-        db, assistant["id"], unanswered, disliked, PAGE_SIZE, (page - 1) * PAGE_SIZE
-    )
-    context = {
-        "assistant": assistant,
-        "questions": questions,
-        "unanswered": unanswered,
-        "disliked": disliked,
-        "channels": CHANNELS,
-        "page": page,
-        "pages": max(1, -(-total // PAGE_SIZE)),
-    }
-    return templates.TemplateResponse(request, "questions.html", context)
+    return _questions_page(request, db, assistant, unanswered, disliked, page)
 
 
 @router.get("/{assistant_id}/settings")
@@ -185,6 +201,33 @@ def _conversation(db: Connection, assistant: Row, token: str) -> Row | None:
     if conversation is None:
         raise HTTPException(404)
     return conversation
+
+
+def _questions_page(
+    request: Request,
+    db: Connection,
+    assistant: Row,
+    unanswered: bool = False,
+    disliked: bool = False,
+    page: int = 1,
+    error: str = "",
+) -> Response:
+    page = min(max(page, 1), 1_000_000)
+    questions, total = store.list_questions(
+        db, assistant["id"], unanswered, disliked, PAGE_SIZE, (page - 1) * PAGE_SIZE
+    )
+    context = {
+        "assistant": assistant,
+        "error": error,
+        "questions": questions,
+        "unanswered": unanswered,
+        "disliked": disliked,
+        "channels": CHANNELS,
+        "page": page,
+        "pages": max(1, -(-total // PAGE_SIZE)),
+    }
+    status = 400 if error else 200
+    return templates.TemplateResponse(request, "questions.html", context, status_code=status)
 
 
 def _settings_page(

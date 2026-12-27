@@ -16,6 +16,7 @@ from ragitup import overview
 from ragitup.accounts import routes as accounts
 from ragitup.accounts.service import SignInGuard
 from ragitup.assistants import routes as assistants
+from ragitup.assistants.cleaner import Cleaner
 from ragitup.config import Config
 from ragitup.crypto import open_vault
 from ragitup.db import migrate, open_database
@@ -96,15 +97,18 @@ def create_app(
             )
             app.state.syncer = Syncer(database, tools)
             app.state.tester = Tester(database, tools)
+            app.state.cleaner = Cleaner(database)
             tracer.start()
             app.state.worker.start()
             app.state.syncer.start()
             app.state.tester.start()
+            app.state.cleaner.start()
             await app.state.bots.start()
             try:
                 yield
             finally:
                 await app.state.bots.stop()
+                app.state.cleaner.stop()
                 app.state.tester.stop()
                 app.state.syncer.stop()
                 app.state.worker.stop()

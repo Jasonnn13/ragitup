@@ -112,6 +112,33 @@ def find_conversation(db: Connection, assistant_id: int, token: str) -> Row | No
     return row
 
 
+def delete_conversation(db: Connection, conversation_id: int) -> None:
+    with db.transaction():
+        db.execute("DELETE FROM conversation WHERE id = %s", (conversation_id,))
+
+
+def delete_all_conversations(db: Connection, assistant_id: int) -> None:
+    with db.transaction():
+        db.execute("DELETE FROM conversation WHERE assistant_id = %s", (assistant_id,))
+
+
+def set_keep_days(db: Connection, assistant_id: int, days: int) -> None:
+    with db.transaction():
+        db.execute("UPDATE assistant SET keep_days = %s WHERE id = %s", (days, assistant_id))
+
+
+def delete_old_conversations(db: Connection, now: int) -> None:
+    """Delete conversations whose last question is older than their assistant keeps them."""
+    with db.transaction():
+        db.execute(
+            "DELETE FROM conversation USING assistant"
+            " WHERE assistant.id = assistant_id AND keep_days > 0 AND NOT EXISTS"
+            " (SELECT 1 FROM message WHERE conversation_id = conversation.id"
+            " AND message.created_at > %s - keep_days * 86400)",
+            (now,),
+        )
+
+
 def list_messages(db: Connection, conversation_id: int) -> list[Row]:
     """Return the messages of a conversation, each with its assistant's ID."""
     return db.execute(

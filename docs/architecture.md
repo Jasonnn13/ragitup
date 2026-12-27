@@ -44,7 +44,7 @@ flowchart LR
 | Background work | A job table, and one thread each for files, syncs, tests and deleting old conversations inside the app | [0008](decisions/0008-single-app-process.md) |
 | Running it | Docker Compose | [0009](decisions/0009-docker-compose.md) |
 | Models | The providers' HTTP APIs, using httpx | [0018](decisions/0018-model-providers-over-http.md) |
-| File reading | pypdf, python-docx | |
+| File reading | Docling and pypdf for PDFs, python-docx | [0029](decisions/0029-docling-for-pdfs.md) |
 | Discord | discord.py | [0008](decisions/0008-single-app-process.md) |
 | Encryption and passwords | cryptography, argon2-cffi | |
 
@@ -67,7 +67,7 @@ src/ragitup/
   addresses.py    checks the address of a service that the admin connects
   accounts/       first-time setup, sign-in, sessions
   providers/      provider connections, default models, one client per API format
-  knowledge/      knowledge bases, files, parsing, chunking, chunk editing
+  knowledge/      knowledge bases, files, parsing, PDF layout, splitting, chunk editing
   retrieval/      Qdrant index, keyword scores, hybrid search and reranking
   assistants/     assistant settings, prompts, answers, conversations
   testing/        test questions, runs, judging answers
@@ -117,8 +117,8 @@ Uploaded files and the text of synced pages are stored in one SeaweedFS bucket, 
 ## How a document becomes searchable
 
 1. The upload is checked for type and size, saved, and added to the job table.
-2. The worker extracts the text. A file with no text fails with a reason.
-3. The text is split into chunks using the knowledge base's settings. Chunk size is in tokens, estimated as four characters each.
+2. The worker reads the file as a list of blocks: lines, paragraphs, headings and table rows. A file with no text fails with a reason. With the thorough PDF reader, Docling reads PDFs in a program of its own ([0029](decisions/0029-docling-for-pdfs.md)).
+3. The blocks are split into chunks in the way chosen for the knowledge base: by length, question, heading, table row or page, or not at all ([0030](decisions/0030-split-by-kind-of-document.md)). Chunk size is in tokens, estimated as four characters each. A file without headings or tables is split by length, and the file list says so.
 4. Chunks are sent to the embedding model in batches.
 5. The new entries are written to Qdrant.
 6. One database transaction replaces the document's old chunks with the new ones and marks it "ready".
@@ -228,7 +228,7 @@ An assistant answers outside the dashboard only while it is published. Every que
 - **Credentials:** encrypted with `RAGITUP_SECRET_KEY` from `.env`, or with a key created on first start if none is set ([0009](decisions/0009-docker-compose.md)). If the key is lost, saved credentials have to be entered again. The dashboard shows only the first and last four characters of an API key.
 - **Network:** the app listens only on the same machine by default. The ports of PostgreSQL, Qdrant and SeaweedFS are not published. SeaweedFS opens only its S3 service to the app, with a password.
 - **Model servers:** the admin may enter any address, also in the private network, because local models are there. Link-local and cloud metadata addresses are refused when it is saved. Redirects are not followed, and a saved key is not sent to a changed address.
-- **Uploads:** type and size are checked on the server, and the request size before anything is read. Reading a file has limits on pages, text and unpacked size. Files are never executed or served as web pages.
+- **Uploads:** type and size are checked on the server, and the request size before anything is read. Reading a file has limits on pages, lines, columns, text and unpacked size, also for text that splitting repeats. Files are never executed or served as web pages. Docling runs as a separate program with a time limit, and gets no password or key.
 - **Untrusted text:** document text could contain instructions aimed at the model. Assistants have no tools, so the worst result is a wrong answer. The rule to ignore requests in passages is always added to the system prompt. Answers are shown as plain text, never as HTML.
 - **Data sources:** a website source only fetches pages on the sitemap's own host, also after a redirect. The host's IP address is checked before every request and must be public, unless the host is allowed by name ([0017](decisions/0017-private-websites-must-be-allowed.md)). A website therefore cannot make the app read servers in the private network. A sync reads at most 2,000 pages, 5 MB for each web page and 60 seconds for each request.
 - **Backups:** only for signed-in people. The file is not encrypted, except for the credentials in it. A restore replaces the account, so only trusted files should be restored. A changed file cannot make the app send saved credentials to another address, because they are only restored from a file with a valid signature.
@@ -239,7 +239,8 @@ An assistant answers outside the dashboard only while it is published. Every que
 - **Embeddings exist only in Qdrant.** If its data is lost, the index can be restored from a backup. Without one, every chunk has to be embedded again, which costs money.
 - **One app process only.** The background threads and the Discord bot must not run twice, so the app cannot be scaled across several processes or machines.
 - **Sign-in can be blocked by others.** The pause after failed sign-ins applies to everyone, so someone who can reach the app can keep the admin from signing in. People who are already signed in are not affected. Revisit this when the app has more accounts.
-- **A file built to be slow can delay the others.** Reading a file has no time limit, and files are processed one at a time. The dashboard stays usable.
+- **A slow file delays the others.** Files are processed one at a time. The thorough PDF reader takes 1 to 5 seconds for each page and is stopped after 2 minutes plus 20 seconds for each page, at most 2 hours. The other readers have no time limit. The dashboard stays usable.
+- **The thorough PDF reader needs about 3 GB of free memory.** Without it, the file fails with that reason. The fast reader still works.
 - **A website sync reads every page every time.** Dates in sitemaps are often wrong, so they are not trusted. `robots.txt` is not checked, because the builder chooses the website.
 - **Some content is not synced:** pages that need a browser or a sign-in to show their text, and the properties, comments and files of Notion pages.
 - **The question limit restarts with the app.** It is counted in memory.

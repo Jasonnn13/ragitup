@@ -8,6 +8,7 @@ from typing import Any
 
 import discord
 import httpx
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
@@ -81,9 +82,9 @@ def set_state(client: TestClient, action: str) -> None:
     client.post("/assistants/1/publish/state", data={"action": action})
 
 
-def save_token(client: TestClient, token: str = TOKEN, assistant: int = 1) -> httpx.Response:
+def save_token(client: TestClient, token: str = TOKEN, assistant: int = 1) -> httpx2.Response:
     form = {"action": "connect", "token": token}
-    response: httpx.Response = client.post(f"/assistants/{assistant}/publish/discord", data=form)
+    response = client.post(f"/assistants/{assistant}/publish/discord", data=form)
     return response
 
 

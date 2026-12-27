@@ -9,6 +9,8 @@ dependencies = [
     "boto3>=1.45.8",
     "cryptography>=51.0.1",
     "discord-py>=2.7.1",
+    "docling-ibm-models[opencv-python-headless]>=4.0.6",
+    "docling-slim[convert-core,format-pdf,models-local]>=2.159.2",
     "fastapi>=0.168.5",
     "httpx>=0.29.0",
     "jinja2>=3.1.6",
@@ -17,6 +19,8 @@ dependencies = [
     "python-docx>=1.2.0",
     "python-multipart>=0.0.37",
     "qdrant-client>=1.21.0",
+    "torch>=2.16.0",
+    "torchvision>=0.29.2",
     "uvicorn>=0.58.0",
 ]
 
@@ -45,8 +49,6 @@ ignore_missing_imports = true
 testpaths = ["tests"]
 filterwarnings = [
     "error",
-    # Starlette's test client prefers httpx2. The app uses httpx, and both work.
-    "ignore:Using `httpx` with `starlette.testclient`",
     # discord.py imports it for voice, which RagItUp does not use.
     "ignore:'audioop' is deprecated",
 ]
@@ -57,3 +59,13 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.8",
 ]
+
+# Without this, Linux gets the version for graphics cards, which is several GB larger.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+torchvision = { index = "pytorch-cpu" }

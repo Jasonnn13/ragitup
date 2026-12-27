@@ -1,4 +1,7 @@
+import html
 import re
+from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -7,6 +10,8 @@ from fastapi.testclient import TestClient
 from ragitup.config import Config
 from ragitup.db import Connection
 from ragitup.jobs import store as jobs
+from ragitup.knowledge import parsing
+from ragitup.knowledge.layout import LayoutError
 from ragitup.main import create_app
 from ragitup.retrieval.index import Index
 from tests.conftest import (
@@ -28,6 +33,9 @@ SETTINGS = {
     "chunk_size": "50",
     "overlap": "0",
     "delimiters": r"\n .",
+    "pdf_reader": "fast",
+    "heading_level": "0",
+    "combine_sections": "on",
 }
 RULES = b"Refunds are paid within 14 days.\nThe office opens at nine."
 
@@ -57,7 +65,7 @@ def test_splitting_is_chosen_with_the_first_settings(builder: TestClient) -> Non
 
 def test_files_are_not_read_before_the_sign_in_check(builder: TestClient) -> None:
     # Reading this broken form would answer with 400.
-    broken = {"content": b"x", "headers": {"Content-Type": "multipart/form-data"}}
+    broken: dict[str, Any] = {"content": b"x", "headers": {"Content-Type": "multipart/form-data"}}
     assert builder.post("/knowledge/1/files", **broken).status_code == 400
     builder.cookies.clear()
     assert builder.post("/knowledge/1/files", **broken).headers["location"] == "/login"
@@ -77,6 +85,8 @@ def test_rename(builder: TestClient) -> None:
         {"overlap": "90"},
         {"delimiters": " "},
         {"parser": "magic"},
+        {"pdf_reader": "magic"},
+        {"heading_level": "7"},
         {"name": ""},
     ],
 )
@@ -138,6 +148,85 @@ def test_questions_and_answers(builder: TestClient) -> None:
         "Question: Who pays?\nAnswer: The company.",
     ]
     assert "No questions were found" in upload(builder, "rules.txt", RULES)
+
+
+GUIDE = b"# Leave\n## Vacation\n25 days.\n## Sick days\nCall us.\n# Pay\nMonthly.\n"
+
+
+@pytest.mark.parametrize(
+    ("change", "found"),
+    [
+        (
+            {"combine_sections": ""},
+            ["Leave > Vacation\n25 days.", "Leave > Sick days\nCall us.", "Pay\nMonthly."],
+        ),
+        ({}, ["Leave\nVacation\n25 days.\n\nSick days\nCall us.", "Pay\nMonthly."]),
+        (
+            {"combine_sections": "", "heading_level": "1"},
+            ["Leave\n## Vacation\n25 days.\n## Sick days\nCall us.", "Pay\nMonthly."],
+        ),
+    ],
+)
+def test_split_by_section(builder: TestClient, change: dict[str, str], found: list[str]) -> None:
+    builder.post("/knowledge/1/settings", data={**SETTINGS, "parser": "manual", **change})
+    upload(builder, "guide.md", GUIDE)
+    page = builder.get("/documents/1").text
+    assert passages(page) == [html.escape(text) for text in found]
+
+
+@pytest.mark.parametrize(
+    ("parser", "name", "content", "found"),
+    [
+        (
+            "table",
+            "limits.csv",
+            b"City,Hotel\nBonn,120\nOslo,210\n",
+            ["City: Bonn\nHotel: 120", "City: Oslo\nHotel: 210"],
+        ),
+        ("slides", "talk.pdf", pdf_with_text("Our plan", "Questions"), ["Our plan", "Questions"]),
+        ("whole", "guide.md", GUIDE, [GUIDE.decode().strip()]),
+    ],
+)
+def test_split_by_row_page_or_not_at_all(
+    builder: TestClient, parser: str, name: str, content: bytes, found: list[str]
+) -> None:
+    builder.post("/knowledge/1/settings", data={**SETTINGS, "parser": parser})
+    assert "Ready" in upload(builder, name, content)
+    assert passages(builder.get("/documents/1").text) == found
+
+
+@pytest.mark.parametrize(
+    ("parser", "status", "message"),
+    [
+        ("manual", "Ready", "No headings were found, so this file was split like General"),
+        ("table", "Ready", "No table was found, so this file was split like General"),
+        ("slides", "Failed", "Only PDFs have pages"),
+        ("whole", "Failed", "too long for one passage"),
+    ],
+)
+def test_file_that_does_not_fit_the_way_to_split_is_explained(
+    builder: TestClient, parser: str, status: str, message: str
+) -> None:
+    builder.post("/knowledge/1/settings", data={**SETTINGS, "parser": parser})
+    page = upload(builder, "rules.txt", RULES * 400)
+    assert status in page
+    assert message in page
+
+
+def test_only_the_thorough_reader_uses_docling(
+    builder: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def stop(path: Path, pages: int) -> list[dict[str, Any]]:
+        raise LayoutError("Choose the fast PDF reader in the settings.")
+
+    monkeypatch.setattr(parsing, "read_layout", stop)
+    assert '<option value="thorough" selected>' in builder.get("/knowledge/1/settings").text
+    page = upload(builder, "rules.pdf", pdf_with_text("Refunds take 14 days"))
+    assert "Failed" in page
+    assert "Choose the fast PDF reader" in page
+    builder.post("/knowledge/1/settings", data=SETTINGS)
+    builder.post("/knowledge/1/process")
+    assert "Failed" not in wait_for_files(builder)
 
 
 def test_processing_again_applies_new_settings(builder: TestClient) -> None:

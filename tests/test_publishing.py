@@ -4,6 +4,7 @@ import time
 from typing import Any
 
 import httpx
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
@@ -49,7 +50,7 @@ def ask(client: TestClient, address: str, question: str = QUESTION, token: str =
     return json.loads(response.text.splitlines()[-1])
 
 
-def framed_by(response: httpx.Response) -> str:
+def framed_by(response: httpx2.Response) -> str:
     return response.headers["content-security-policy"].split("frame-ancestors ")[1]
 
 

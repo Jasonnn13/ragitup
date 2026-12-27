@@ -6,13 +6,13 @@ A self-hosted dashboard where non-technical people build a RAG assistant from th
 
 ## Try it
 
-You need [Docker](https://docs.docker.com/get-docker/) and an API key of a model provider. The simplest is [OpenRouter](https://openrouter.ai/keys), because one key covers every type of model and some models are free.
+You need [Docker](https://docs.docker.com/get-docker/) with 4 GB of memory and 6 GB of free disk space, and an API key of a model provider. The simplest is [OpenRouter](https://openrouter.ai/keys), because one key covers every type of model and some models are free.
 
 1. Clone this repository and open its folder.
-2. Run `docker compose up`. The first start takes a few minutes.
+2. Run `docker compose up`. The first start downloads about 3 GB, which can take several minutes.
 3. Open <http://localhost:8000> and create the admin account.
 4. Open **Models**, add your provider and choose the default models. OpenRouter's free ones are at the top of each list.
-5. Open **Knowledge**, create a knowledge base and add files. Its **Sources** tab copies pages from a website or Notion and keeps them up to date.
+5. Open **Knowledge**, create a knowledge base for the kind of documents you have, and add files. Its **Sources** tab copies pages from a website or Notion and keeps them up to date.
 6. Open **Assistants**, create one and ask it something in **Test chat**.
 7. In its **Tests** tab, save questions with the answers you expect, and run them after each change to see whether the answers got better.
 8. Below a bad answer, open **Why is this answer bad?** to see where the right text got lost and what to change.
@@ -102,6 +102,8 @@ uv run uvicorn --factory ragitup.main:create_app --reload
 
 These three containers lose their data when they stop. The app keeps its encryption key in `data/`. Four more variables apply: `RAGITUP_DATA_DIR`, `RAGITUP_DATABASE_URL`, `RAGITUP_QDRANT_URL` and `RAGITUP_FILES_URL`.
 
+The first PDF downloads about 700 MB of models from Hugging Face. To keep them in a folder of your choice, run `uv run docling-tools models download layout tableformer -o <folder>` and set `DOCLING_ARTIFACTS_PATH` to it.
+
 Run all checks before committing:
 
 ```bash
@@ -111,7 +113,7 @@ uv run mypy
 uv run pytest
 ```
 
-The tests need Qdrant, PostgreSQL and SeaweedFS, started as shown above. They use stand-ins for model providers, Langfuse, Discord, websites and Notion. To check search quality with real models of OpenRouter, set `RAGITUP_TEST_OPENROUTER_KEY` and run `uv run pytest tests/test_search.py`. It uses a free embedding model unless `RAGITUP_TEST_EMBEDDING` names another one.
+The tests need Qdrant, PostgreSQL and SeaweedFS, started as shown above. `tests/test_layout.py` runs the real Docling. The others use stand-ins for model providers, Langfuse, Discord, websites and Notion. To check search quality with real models of OpenRouter, set `RAGITUP_TEST_OPENROUTER_KEY` and run `uv run pytest tests/test_search.py`. It uses a free embedding model unless `RAGITUP_TEST_EMBEDDING` names another one.
 
 ## Documentation
 

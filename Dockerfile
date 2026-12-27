@@ -4,10 +4,20 @@ COPY --from=ghcr.io/astral-sh/uv:0.13.1 /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 
 WORKDIR /app
-COPY pyproject.toml uv.lock README.md ./
-RUN uv sync --locked --no-dev --no-install-project
+COPY pyproject.toml uv.lock ./
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-install-project
+# The models that read PDFs. Docling uses neither the ONNX copy nor the fast table model here.
+ENV DOCLING_ARTIFACTS_PATH=/models
+RUN for try in 1 2 3; do \
+        .venv/bin/docling-tools models download layout tableformer -o /models && break; \
+        [ $try -lt 3 ] || exit 1; \
+    done \
+    && rm -r /models/docling-project--docling-layout-heron-onnx \
+        /models/docling-project--docling-models/model_artifacts/tableformer/fast
+ENV HF_HUB_OFFLINE=1
+COPY README.md ./
 COPY src ./src
-RUN uv sync --locked --no-dev --no-editable
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-editable
 
 # A new volume mounted at /data takes over this owner.
 RUN useradd --system ragitup && install -d -o ragitup /data

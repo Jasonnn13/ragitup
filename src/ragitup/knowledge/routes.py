@@ -132,6 +132,9 @@ def save_settings(
     chunk_size: Text = "",
     overlap: Text = "",
     delimiters: Text = "",
+    pdf_reader: Text = "",
+    heading_level: Text = "",
+    combine_sections: Text = "",
 ) -> Response:
     form = {
         "name": name,
@@ -139,6 +142,9 @@ def save_settings(
         "chunk_size": chunk_size,
         "overlap": overlap,
         "delimiters": delimiters,
+        "pdf_reader": pdf_reader,
+        "heading_level": heading_level,
+        "combine_sections": combine_sections,
     }
     try:
         service.save_settings(db, base["id"], **form)
@@ -349,7 +355,12 @@ def _files_page(
 
 def _settings_page(request: Request, db: Connection, base: Row, **context: Any) -> Response:
     search_model = model_label(db, base["embedding_model"])
-    context |= {"base": base, "parsers": service.PARSERS, "search_model": search_model}
+    context |= {
+        "base": base,
+        "parsers": service.PARSERS,
+        "pdf_readers": service.PDF_READERS,
+        "search_model": search_model,
+    }
     if store.can_change_model(db, base["id"]):
         state = request.app.state
         try:

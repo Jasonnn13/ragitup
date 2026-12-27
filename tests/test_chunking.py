@@ -1,6 +1,10 @@
+import time
+
 import pytest
 
-from ragitup.knowledge.chunking import split_general, split_questions
+from ragitup.knowledge import parsing
+from ragitup.knowledge.chunking import split_general, split_pages, split_questions, split_rows
+from ragitup.knowledge.parsing import Block, UnreadableFile
 
 ENDS = ["\n", ".", "?", "!", ";"]
 
@@ -62,3 +66,53 @@ def test_questions_in_a_table() -> None:
 
 def test_question_without_an_answer_is_left_out() -> None:
     assert split_questions("Q: Anyone?\nQ: Where?\nA: Here.") == ["Question: Where?\nAnswer: Here."]
+
+
+def row(*cells: str, table: int = 1) -> Block:
+    return Block("\t".join(cells) + "\n", table=table)
+
+
+def test_each_table_row_keeps_the_column_names() -> None:
+    blocks = [
+        Block("Limits for travel.\n"),
+        row("City", "Hotel", ""),
+        row("Bonn", "120", "by train"),
+        row("Oslo", "", ""),
+        row("One row only", table=2),
+    ]
+    assert split_rows(blocks, 50, 0, ENDS) == [
+        "Limits for travel.",
+        "City: Bonn\nHotel: 120\nby train",
+        "City: Oslo",
+        "One row only",
+    ]
+    assert split_rows([Block("No table.\n")], 50, 0, ENDS) is None
+
+
+def test_name_of_a_merged_cell_covers_its_columns() -> None:
+    names = Block("", table=1, row=((0, "City"), (1, "Limits")))
+    values = Block("", table=1, row=((0, "Bonn"), (1, "120"), (2, "30")))
+    assert split_rows([names, values], 50, 0, ENDS) == ["City: Bonn\nLimits: 120\nLimits: 30"]
+
+
+def test_column_names_cannot_multiply_the_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    [named] = split_rows([row("N" * 1000), row("x")], 50, 0, ENDS) or []
+    assert len(named) < 150
+    monkeypatch.setattr(parsing, "MAX_CHARACTERS", 5_000)
+    many_rows = [row("N" * 100)] + [row("x")] * 100
+    one_wide_row = [row(*["N" * 100] * 100), row(*["x"] * 100)]
+    for table in (many_rows, one_wide_row):
+        with pytest.raises(UnreadableFile, match="too long"):
+            split_rows(table, 50, 0, ENDS)
+
+
+def test_wide_and_long_table_is_split_quickly() -> None:
+    names = row(*["N"] * 20_000)
+    started = time.monotonic()
+    split_rows([names, row(*["x"] * 20_000)] + [row("x")] * 20_000, 50, 0, ENDS)
+    assert time.monotonic() - started < 2
+
+
+def test_each_page_with_text_is_one_passage() -> None:
+    blocks = [Block("Title\n", 1), Block("Plan\n", 1), Block("\n", 2), Block("End\n", 3)]
+    assert split_pages(blocks) == ["Title\nPlan", "End"]

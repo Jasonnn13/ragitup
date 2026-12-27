@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typing import Any
 
 import httpx
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
@@ -23,8 +24,8 @@ def chat(
     return [json.loads(line) for line in response.text.splitlines()]
 
 
-def change(client: TestClient, **settings: Any) -> httpx.Response:
-    response: httpx.Response = client.post("/assistants/1/settings", data=FORM | settings)
+def change(client: TestClient, **settings: Any) -> httpx2.Response:
+    response = client.post("/assistants/1/settings", data=FORM | settings)
     return response
 
 

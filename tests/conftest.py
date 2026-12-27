@@ -15,12 +15,14 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from psycopg.sql import SQL, Identifier
+from pypdf import PdfReader
 from qdrant_client import QdrantClient
 
 from ragitup.assistants.service import NEW
 from ragitup.config import Config
 from ragitup.db import Connection, Database, open_database
 from ragitup.files import BUCKET, USER
+from ragitup.knowledge import parsing
 from ragitup.main import create_app
 from ragitup.retrieval.index import Index
 
@@ -83,6 +85,23 @@ class Outside:
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         return self.reply(request)
+
+
+def plain_layout(path: Path, pages: int) -> list[dict[str, Any]]:
+    """Stands in for Docling, which needs seconds and 2.5 GB. test_layout.py uses the real one."""
+    lines = [
+        (number, line)
+        for number, page in enumerate(PdfReader(path).pages, 1)
+        for line in page.extract_text().splitlines()
+    ]
+    return [{"text": line, "heading": False, "page": number} for number, line in lines]
+
+
+@pytest.fixture(scope="session", autouse=True)
+def no_docling() -> Iterator[None]:
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(parsing, "read_layout", plain_layout)
+        yield
 
 
 @pytest.fixture

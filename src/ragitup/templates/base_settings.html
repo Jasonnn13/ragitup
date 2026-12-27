@@ -11,6 +11,12 @@
     <input name="name" value="{{ form.name }}" maxlength="100" required>
   </label>
   {% include "parser_field.html" %}
+  <label>How PDFs are read
+    <select name="pdf_reader" aria-describedby="reader-help">
+      {% for value, label in pdf_readers.items() %}<option value="{{ value }}" {% if form.pdf_reader == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <small id="reader-help">Thorough recognizes headings, columns and tables. It takes a few seconds for each page and about 3 GB of memory. Fast reads only the text.</small>
+  </label>
   <details>
     <summary>Advanced</summary>
     <div class="stack">
@@ -26,7 +32,14 @@
         <input name="delimiters" value="{{ form.delimiters }}" aria-describedby="split-help" required>
         <small id="split-help">Separate entries with spaces. \n means a new line.</small>
       </label>
-      <p class="soft">These three apply to General only.</p>
+      <p class="soft">Splitting by section uses these three for sections that are longer than a passage.</p>
+      <label>Start passages at
+        <select name="heading_level" aria-describedby="level-help">
+          {% for level in range(7) %}<option value="{{ level }}" {% if form.heading_level | string == level | string %}selected{% endif %}>{% if level == 0 %}All headings{% elif level == 1 %}Main headings only{% else %}Headings down to level {{ level }}{% endif %}</option>{% endfor %}
+        </select>
+        <small id="level-help">For splitting by section. In “2.1.3 Refunds”, the level is 3.</small>
+      </label>
+      <label class="check"><input type="checkbox" name="combine_sections" {% if form.combine_sections %}checked{% endif %}> Join short neighboring sections into one passage</label>
     </div>
   </details>
   <button>Save settings</button>

@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current phase: 7, Quality and upkeep.** Status: in progress. The stack is described in [architecture.md](architecture.md).
+**Current phase: 8, Better answers.** Status: in progress. The stack is described in [architecture.md](architecture.md).
 
 Phases 1 to 5 make up the first version: one complete path from content to a published assistant. The [open tests](#open-tests) need real accounts or people. The reasons behind the project are in [IDEA.md](../IDEA.md).
 
@@ -12,13 +12,13 @@ Phases 1 to 5 make up the first version: one complete path from content to a pub
 | 4. Publishing | The assistant works in a web page and in Discord | Done, except for open tests |
 | 5. Data sources | Content syncs from a website and Notion | Done, except for open tests |
 | 6. More models | Any common model provider works, and answers can be followed in Langfuse | Done, except for open tests |
-| 7. Quality and upkeep | A builder can measure answers, find out why one is bad, and keep the data tidy and safe | Current |
-| 8. Better answers | The remaining ways to read, split and search content | |
+| 7. Quality and upkeep | A builder can measure answers, find out why one is bad, and keep the data tidy and safe | Done, except for open tests |
+| 8. Better answers | Documents are split along their own structure, and search finds the right passage more often | Current |
 | 9. More content | More file types and data sources | |
 | 10. People and API | Several people build together, and other programs can ask questions | |
 | 11. Channels and extras | More places to chat and more ways to answer | |
 
-A phase starts only when the previous one meets its exit criteria and the project owner agrees. The owner agreed to start phases 6 and 7 with these tests open.
+A phase starts only when the previous one meets its exit criteria and the project owner agrees. The owner agreed to start phases 6 to 8 with these tests open.
 
 ### Open tests
 
@@ -201,11 +201,44 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 - In four prepared examples, the app tells apart text that is missing, was not found, scored too low, or was found but ignored by the model.
 - A backup restored into an empty installation gives working search without a request to the embedding model for the passages.
 
+## Phase 8: Better answers
+
+**Goal:** documents are split along their own structure, and search finds the right passage more often.
+
+**Split by structure**
+
+- [x] Thorough PDF reader that recognizes headings, columns and tables, next to the fast one
+- [x] Split by heading, for manuals, papers, books and laws, with the headings above each passage
+- [x] One passage for each table row, with the column names
+- [x] One passage for each PDF page, for slides
+- [x] The whole file as one passage
+
+**Read files better**
+
+- [ ] Tables as separate passages, with some of the text around them
+- [ ] PDF options: remove repeated headers and footers, remove the table of contents, page range
+
+**Search better**
+
+- [ ] Search small passages, and give the answer model the larger one around them
+- [ ] File name weight, and priority of a knowledge base
+- [ ] Keyword analysis, and search in other languages
+
+**Enrich passages**
+
+- [ ] Keywords, questions and summaries written by the answer model, off by default, with the number of requests shown first
+
+**Exit criteria**
+
+- One prepared file for each way of splitting gives the expected passages.
+- For at least 20 prepared questions, the right passage is in the top 5 for at least 80% of them, and never less often than with general splitting.
+- A two-column PDF is read in the right order, and a row of a long table keeps its column names.
+- After the update, existing knowledge bases give the same search results.
+
 ## Later phases
 
 Their tasks and exit criteria are agreed when they start.
 
-- **8. Better answers:** the remaining parsing methods, chunking and search settings, tables as separate passages, PDF reading options, file name weight
 - **9. More content:** Excel, PowerPoint and HTML files, more websites, files in Notion, GitHub, Google Drive, Slack, email, scans, images and audio
 - **10. People and API:** accounts, team sharing, description, language and picture of a knowledge base, public API, search page
 - **11. Channels and extras:** Telegram, more widget options, voice, web search, agentic mode, files in the chat
@@ -217,7 +250,7 @@ Not scheduled. An item moves into a phase only by agreement. The full list of se
 - **Models:** Azure OpenAI, Amazon Bedrock, vision, speech and decision models, comparing two models side by side
 - **Data sources:** properties of Notion database entries, databases and the other RAGFlow sources
 - **Chat apps:** WhatsApp, Lark, DingTalk, WeCom and QQ
-- **Knowledge:** a page with all files
+- **Knowledge:** a page with all files, tags, metadata with filters, own patterns for headings, the first passage as context for all others
 - **Other:** ready-made Docker image
 
 ## Not planned

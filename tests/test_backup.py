@@ -11,6 +11,7 @@ from dataclasses import replace
 from typing import Any
 
 import httpx
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from psycopg.sql import SQL, Identifier
@@ -138,11 +139,9 @@ def backup(client: TestClient) -> bytes:
     return content
 
 
-def restore(client: TestClient, content: bytes, **form: str) -> httpx.Response:
+def restore(client: TestClient, content: bytes, **form: str) -> httpx2.Response:
     files = {"file": ("backup.zip", content)}
-    response: httpx.Response = client.post(
-        "/backup/restore", files=files, data=form or {"confirm": "on"}
-    )
+    response = client.post("/backup/restore", files=files, data=form or {"confirm": "on"})
     return response
 
 

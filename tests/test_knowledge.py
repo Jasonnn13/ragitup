@@ -1,4 +1,5 @@
 import re
+from typing import Any
 
 import httpx
 import pytest
@@ -57,7 +58,7 @@ def test_splitting_is_chosen_with_the_first_settings(builder: TestClient) -> Non
 
 def test_files_are_not_read_before_the_sign_in_check(builder: TestClient) -> None:
     # Reading this broken form would answer with 400.
-    broken = {"content": b"x", "headers": {"Content-Type": "multipart/form-data"}}
+    broken: dict[str, Any] = {"content": b"x", "headers": {"Content-Type": "multipart/form-data"}}
     assert builder.post("/knowledge/1/files", **broken).status_code == 400
     builder.cookies.clear()
     assert builder.post("/knowledge/1/files", **broken).headers["location"] == "/login"

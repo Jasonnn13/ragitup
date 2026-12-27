@@ -9,28 +9,40 @@ import pytest
 from pypdf import PdfWriter
 
 from ragitup.knowledge import parsing
-from ragitup.knowledge.parsing import UnreadableFile, read_text
+from ragitup.knowledge.parsing import UnreadableFile, read_blocks, read_text
 
 
-def pdf_with_text(text: str) -> bytes:
-    stream = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET".encode()
+def pdf_with_text(*pages: str) -> bytes:
+    return pdf(*[f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET" for text in pages])
+
+
+def pdf(*pages: str) -> bytes:
+    """Return a PDF with a page for each drawing. F1 is a normal font and F2 a bold one."""
+    numbers = range(5, 5 + 2 * len(pages), 2)
+    kids = " ".join(f"{number} 0 R" for number in numbers).encode()
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R"
-        b" /Resources << /Font << /F1 5 0 R >> >> >>",
-        b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream),
+        b"<< /Type /Pages /Kids [%s] /Count %d >>" % (kids, len(pages)),
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>",
     ]
+    for number, page in zip(numbers, pages, strict=True):
+        stream = page.encode()
+        objects += [
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents %d 0 R"
+            b" /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>" % (number + 1),
+            b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream),
+        ]
     data = b"%PDF-1.4\n"
     offsets = []
     for number, body in enumerate(objects, 1):
         offsets.append(len(data))
         data += b"%d 0 obj\n%s\nendobj\n" % (number, body)
     start = len(data)
-    data += b"xref\n0 6\n0000000000 65535 f \n"
+    size = len(objects) + 1
+    data += b"xref\n0 %d\n0000000000 65535 f \n" % size
     data += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
-    return data + b"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF" % start
+    return data + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF" % (size, start)
 
 
 def pdf_without_text(password: str | None = None) -> bytes:
@@ -58,7 +70,7 @@ def word_file() -> bytes:
 def read(tmp_path: Path, kind: str, content: bytes) -> str:
     path = tmp_path / "file"
     path.write_bytes(content)
-    return read_text(path, kind)
+    return read_text(read_blocks(path, kind))
 
 
 def test_pdf(tmp_path: Path) -> None:

@@ -55,6 +55,7 @@ class QuietBot:
 
     def __init__(self, assistant_id: int, answer: AnswerFunction) -> None:
         self.state_text = ""
+        self.answer = answer
         QuietBot.made += 1
 
     async def start(self, token: str) -> None:
@@ -357,6 +358,20 @@ def test_changed_backup_cannot_send_a_key_elsewhere(full: tuple[TestClient, Conf
     assert "Enter the API key again" in chat(client, "How many vacation days?")[-1]["error"]
 
 
+def test_encrypted_text_is_not_a_signature(full: tuple[TestClient, Config]) -> None:
+    client, _ = full
+    content = backup(client)
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        text = "backup:" + hashlib.sha256(archive.read("manifest.json")).hexdigest()
+    # Saved as an API key, any text is encrypted and then found in the next backup.
+    forged = client.app.state.vault.encrypt(text)  # type: ignore[attr-defined]
+    target = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(content)) as old, zipfile.ZipFile(target, "w") as new:
+        for name in old.namelist():
+            new.writestr(name, forged if name == "signature" else old.read(name))
+    assert "API keys and tokens were not restored" in restore(client, target.getvalue()).text
+
+
 def test_backup_without_an_account_is_refused(database: Database, install: Install) -> None:
     client, own = install()
     before = rows(own)
@@ -402,6 +417,23 @@ def test_answer_from_before_a_restore_is_not_saved(
     with zipfile.ZipFile(io.BytesIO(content)) as archive:
         saved = archive.read("tables/message").count(b"\n")
     assert len(rows(own)["message"]) == saved
+
+
+def test_discord_does_not_continue_a_conversation_from_before_a_restore(
+    full: tuple[TestClient, Config],
+) -> None:
+    client, own = full
+    content = backup(client)
+    bot = client.app.state.bots._bots[1]  # type: ignore[attr-defined]
+    _, conversation = bot.answer(1, None, "How many vacation days?")
+    assert bot.answer(1, conversation, "A year?")[1] == conversation
+    assert restore(client, content).status_code == 200
+    bot.answer(1, None, "Asked by someone else?")
+    # The message was already on its way when the bots were disconnected.
+    _, continued = bot.answer(1, conversation, "And in the first year?")
+    assert continued != conversation
+    messages = rows(own)["message"]
+    assert messages[-1]["conversation_id"] != messages[-2]["conversation_id"]
 
 
 def test_restore_waits_for_running_work(

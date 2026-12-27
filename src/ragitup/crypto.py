@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import hmac
 import os
 import secrets
 from pathlib import Path
@@ -19,6 +20,8 @@ class Vault:
     def __init__(self, secret: str) -> None:
         digest = hashlib.sha256(secret.encode()).digest()
         self._fernet = Fernet(base64.urlsafe_b64encode(digest))
+        # A key of its own, so nothing that was encrypted can pass as a signature.
+        self._signing_key = hmac.digest(digest, b"ragitup signature", "sha256")
 
     def encrypt(self, text: str) -> bytes:
         return self._fernet.encrypt(text.encode())
@@ -28,6 +31,12 @@ class Vault:
             return self._fernet.decrypt(data).decode()
         except InvalidToken as error:
             raise DecryptError from error
+
+    def sign(self, data: bytes) -> bytes:
+        return hmac.digest(self._signing_key, data, "sha256")
+
+    def is_signed(self, data: bytes, signature: bytes) -> bool:
+        return hmac.compare_digest(self.sign(data), signature)
 
 
 def masked(secret: str) -> str:

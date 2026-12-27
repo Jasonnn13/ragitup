@@ -8,7 +8,6 @@ A backup is a zip file:
   signature        shows that this installation, or one with the same key, made the file
 """
 
-import hashlib
 import json
 import logging
 import struct
@@ -26,7 +25,7 @@ import psycopg
 from psycopg.sql import SQL, Identifier
 
 from ragitup.backup.database import BackupError, load_tables, save_tables
-from ragitup.crypto import DecryptError, Vault
+from ragitup.crypto import Vault
 from ragitup.db import Connection, Row, newest_version, schema_version
 from ragitup.files import FilesUnavailable
 from ragitup.knowledge.service import MAX_FILE_BYTES, Tools, remove_files
@@ -157,7 +156,7 @@ def _opened(source: IO[bytes]) -> Iterator[tuple[ZipFile, dict[str, Any]]]:
 
 def _save_manifest(archive: ZipFile, vault: Vault, manifest: dict[str, Any]) -> None:
     archive.writestr(_MANIFEST, json.dumps(manifest))
-    archive.writestr(_SIGNATURE, vault.encrypt(_manifest_hash(archive)))
+    archive.writestr(_SIGNATURE, vault.sign(archive.read(_MANIFEST)))
 
 
 def _is_signed(archive: ZipFile, vault: Vault) -> bool:
@@ -166,14 +165,7 @@ def _is_signed(archive: ZipFile, vault: Vault) -> bool:
         return False
     with archive.open(_SIGNATURE) as file:
         signature = file.read(1000)
-    try:
-        return vault.decrypt(signature) == _manifest_hash(archive)
-    except DecryptError:
-        return False
-
-
-def _manifest_hash(archive: ZipFile) -> str:
-    return "backup:" + hashlib.sha256(archive.read(_MANIFEST)).hexdigest()
+    return vault.is_signed(archive.read(_MANIFEST), signature)
 
 
 def _lock_credentials(db: Connection) -> bool:

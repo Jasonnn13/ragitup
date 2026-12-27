@@ -17,8 +17,10 @@ CONVERSATION_SECONDS = 3600
 FIRST_RETRY = 5
 LAST_RETRY = 300
 
+# The generation of the data and the ID in it, because a restore gives IDs another meaning.
+Conversation = tuple[int, int]
 # Gets the assistant's ID, the conversation and the question. None means: do not reply.
-AnswerFunction = Callable[[int, int | None, str], tuple[str, int | None] | None]
+AnswerFunction = Callable[[int, Conversation | None, str], tuple[str, Conversation | None] | None]
 
 
 class Bot(discord.Client):
@@ -32,7 +34,7 @@ class Bot(discord.Client):
         self.state_text = "Connecting"
         self._assistant_id = assistant_id
         self._answer = answer
-        self._conversations: dict[tuple[int, int], tuple[int | None, float]] = {}
+        self._conversations: dict[tuple[int, int], tuple[Conversation | None, float]] = {}
 
     async def on_ready(self) -> None:
         self.state_text = f"Connected as {self.user}"

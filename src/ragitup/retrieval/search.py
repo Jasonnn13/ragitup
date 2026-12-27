@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from ragitup.db import Connection, Row
+from ragitup.db import Connection, Row, single
 from ragitup.forms import FormError, whole_number
 from ragitup.providers.models import Models
 from ragitup.retrieval.index import Index
@@ -19,6 +19,8 @@ class Settings:
 @dataclass(frozen=True)
 class Passage:
     chunk_id: int
+    # Changes with the text, unlike the chunk's own ID.
+    point_id: str
     document_id: int
     document_name: str
     text: str
@@ -26,6 +28,22 @@ class Passage:
     keyword_score: float
     # From the rerank model if there is one, otherwise the vector similarity.
     meaning_score: float
+
+
+@dataclass(frozen=True)
+class Search:
+    question: str
+    settings: Settings
+    # Passages with a higher revision were added or changed after this search.
+    newest_revision: int
+    # Everything that was scored, best first.
+    compared: list[Passage]
+
+    @property
+    def passages(self) -> list[Passage]:
+        """The passages that are good enough to use."""
+        good = [item for item in self.compared if item.score >= self.settings.threshold]
+        return good[: self.settings.top_n]
 
 
 def search_settings(
@@ -51,8 +69,9 @@ def search(
     knowledge_base_ids: list[int],
     question: str,
     settings: Settings,
-) -> list[Passage]:
-    """Find the passages that best match a question, best first."""
+) -> Search:
+    """Find the passages that best match a question."""
+    newest = single(db, "SELECT coalesce(max(revision), 0) AS revision FROM chunk")["revision"]
     vector_scores: dict[str, float] = {}
     for model, ids in _by_embedding_model(db, knowledge_base_ids).items():
         vector = models.embed(model, [question], "query")[0]
@@ -67,6 +86,7 @@ def search(
         keyword = keyword_score(words, row["text"]) if words else 0.0
         return Passage(
             chunk_id=row["id"],
+            point_id=row["point_id"],
             document_id=row["document_id"],
             document_name=row["name"],
             text=row["text"],
@@ -85,7 +105,7 @@ def search(
         scores = models.rerank(settings.rerank_model, question, texts)
         reranked = [passage(row, score) for (row, _), score in zip(best, scores, strict=True)]
         passages = sorted(reranked, key=lambda item: item.score, reverse=True)
-    return [item for item in passages if item.score >= settings.threshold][: settings.top_n]
+    return Search(question, settings, newest, passages)
 
 
 def _by_embedding_model(db: Connection, ids: list[int]) -> dict[str, list[int]]:

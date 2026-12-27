@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 
 from ragitup.db import Connection, Row, as_text, single
+from ragitup.explaining.store import save_search
+from ragitup.retrieval.search import Search
 
 KEPT_RUNS = 10
 
@@ -24,6 +26,7 @@ class Verdict:
     file_found: bool | None
     correct: bool | None
     reason: str
+    search: Search
 
 
 def list_tests(db: Connection, assistant_id: int) -> list[Row]:
@@ -140,6 +143,7 @@ def save_verdict(db: Connection, result_id: int, verdict: Verdict) -> None:
             " reason = %s WHERE id = %s",
             (verdict.answer, verdict.file_found, verdict.correct, verdict.reason, result_id),
         )
+        save_search(db, verdict.search, result_id=result_id)
         _end_if_complete(db, result_id)
 
 

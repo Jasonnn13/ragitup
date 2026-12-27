@@ -12,7 +12,7 @@ from ragitup.assistants import service as assistants
 from ragitup.assistants import store as conversations
 from ragitup.assistants.streaming import NOT_AVAILABLE
 from ragitup.crypto import DecryptError, Vault
-from ragitup.db import Connection, Database, Row
+from ragitup.db import Connection, Database, Row, generation
 from ragitup.forms import FormError, whole_number
 from ragitup.knowledge.service import Tools
 from ragitup.providers.client import ProviderError
@@ -102,6 +102,7 @@ def text_color(background: str) -> str:
 def ask(
     db: Connection,
     tools: Tools,
+    started: int,
     limit: RequestLimit,
     assistant_id: int,
     channel: str,
@@ -115,7 +116,7 @@ def ask(
         raise Unpublished
     if not limit.take(assistant_id, publication["hourly_limit"]):
         raise FormError("Too many questions were asked. Try again later.")
-    yield from assistants.ask(db, tools, assistant, channel, conversation_id, question)
+    yield from assistants.ask(db, tools, started, assistant, channel, conversation_id, question)
 
 
 def answer_in_discord(
@@ -129,7 +130,10 @@ def answer_in_discord(
     """Return the reply and its conversation, or None if the bot must stay silent."""
     try:
         with database.connection() as db:
-            for item in ask(db, tools, limit, assistant_id, "discord", conversation_id, question):
+            started = generation(db)
+            for item in ask(
+                db, tools, started, limit, assistant_id, "discord", conversation_id, question
+            ):
                 if not isinstance(item, str):
                     return _with_sources(db, item), item["conversation_id"]
     except (Unpublished, psycopg.IntegrityError):  # Also when it was deleted just now.

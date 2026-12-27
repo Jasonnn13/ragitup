@@ -9,7 +9,7 @@ from ragitup.assistants import store as conversations
 from ragitup.assistants.routes import Assistant, Rating, save_rating
 from ragitup.assistants.service import MAX_QUESTION
 from ragitup.assistants.streaming import answer_lines
-from ragitup.db import Connection, Row
+from ragitup.db import Connection, Row, generation
 from ragitup.forms import FormError
 from ragitup.knowledge.routes import ToolsDep
 from ragitup.publishing import service, store
@@ -70,6 +70,7 @@ def answer(
     conversation: Annotated[str, Form()] = "",
 ) -> Response:
     assistant_id = publication["assistant_id"]
+    started = generation(db)
     opened = conversations.find_conversation(db, assistant_id, conversation)
     if conversation and (opened is None or opened["channel"] != "web"):
         raise HTTPException(404)
@@ -78,7 +79,14 @@ def answer(
     lines = answer_lines(
         state.database,
         lambda own_db: service.ask(
-            own_db, tools, state.request_limit, assistant_id, "web", conversation_id, question
+            own_db,
+            tools,
+            started,
+            state.request_limit,
+            assistant_id,
+            "web",
+            conversation_id,
+            question,
         ),
         public=True,
     )

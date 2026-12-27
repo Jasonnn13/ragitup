@@ -86,6 +86,15 @@ def single(
     return row
 
 
+def generation(db: Connection) -> int:
+    """Return a number that changes when a restored backup replaces everything.
+
+    IDs from before that can then belong to something else.
+    """
+    number: int = single(db, "SELECT current_schema()::regnamespace::oid::bigint AS id")["id"]
+    return number
+
+
 def as_text(column: str) -> str:
     """Return SQL that shows a column with Unix time as text."""
     return f"to_char(to_timestamp({column}) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')"

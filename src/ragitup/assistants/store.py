@@ -2,8 +2,9 @@ import secrets
 from collections.abc import Mapping
 
 from ragitup.assistants.answering import Answer
-from ragitup.db import Connection, Row, as_text, single
+from ragitup.db import Connection, Row, as_text, generation, single
 from ragitup.explaining.store import save_search
+from ragitup.forms import FormError
 
 Value = str | int | float | None
 
@@ -165,16 +166,28 @@ def list_citations(db: Connection, message_id: int) -> list[Row]:
     ).fetchall()
 
 
+def check_generation(db: Connection, started: int) -> None:
+    if generation(db) != started:
+        raise FormError("A backup was restored just now. Open this page again and ask again.")
+
+
 def add_message(
     db: Connection,
+    started: int,
     assistant_id: int,
     channel: str,
     conversation_id: int | None,
     question: str,
     answer: Answer,
 ) -> int:
-    """Save a question with its answer, in a new conversation if none is given."""
+    """Save a question with its answer, in a new conversation if none is given.
+
+    Started is the generation of the data when the question was asked.
+    """
     with db.transaction():
+        # A restore needs this table for itself, so none can happen after the check.
+        db.execute("LOCK TABLE message IN ROW EXCLUSIVE MODE")
+        check_generation(db, started)
         if conversation_id is None:
             conversation_id = single(
                 db,

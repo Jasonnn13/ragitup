@@ -169,6 +169,7 @@ def test_every_channel_is_sent(traced: TestClient, outside: Outside) -> None:
 
 def test_visitor_who_leaves_early_is_recorded(traced: TestClient, outside: Outside) -> None:
     from ragitup.assistants import service, store
+    from ragitup.db import generation
 
     app: Any = traced.app
     outside.reply = lambda r: (
@@ -179,7 +180,9 @@ def test_visitor_who_leaves_early_is_recorded(traced: TestClient, outside: Outsi
     with app.state.database.connection() as db:
         row = store.get_assistant(db, 1)
         assert row is not None
-        answer: Any = service.ask(db, app.state.tools, row, "web", None, "How many vacation days?")
+        started = generation(db)
+        question = "How many vacation days?"
+        answer: Any = service.ask(db, app.state.tools, started, row, "web", None, question)
         assert next(answer) == "Yes "
     answer.close()
     whole, *_, last = spans(outside)

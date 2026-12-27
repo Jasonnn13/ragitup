@@ -7,7 +7,7 @@ from ragitup.accounts.routes import require_account
 from ragitup.assistants import prompts, service, store
 from ragitup.assistants.service import AssistantForm
 from ragitup.assistants.streaming import answer_lines
-from ragitup.db import Connection, Row
+from ragitup.db import Connection, Row, generation
 from ragitup.forms import FormError
 from ragitup.knowledge.routes import ToolsDep
 from ragitup.knowledge.service import Tools
@@ -84,6 +84,7 @@ def chat(
     conversation: Annotated[str, Form()] = "",
     preview: Annotated[bool, Form()] = False,
 ) -> Response:
+    started = generation(db)
     opened = _conversation(db, assistant, conversation)
     if opened and opened["channel"] != "dashboard":
         raise HTTPException(404)
@@ -91,7 +92,7 @@ def chat(
     lines = answer_lines(
         request.app.state.database,
         lambda own_db: service.ask(
-            own_db, tools, assistant, "dashboard", conversation_id, question
+            own_db, tools, started, assistant, "dashboard", conversation_id, question
         ),
         public=preview,
     )

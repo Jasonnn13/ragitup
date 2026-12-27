@@ -381,6 +381,29 @@ def test_too_large_parts_are_not_read(
     assert restore(client, content).status_code == 400
 
 
+def test_answer_from_before_a_restore_is_not_saved(
+    full: tuple[TestClient, Config], outside: Outside
+) -> None:
+    client, own = full
+    content = backup(client)
+    state = client.app.state  # type: ignore[attr-defined]
+    token = chat(client, "How many vacation days?")[-1]["conversation"]
+    model = Model()
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/completions"):
+            with state.database.connection() as db:
+                service.restore(db, state.tools, io.BytesIO(content))
+        return model(request)
+
+    outside.reply = reply
+    last = chat(client, "And in the first year?", token)[-1]
+    assert "A backup was restored just now." in last["error"]
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        saved = archive.read("tables/message").count(b"\n")
+    assert len(rows(own)["message"]) == saved
+
+
 def test_restore_waits_for_running_work(
     full: tuple[TestClient, Config], monkeypatch: pytest.MonkeyPatch
 ) -> None:

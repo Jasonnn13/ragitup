@@ -111,16 +111,21 @@ def save_keep_days(db: Connection, assistant_id: int, days: str) -> None:
 def ask(
     db: Connection,
     tools: Tools,
+    started: int,
     assistant: Row,
     channel: str,
     conversation_id: int | None,
     question: str,
 ) -> Iterator[str | Row]:
-    """Answer and save a question. Yield pieces of the answer, then the saved message."""
+    """Answer and save a question. Yield pieces of the answer, then the saved message.
+
+    Started is the generation of the data from before the conversation was looked up.
+    """
     question = question.strip()
     if not question or len(question) > MAX_QUESTION:
         raise FormError(f"Enter a question of 1 to {MAX_QUESTION:,} characters.")
     earlier = store.list_messages(db, conversation_id) if conversation_id else []
+    store.check_generation(db, started)
     if not earlier:  # Discord does not notice when a conversation was deleted.
         conversation_id = None
     history = [
@@ -152,6 +157,7 @@ def ask(
                         continue
                     message_id = store.add_message(
                         db,
+                        started,
                         assistant["id"],
                         channel,
                         conversation_id,

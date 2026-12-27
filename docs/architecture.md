@@ -201,10 +201,12 @@ A backup is one zip file with the rows of all tables, the files, the vectors and
 
 A restore goes through these steps:
 
-1. The file is read completely. If it is damaged, incomplete or from a newer version, nothing is changed.
-2. The background threads finish their current step and pause. If that takes longer than 10 seconds, the restore is refused.
-3. In one transaction, the tables are created in the version of the backup, the rows are loaded, and newer migrations are applied. The files and vectors are written before the transaction ends.
+1. The file is read completely. If it is damaged, incomplete or from a newer version, nothing is changed. The same applies if it names tables that the app does not have, or has no account.
+2. The background threads finish their current step and pause. If that takes longer than 10 seconds, the restore is refused. The Discord bots disconnect.
+3. In one transaction, the tables are created in the version of the backup, the rows are loaded, and newer migrations are applied. If the file is not signed with this installation's encryption key, the credentials are made unreadable, so the app asks for them again. The files and vectors are written before the transaction ends.
 4. Files and Qdrant entries of the old data are removed, interrupted work is started again, and the Discord bots connect again.
+
+An answer that was started before a restore is not saved, because its conversation number can belong to another conversation afterwards.
 
 If a migration is due when the app starts, it first saves the database in the same format under `backups/` in its data folder. There is one copy for each earlier version.
 
@@ -229,7 +231,7 @@ An assistant answers outside the dashboard only while it is published. Every que
 - **Uploads:** type and size are checked on the server, and the request size before anything is read. Reading a file has limits on pages, text and unpacked size. Files are never executed or served as web pages.
 - **Untrusted text:** document text could contain instructions aimed at the model. Assistants have no tools, so the worst result is a wrong answer. The rule to ignore requests in passages is always added to the system prompt. Answers are shown as plain text, never as HTML.
 - **Data sources:** a website source only fetches pages on the sitemap's own host, also after a redirect. The host's IP address is checked before every request and must be public, unless the host is allowed by name ([0017](decisions/0017-private-websites-must-be-allowed.md)). A website therefore cannot make the app read servers in the private network. A sync reads at most 2,000 pages, 5 MB for each web page and 60 seconds for each request.
-- **Backups:** only for signed-in people. The file is not encrypted, except for the credentials in it. A restored file can replace the account, so it has the same power as the admin.
+- **Backups:** only for signed-in people. The file is not encrypted, except for the credentials in it. A restore replaces the account, so only trusted files should be restored. A changed file cannot make the app send saved credentials to another address, because they are only restored from a file with a valid signature.
 - **Logs:** never contain keys, passwords, questions or answers. A provider's own error text appears only on dashboard pages, because it could repeat what was sent.
 
 ## Known limits

@@ -149,7 +149,9 @@ def _written_heading(text: str, kind: str, has_levels: bool) -> tuple[int, str]:
             if is_short and (not rest or not rest[0].islower()):
                 return level, text
             # "Article 5. The seller ..." is a heading and text in one line.
-            if not rest or rest[0] in ".:–—-":
+            # So is a paragraph like "Article 5 The seller ...". A shorter text can be one line
+            # of a sentence that only mentions the article.
+            if not rest or rest[0] in ".:–—-" or (rest[0].isupper() and len(text) > MAX_LINE):
                 return level, found[0]
     if is_short and (number := _NUMBER.match(text)):
         depth = number[1].count(".") + 1

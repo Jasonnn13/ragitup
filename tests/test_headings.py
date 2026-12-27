@@ -116,6 +116,20 @@ def test_laws_and_contracts_in_plain_text() -> None:
     ]
 
 
+def test_article_joined_with_its_text() -> None:
+    # Docling returns whole paragraphs, sometimes with the heading in the same one.
+    text = (
+        "The seller sends the goods within ten days after the order, " + "or later. " * 6 + "End."
+    )
+    blocks = looks(f"*CHAPTER I\nArticle 1 {text}\nArticle 2 {text}\n")
+    assert split(blocks, "laws") == [
+        f"CHAPTER I > Article 1\nArticle 1 {text}",
+        f"CHAPTER I > Article 2\nArticle 2 {text}",
+    ]
+    # A short line can be the middle of a sentence.
+    assert split(lines("As the rules in\nArticle 6 GDPR say, wait.\n"), "laws") is None
+
+
 def test_contents_and_steps_are_not_headings() -> None:
     text = "Chapter 1 Start ........ 3\nChapter 1 Start\n1. Press the button\n2. Wait\n"
     assert split(lines(text), "manual") == [

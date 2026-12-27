@@ -5,7 +5,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from starlette.background import BackgroundTask
 from starlette.datastructures import FormData, UploadFile
@@ -56,6 +56,14 @@ def download(request: Request, db: Db, tools: ToolsDep) -> Response:
     return FileResponse(path, filename=service.file_name(), background=remove)
 
 
+@router.get("/copies/{name}")
+def download_copy(request: Request, name: str) -> Response:
+    for copy in service.list_copies(_folder(request)):
+        if copy.name == name:
+            return FileResponse(copy, filename=name)
+    raise HTTPException(404)
+
+
 @router.post("/restore")
 def restore(
     request: Request, db: Db, tools: ToolsDep, form: Annotated[FormData, Depends(get_form)]
@@ -103,5 +111,11 @@ def _restore(
 
 
 def _page(request: Request, **context: Any) -> Response:
+    context["copies"] = [(copy.name, copy.stat()) for copy in service.list_copies(_folder(request))]
     status = 400 if "error" in context else 200
     return templates.TemplateResponse(request, "backup.html", context, status_code=status)
+
+
+def _folder(request: Request) -> Path:
+    folder: Path = request.app.state.config.data_dir / "backups"
+    return folder

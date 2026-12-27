@@ -18,11 +18,12 @@ from qdrant_client import QdrantClient
 from ragitup.backup import routes
 from ragitup.backup.database import save_tables
 from ragitup.config import Config
-from ragitup.db import Connection, Database, migrate, newest_version, open_database
+from ragitup.db import Connection, Database, migrate, newest_version, open_database, single
 from ragitup.main import create_app
 from ragitup.publishing.discord_bot import AnswerFunction
 from ragitup.retrieval.index import Index
 from tests.conftest import (
+    ADMIN,
     CONNECTION,
     FORM,
     LEAVE,
@@ -372,8 +373,45 @@ def test_backup_of_an_older_version_is_updated(database: Database, install: Inst
     assert max(row["version"] for row in after["migration"]) == newest_version()
 
 
+def test_database_is_copied_before_an_update(
+    config: Config, outside: Outside, index: Index, db: Connection
+) -> None:
+    migrate(db, last=1)
+    db.execute("INSERT INTO provider (kind, name, base_url) VALUES ('ollama', 'Before', 'x')")
+    for _ in range(2):
+        app = create_app(config, httpx.MockTransport(outside), index)
+        with TestClient(app, follow_redirects=False) as client:
+            client.post("/setup", data=ADMIN)
+            client.post("/login", data=ADMIN)
+            page = client.get("/backup").text
+            # Only the first start had something to update.
+            [link] = re.findall(r'href="(/backup/copies/[^"]+)"', page)
+            assert link.endswith("before-update-from-version-1.zip")
+            copy = client.get(link).content
+            assert client.get("/backup/copies/secret.key").status_code == 404
+            db.execute("DELETE FROM provider")
+            assert restore(client, copy).status_code == 200
+            assert single(db, "SELECT name FROM provider")["name"] == "Before"
+            db.execute("DELETE FROM account")
+
+
+def test_new_installation_makes_no_copy(admin: TestClient, config: Config) -> None:
+    assert "Copies made before updates" not in admin.get("/backup").text
+    assert not (config.data_dir / "backups").exists()
+
+
+def test_earlier_app_makes_no_copy_of_a_newer_database(
+    config: Config, outside: Outside, index: Index, db: Connection
+) -> None:
+    migrate(db)
+    db.execute("INSERT INTO migration VALUES (%s)", (newest_version() + 1,))
+    with TestClient(create_app(config, httpx.MockTransport(outside), index)):
+        assert not (config.data_dir / "backups").exists()
+
+
 def test_backup_needs_an_account(visitor: TestClient, admin: TestClient) -> None:
     admin.post("/logout")
     assert visitor.get("/backup").status_code == 303
     assert visitor.post("/backup/download").status_code == 303
+    assert visitor.get("/backup/copies/x.zip").status_code == 303
     assert restore(visitor, b"x").status_code == 303

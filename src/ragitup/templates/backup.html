@@ -21,6 +21,17 @@
         <button class="danger">Restore backup</button>
       </form>
     </section>
+    {% if copies %}
+    <section>
+      <h2>Copies made before updates</h2>
+      <p>If an update caused a problem, go back to the earlier version of the app and restore its copy there. These copies hold only the database. Files and the search stay as they are.</p>
+      <ul class="rows">
+        {% for name, details in copies %}
+        <li><a href="/backup/copies/{{ name }}">{{ name }}</a> <span class="soft">{{ details.st_mtime | day }}, {{ (details.st_size / 1024) | round(0, "ceil") | int }} KB</span></li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
   </div>
   <aside class="margin">
     <h2>Keep it safe</h2>

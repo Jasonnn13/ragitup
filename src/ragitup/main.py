@@ -18,6 +18,7 @@ from ragitup.accounts.service import SignInGuard
 from ragitup.assistants import routes as assistants
 from ragitup.assistants.cleaner import Cleaner
 from ragitup.backup import routes as backup
+from ragitup.backup.service import save_before_update
 from ragitup.config import Config
 from ragitup.crypto import open_vault
 from ragitup.db import migrate, open_database
@@ -76,6 +77,7 @@ def create_app(
             app.state.database = database
             # The database may still be starting.
             with database.connection(timeout=30) as db:
+                save_before_update(db, config.data_dir / "backups")
                 migrate(db)
                 copy_from_sqlite(db, config.data_dir / FILE)
                 restart_interrupted(db, int(time.time()))

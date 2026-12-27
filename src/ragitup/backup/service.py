@@ -24,7 +24,7 @@ import psycopg
 
 from ragitup.backup.database import BackupError, load_tables, save_tables
 from ragitup.crypto import DecryptError, Vault
-from ragitup.db import Connection, Row
+from ragitup.db import Connection, Row, newest_version, schema_version
 from ragitup.files import FilesUnavailable
 from ragitup.knowledge.service import Tools, remove_files
 from ragitup.retrieval.index import Entry, IndexUnavailable
@@ -34,6 +34,7 @@ logger = logging.getLogger(__name__)
 _MANIFEST = "manifest.json"
 _ID_BYTES = 16
 _BATCH = 128
+_BEFORE_UPDATE = "before-update-from-version-"
 
 
 @dataclass(frozen=True)
@@ -59,6 +60,30 @@ def save_backup(db: Connection, tools: Tools, target: Path) -> None:
         sizes = {base["id"]: _save_vectors(db, tools, archive, base) for base in bases}
         manifest |= {"app": "ragitup", "complete": True, "vector_sizes": sizes}
         archive.writestr(_MANIFEST, json.dumps(manifest))
+
+
+def save_before_update(db: Connection, folder: Path) -> None:
+    """Copy the database if a migration is about to change it. Files and vectors stay as they are.
+
+    A failed update is tried again on each start, so the copy of one version is replaced.
+    """
+    version = schema_version(db)
+    if version == 0 or version >= newest_version():
+        return
+    folder.mkdir(exist_ok=True)
+    unfinished = folder / "unfinished.zip"
+    with ZipFile(unfinished, "w") as archive, db.transaction():
+        db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        manifest = save_tables(db, archive) | {"app": "ragitup", "complete": False}
+        archive.writestr(_MANIFEST, json.dumps(manifest))
+    copy = unfinished.replace(folder / f"{_BEFORE_UPDATE}{version}.zip")
+    logger.warning("Copied the database to %s before the update", copy)
+
+
+def list_copies(folder: Path) -> list[Path]:
+    """Return the copies made before updates, newest first."""
+    copies = folder.glob(f"{_BEFORE_UPDATE}*.zip")
+    return sorted(copies, key=lambda path: path.stat().st_mtime, reverse=True)
 
 
 def restore(db: Connection, tools: Tools, source: IO[bytes]) -> Restored:

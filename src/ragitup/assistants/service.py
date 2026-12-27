@@ -1,3 +1,4 @@
+import re
 from collections.abc import Iterator
 from contextlib import closing
 
@@ -19,6 +20,8 @@ from ragitup.tracing.trace import Trace
 MAX_QUESTION = 2000
 # Older questions are left out, so a long conversation does not get more and more expensive.
 MAX_HISTORY = 6
+MAX_LANGUAGES = 5
+_LANGUAGE = re.compile(r"[^\W\d_](?:[^\W\d_]|[ ()-]){1,39}")
 TEXT_LIMITS = {
     "avatar": ("Picture", 16),
     "description": ("Description", 500),
@@ -51,6 +54,8 @@ class AssistantForm(BaseModel):
     empty_reply: str = ""
     show_citations: str = ""
     multi_turn: str = ""
+    find_keywords: str = ""
+    languages: str = ""
     threshold: str = ""
     keyword_weight: str = ""
     candidates: str = ""
@@ -76,7 +81,7 @@ NEW = AssistantForm(
 
 
 def form_of(db: Connection, assistant: Row) -> AssistantForm:
-    boxes = {"show_citations", "multi_turn", "rerank"}
+    boxes = {"show_citations", "multi_turn", "rerank", "find_keywords"}
     fields: dict[str, str | list[int]] = {
         name: ("on" if value else "") if name in boxes else "" if value is None else str(value)
         for name, value in dict(assistant).items()
@@ -201,11 +206,23 @@ def _checked(form: AssistantForm) -> dict[str, store.Value]:
         "frequency_penalty": optional_decimal("Frequency penalty", form.frequency_penalty, -2, 2),
         "show_citations": bool(form.show_citations),
         "multi_turn": bool(form.multi_turn),
+        "find_keywords": bool(form.find_keywords),
+        "languages": _languages(form.languages),
         "threshold": int(form.threshold),
         "keyword_weight": int(form.keyword_weight),
         "candidates": settings.candidates,
         "top_n": settings.top_n,
     }
+
+
+def _languages(text: str) -> str:
+    """Check the languages, because their names become part of a request to a model."""
+    names = list(dict.fromkeys(" ".join(name.split()) for name in text.split(",") if name.strip()))
+    if len(names) > MAX_LANGUAGES or not all(_LANGUAGE.fullmatch(name) for name in names):
+        raise FormError(
+            f"Enter up to {MAX_LANGUAGES} languages, separated by commas, like English, German."
+        )
+    return ", ".join(names)
 
 
 def _check_prompt(system_prompt: str, variables: str) -> None:

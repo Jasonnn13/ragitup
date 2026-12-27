@@ -86,10 +86,12 @@ def test_every_value_is_copied(old_file: Path, db: Connection) -> None:
                     row |= {"pdf_reader": "fast", "heading_level": 0, "combine_sections": True}
                     row |= {"skip_page_edges": False, "skip_contents": False}
                     row |= {"tables_apart": False, "table_context": 50}
+                    row |= {"name_weight": 0, "priority": 0, "part_size": 0}
                 if table == "document":
                     row["pages"] = ""
                 if table == "assistant":
                     row["keep_days"] = 0  # Newer too.
+                    row |= {"find_keywords": False, "languages": ""}
             copied = db.execute(f"SELECT * FROM {table} ORDER BY 1, 2").fetchall()  # noqa: S608
             assert rows
             assert copied == sorted(rows, key=lambda row: str(list(row.values())[:2])), table

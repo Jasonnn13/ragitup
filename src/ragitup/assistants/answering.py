@@ -43,8 +43,24 @@ def answer(
 
     settings = _search_settings(assistant, get_default_models(db).get("rerank"))
     search_question = search_question or question
+    keywords = ""
+    translations: list[str] = []
+    languages = [name.strip() for name in assistant["languages"].split(",") if name.strip()]
+    if assistant["find_keywords"] or languages:
+        request = prompts.help_messages(search_question, assistant["find_keywords"], languages)
+        reply = "".join(models.chat(model, request, {"temperature": 0}))
+        keywords, translations = prompts.read_help(reply, languages)
     with trace.step("Search", "retriever", search_question) as step:
-        found = search(db, index, models, knowledge_base_ids, search_question, settings)
+        found = search(
+            db,
+            index,
+            models,
+            knowledge_base_ids,
+            search_question,
+            settings,
+            translations,
+            keywords,
+        )
         passages = found.passages
         step.output = [
             {"document": item.document_name, "score": round(item.score, 3), "text": item.text}

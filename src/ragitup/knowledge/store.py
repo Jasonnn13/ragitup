@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from typing import Any
 
 from ragitup.db import Connection, Row, single
@@ -34,8 +35,8 @@ def add_knowledge_base(
             db,
             "INSERT INTO knowledge_base"
             " (name, embedding_model, parser, combine_sections, pdf_reader, skip_page_edges,"
-            " skip_contents, tables_apart)"
-            " VALUES (%s, %s, %s, %s, 'thorough', TRUE, TRUE, TRUE) RETURNING id",
+            " skip_contents, tables_apart, name_weight)"
+            " VALUES (%s, %s, %s, %s, 'thorough', TRUE, TRUE, TRUE, 10) RETURNING id",
             (name, embedding_model, parser, combine_sections),
         )["id"]
     return knowledge_base_id
@@ -51,7 +52,9 @@ def update_knowledge_base(
             " pdf_reader = %(pdf_reader)s, heading_level = %(heading_level)s,"
             " combine_sections = %(combine_sections)s, skip_page_edges = %(skip_page_edges)s,"
             " skip_contents = %(skip_contents)s, tables_apart = %(tables_apart)s,"
-            " table_context = %(table_context)s"
+            " table_context = %(table_context)s, part_size = %(part_size)s,"
+            " name_weight = %(name_weight)s,"
+            " priority = %(priority)s"
             " WHERE id = %(id)s",
             {**settings, "id": knowledge_base_id},
         )
@@ -116,7 +119,7 @@ def get_document(db: Connection, document_id: int) -> Row | None:
         db,
         "SELECT document.*, embedding_model, parser, chunk_size, overlap, delimiters,"
         " pdf_reader, heading_level, combine_sections, skip_page_edges, skip_contents,"
-        " tables_apart, table_context,"
+        " tables_apart, table_context, part_size, name_weight,"
         " knowledge_base.name AS knowledge_base_name"
         " FROM document JOIN knowledge_base ON knowledge_base.id = knowledge_base_id"
         " WHERE document.id = %s",
@@ -183,10 +186,19 @@ def delete_document(db: Connection, document_id: int) -> None:
         db.execute("DELETE FROM document WHERE id = %s", (document_id,))
 
 
+@dataclass(frozen=True)
+class NewChunk:
+    """A text with its entry in the search index, and the same for each of its parts."""
+
+    point_id: str
+    text: str
+    parts: list[tuple[str, str]]
+
+
 def replace_chunks(
-    db: Connection, document_id: int, chunks: list[tuple[str, str]], note: str | None = None
+    db: Connection, document_id: int, chunks: list[NewChunk], note: str | None = None
 ) -> bool:
-    """Swap in new (point ID, text) chunks and mark the document ready, with a note for people.
+    """Swap in new chunks and mark the document ready, with a note for people.
 
     Return False if the document was deleted in the meantime.
     """
@@ -199,9 +211,18 @@ def replace_chunks(
         db.execute("DELETE FROM chunk WHERE document_id = %s", (document_id,))
         db.cursor().executemany(
             "INSERT INTO chunk (document_id, position, point_id, text) VALUES (%s, %s, %s, %s)",
-            [(document_id, n, point_id, text) for n, (point_id, text) in enumerate(chunks, 1)],
+            [(document_id, n, chunk.point_id, chunk.text) for n, chunk in enumerate(chunks, 1)],
         )
+        _add_parts(db, chunks)
     return True
+
+
+def _add_parts(db: Connection, chunks: list[NewChunk]) -> None:
+    db.cursor().executemany(
+        "INSERT INTO chunk_part (point_id, chunk_id, text)"
+        " SELECT %s, id, %s FROM chunk WHERE point_id = %s",
+        [(point_id, text, chunk.point_id) for chunk in chunks for point_id, text in chunk.parts],
+    )
 
 
 def list_chunks(
@@ -225,7 +246,10 @@ def list_chunks(
 def get_chunk(db: Connection, chunk_id: int) -> Row | None:
     return _one(
         db,
-        "SELECT chunk.*, knowledge_base_id, embedding_model FROM chunk"
+        "SELECT chunk.*, document.name, kind, knowledge_base_id, embedding_model, part_size,"
+        " delimiters, name_weight, ARRAY(SELECT chunk_part.point_id FROM chunk_part"
+        " WHERE chunk_id = chunk.id) AS parts"
+        " FROM chunk"
         " JOIN document ON document.id = document_id"
         " JOIN knowledge_base ON knowledge_base.id = knowledge_base_id WHERE chunk.id = %s",
         (chunk_id,),
@@ -241,21 +265,24 @@ def count_chunks_before(db: Connection, chunk: Row) -> int:
     return count
 
 
-def add_chunk(db: Connection, document_id: int, point_id: str, text: str) -> None:
+def add_chunk(db: Connection, document_id: int, chunk: NewChunk) -> None:
     with db.transaction():
         db.execute(
             "INSERT INTO chunk (document_id, position, point_id, text)"
             " SELECT %s, coalesce(max(position), 0) + 1, %s, %s FROM chunk WHERE document_id = %s",
-            (document_id, point_id, text, document_id),
+            (document_id, chunk.point_id, chunk.text, document_id),
         )
+        _add_parts(db, [chunk])
 
 
-def update_chunk_text(db: Connection, chunk_id: int, point_id: str, text: str) -> None:
+def update_chunk_text(db: Connection, chunk_id: int, chunk: NewChunk) -> None:
     with db.transaction():
+        db.execute("DELETE FROM chunk_part WHERE chunk_id = %s", (chunk_id,))
         db.execute(
             "UPDATE chunk SET point_id = %s, text = %s, revision = DEFAULT WHERE id = %s",
-            (point_id, text, chunk_id),
+            (chunk.point_id, chunk.text, chunk_id),
         )
+        _add_parts(db, [chunk])
 
 
 def set_chunk_enabled(db: Connection, chunk_id: int, enabled: bool) -> None:

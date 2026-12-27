@@ -82,6 +82,12 @@
 
       <h2>Search</h2>
       {% include "search_fields.html" %}
+      <label class="check"><input type="checkbox" name="find_keywords" aria-describedby="keywords-help" {% if form.find_keywords %}checked{% endif %}> Find keywords in each question</label>
+      <small id="keywords-help">Also searches for the most important words and other words for them. Helps with long questions. Uses the answer model once more per question.</small>
+      <label>Languages of your files
+        <input name="languages" value="{{ form.languages }}" maxlength="200" placeholder="English, German" aria-describedby="languages-help">
+        <small id="languages-help">For people who ask in another language than the files are written in. Each question is translated into these first. Uses the answer model once more per question, but only once together with the keywords.</small>
+      </label>
       <label class="check"><input type="checkbox" name="rerank" {% if form.rerank %}checked{% endif %}> Use a ranking model{% if not defaults.rerank %}, if one is chosen{% endif %}</label>
       <label>Ranking model
         <select name="rerank_model">

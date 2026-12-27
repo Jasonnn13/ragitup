@@ -1,8 +1,11 @@
 import hashlib
 import logging
+import math
+import re
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from itertools import islice
 from pathlib import PurePath
 from typing import BinaryIO
 
@@ -94,6 +97,9 @@ def save_settings(
     skip_contents: str,
     tables_apart: str,
     table_context: str,
+    part_size: str,
+    name_weight: str,
+    priority: str,
 ) -> None:
     if parser not in PARSERS:
         raise FormError("Choose how files are split.")
@@ -102,6 +108,9 @@ def save_settings(
     ends = delimiters.split()
     if not ends or len(ends) > 20:
         raise FormError("Enter 1 to 20 places to split at, separated by spaces.")
+    small = whole_number("Small passages", part_size, 0, 1024)
+    if 0 < small < 20:  # Else one large file becomes millions of texts for the search model.
+        raise FormError("Small passages need at least 20 tokens. Enter 0 to turn them off.")
     settings: dict[str, str | int] = {
         "name": valid_name(name),
         "parser": parser,
@@ -115,6 +124,9 @@ def save_settings(
         "skip_contents": bool(skip_contents),
         "tables_apart": bool(tables_apart),
         "table_context": whole_number("Text around tables", table_context, 0, 500),
+        "part_size": small,
+        "name_weight": whole_number("File name weight", name_weight, 0, 50),
+        "priority": whole_number("Priority", priority, 0, 100),
     }
     try:
         store.update_knowledge_base(db, knowledge_base_id, settings)
@@ -256,9 +268,8 @@ def process_document(db: Connection, tools: Tools, document_id: int) -> None:
         if document["skip_contents"]:
             blocks = cleaning.without_contents(blocks)
         texts, note = _split(document, blocks)
-        entries = _entries(db, tools, model, document_id, texts)
+        chunks, entries = _embedded(db, tools, document, document_id, texts)
         tools.index.add(model, document["knowledge_base_id"], entries)
-        chunks = [(entry.point_id, entry.text) for entry in entries]
         saved = store.replace_chunks(db, document_id, chunks, note)
     except parsing.UnreadableFile as error:
         raise JobFailed(str(error), temporary=False) from error
@@ -275,35 +286,39 @@ def process_document(db: Connection, tools: Tools, document_id: int) -> None:
 
 def add_chunk(db: Connection, tools: Tools, document: Row, text: str) -> None:
     model = document["embedding_model"]
-    [entry] = _entries(db, tools, model, document["id"], [_valid_chunk(text)])
-    tools.index.add(model, document["knowledge_base_id"], [entry])
-    store.add_chunk(db, document["id"], entry.point_id, entry.text)
+    [new], entries = _embedded(db, tools, document, document["id"], [_valid_chunk(text)])
+    tools.index.add(model, document["knowledge_base_id"], entries)
+    store.add_chunk(db, document["id"], new)
 
 
 def edit_chunk(db: Connection, tools: Tools, chunk: Row, text: str) -> None:
     model = chunk["embedding_model"]
-    [entry] = _entries(db, tools, model, chunk["document_id"], [_valid_chunk(text)])
-    tools.index.add(model, chunk["knowledge_base_id"], [entry])
+    [new], entries = _embedded(db, tools, chunk, chunk["document_id"], [_valid_chunk(text)])
+    tools.index.add(model, chunk["knowledge_base_id"], entries)
     if not chunk["enabled"]:
-        tools.index.set_enabled(model, entry.point_id, False)
-    store.update_chunk_text(db, chunk["id"], entry.point_id, entry.text)
-    _clean_up(lambda: tools.index.remove_points(model, [chunk["point_id"]]))
+        tools.index.set_enabled(model, [entry.point_id for entry in entries], False)
+    store.update_chunk_text(db, chunk["id"], new)
+    _clean_up(lambda: tools.index.remove_points(model, _points(chunk)))
 
 
 def set_chunk_enabled(db: Connection, tools: Tools, chunk: Row, enabled: bool) -> None:
-    tools.index.set_enabled(chunk["embedding_model"], chunk["point_id"], enabled)
+    tools.index.set_enabled(chunk["embedding_model"], _points(chunk), enabled)
     store.set_chunk_enabled(db, chunk["id"], enabled)
 
 
 def delete_chunk(db: Connection, tools: Tools, chunk: Row) -> None:
-    tools.index.remove_points(chunk["embedding_model"], [chunk["point_id"]])
+    tools.index.remove_points(chunk["embedding_model"], _points(chunk))
     store.delete_chunk(db, chunk["id"])
+
+
+def _points(chunk: Row) -> list[str]:
+    return [chunk["point_id"], *chunk["parts"]]
 
 
 def _split(document: Row, blocks: list[parsing.Block]) -> tuple[list[str], str | None]:
     """Return the passages, and a note if the file was split in another way than chosen."""
     parser = document["parser"]
-    delimiters = [end.replace("\\n", "\n") for end in document["delimiters"].split()]
+    delimiters = chunking.read_delimiters(document["delimiters"])
     rules = chunking.Rules(
         document["chunk_size"],
         document["overlap"],
@@ -354,15 +369,51 @@ def _limited(texts: list[str]) -> list[str]:
     ]
 
 
-def _entries(
-    db: Connection, tools: Tools, model: str, document_id: int, texts: list[str]
-) -> list[Entry]:
-    models = providers.open_saved(db, tools.vault, tools.http)
-    vectors = models.embed(model, texts, "document")
-    return [
-        Entry(str(uuid.uuid4()), document_id, text, vector)
-        for text, vector in zip(texts, vectors, strict=True)
+def _embedded(
+    db: Connection, tools: Tools, settings: Row, document_id: int, texts: list[str]
+) -> tuple[list[store.NewChunk], list[Entry]]:
+    """Embed passages and their parts. The settings also have the name and kind of the file."""
+    parts = [
+        chunking.split_small(text, settings["part_size"], settings["delimiters"]) for text in texts
     ]
+    every = [*texts, *(part for of_one in parts for part in of_one)]
+    vectors = _vectors(db, tools, settings, every)
+    entries = [
+        Entry(str(uuid.uuid4()), document_id, text, vector, is_part=n >= len(texts))
+        for n, (text, vector) in enumerate(zip(every, vectors, strict=True))
+    ]
+    small = iter(entries[len(texts) :])
+    chunks = [
+        store.NewChunk(
+            whole.point_id,
+            whole.text,
+            [(entry.point_id, entry.text) for entry in islice(small, len(of_one))],
+        )
+        for whole, of_one in zip(entries, parts, strict=False)
+    ]
+    return chunks, entries
+
+
+def _vectors(db: Connection, tools: Tools, settings: Row, texts: list[str]) -> list[list[float]]:
+    models = providers.open_saved(db, tools.vault, tools.http)
+    model, weight = settings["embedding_model"], settings["name_weight"] / 100
+    name = _readable_name(settings["name"], settings["kind"])
+    if not weight or not name or not texts:
+        return models.embed(model, texts, "document")
+    about, *vectors = models.embed(model, [name, *texts], "document")
+    return [_mixed(about, vector, weight) for vector in vectors]
+
+
+def _readable_name(name: str, kind: str) -> str:
+    """Return "Travel policy" for "Travel_policy.pdf"."""
+    return " ".join(re.sub(rf"\.{kind}$", "", name, flags=re.IGNORECASE).replace("_", " ").split())
+
+
+def _mixed(name: list[float], text: list[float], weight: float) -> list[float]:
+    # Without this, a model whose vectors differ in length would change the weight.
+    name_part = weight / (math.hypot(*name) or 1)
+    text_part = (1 - weight) / (math.hypot(*text) or 1)
+    return [name_part * a + text_part * b for a, b in zip(name, text, strict=True)]
 
 
 def _clean_up(remove: Callable[[], None]) -> None:

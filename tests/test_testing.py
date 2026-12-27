@@ -108,6 +108,18 @@ def test_page_shows_how_many_requests_a_run_sends(assistant: TestClient, outside
     assert len(outside.requests) == 12
 
 
+def test_help_with_the_question_is_part_of_the_cost(
+    assistant: TestClient, outside: Outside
+) -> None:
+    outside.reply = Model()
+    add(assistant)
+    change(assistant, find_keywords="on", languages="German")
+    assert "A run sends 3 requests to the answer model" in words(assistant.get(TESTS).text)
+    outside.requests.clear()
+    run(assistant)
+    assert len(chat_requests(outside)) == 3
+
+
 def test_real_question_becomes_a_test(assistant: TestClient, outside: Outside) -> None:
     outside.reply = Model()
     last = chat(assistant, TEST["question"])[-1]

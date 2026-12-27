@@ -1,3 +1,4 @@
+import html
 import os
 import re
 import uuid
@@ -8,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from ragitup.config import Config
+from ragitup.db import Connection
 from ragitup.main import create_app
 from ragitup.retrieval.index import Entry, Index
 from ragitup.retrieval.keywords import important_words, keyword_score
@@ -152,6 +154,86 @@ def test_top_n_and_threshold_limit_the_results(two_passages: TestClient) -> None
     assert len(passages(ask(two_passages, "refunds", top_n="1"))) == 1
     assert "Nothing found" in ask(two_passages, "refunds", threshold="100")
     assert "Nothing found" in ask(two_passages, "zebra")
+
+
+def test_name_of_a_file_helps_to_find_its_passages(builder: TestClient) -> None:
+    builder.post("/knowledge/1/settings", data=SETTINGS)
+    upload(builder, "Parking_rules.txt", b"Get a card at reception.")
+    upload(builder, "Lunch.txt", b"Get a card at our canteen.")
+    question = "Parking rules?"
+    assert "Nothing found" in ask(builder, question, keyword_weight="0")
+    builder.post("/knowledge/1/settings", data={**SETTINGS, "name_weight": "40"})
+    builder.post("/knowledge/1/process")
+    wait_for_files(builder, 2)
+    page = ask(builder, question, keyword_weight="0")
+    assert passages(page) == ["Get a card at reception."]
+    # An edited passage still belongs to its file.
+    edited = {"action": "save", "text": "Ask our guard."}
+    assert builder.post("/passages/3", data=edited).status_code == 303
+    assert passages(ask(builder, question, keyword_weight="0")) == ["Ask our guard."]
+
+
+# One detail between a lot of other text, so the passage as a whole is about something else.
+DETAIL = "Badges expire after three years."
+LONG = " ".join([*HANDBOOK.values()][:10] + [DETAIL] + [*HANDBOOK.values()][10:20])
+
+
+@pytest.fixture
+def small_passages(builder: TestClient) -> TestClient:
+    upload(builder, "long.txt", LONG.encode())
+    assert "Nothing found" in ask(builder, "badges expire", keyword_weight="0")
+    form = {**SETTINGS, "chunk_size": "512", "part_size": "20"}
+    builder.post("/knowledge/1/settings", data=form)
+    builder.post("/knowledge/1/process")
+    wait_for_files(builder)
+    return builder
+
+
+def test_small_passage_finds_the_whole_one_around_it(small_passages: TestClient) -> None:
+    page = ask(small_passages, "badges expire", keyword_weight="0")
+    [found] = passages(page)
+    assert html.unescape(found) == LONG
+
+
+def test_small_passages_follow_changes_of_the_whole_one(
+    small_passages: TestClient, db: Connection, index: Index
+) -> None:
+    def points() -> list[str]:
+        return [row["point_id"] for row in db.execute("SELECT point_id FROM chunk_part")]
+
+    def finds(question: str) -> bool:
+        return "Nothing found" not in ask(small_passages, question, keyword_weight="0")
+
+    small_passages.post("/passages/2", data={"action": "disable"})
+    assert not finds("badges expire")
+    small_passages.post("/passages/2", data={"action": "enable"})
+    assert finds("badges expire")
+    before = points()
+    changed = LONG.replace(DETAIL, "Lockers are opened by Zelda.")
+    small_passages.post("/passages/2", data={"action": "save", "text": changed})
+    assert finds("lockers opened zelda")
+    assert not finds("badges expire")
+    assert index.vectors("1:acme/embed", before) == {}
+    after = points()
+    assert len(index.vectors("1:acme/embed", after)) == len(after) > 5
+    small_passages.post("/passages/2", data={"action": "delete"})
+    assert index.vectors("1:acme/embed", after) == {}
+
+
+def test_small_passages_find_at_least_as_much(search_client: TestClient) -> None:
+    text = "\n".join(answer.ljust(199) for answer in HANDBOOK.values())
+    upload(search_client, "handbook.txt", text.encode())
+    hits = {}
+    for size in ("0", "50"):
+        form = {**SETTINGS, "chunk_size": "200", "part_size": size}
+        search_client.post("/knowledge/1/settings", data=form)
+        search_client.post("/knowledge/1/process")
+        wait_for_files(search_client)
+        hits[size] = sum(
+            answer in "".join(passages(ask(search_client, question, top_n="1", threshold="0")))
+            for question, answer in HANDBOOK.items()
+        )
+    assert hits["50"] >= hits["0"], hits
 
 
 def test_question_made_of_common_words_still_works(two_passages: TestClient) -> None:

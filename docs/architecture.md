@@ -98,6 +98,7 @@ PostgreSQL is the source of truth:
 | `knowledge_base` | Name, embedding model, parsing and chunking settings |
 | `document` | File or synced page, its type, status and error. A synced page also has its source, its address, a hash of its text and a mark if the text is not processed yet |
 | `chunk` | Text, position in the document, enabled flag and the ID of its Qdrant entry |
+| `chunk_part` | Small parts of a chunk, each with a Qdrant entry of its own that leads to the chunk |
 | `assistant`, `assistant_knowledge_base` | Assistant settings, how many days conversations are kept, and the knowledge bases it may use |
 | `conversation`, `message` | Questions with their answers, an unanswered flag and a thumbs up or down. A conversation knows its channel, and has a random token with which a visitor continues it |
 | `citation` | The passages an answer refers to, with a copy of their text |
@@ -110,7 +111,7 @@ PostgreSQL is the source of truth:
 | `langfuse` | Address and keys of Langfuse, with the secret key encrypted. Empty while it is not connected |
 | `job` | Documents that still have to be processed. A row is deleted when its work ends |
 
-Qdrant has one collection for each connection and embedding model in use, because vector sizes differ between models. Each entry holds a chunk's embedding, its text for keyword search, and its knowledge base, document and enabled flag for filtering.
+Qdrant has one collection for each connection and embedding model in use, because vector sizes differ between models. Each entry holds a chunk's embedding, its text for keyword search, and its knowledge base, document and enabled flag for filtering. The entry of a small part is marked as one.
 
 Uploaded files and the text of synced pages are stored in one SeaweedFS bucket, named by document ID and never by their original file name. The app's own data folder holds only the encryption key, if none is set, copies of the database from before updates, and what is left of earlier versions.
 
@@ -120,7 +121,7 @@ Uploaded files and the text of synced pages are stored in one SeaweedFS bucket, 
 2. The worker reads the file as a list of blocks: lines, paragraphs, headings and table rows. A file with no text fails with a reason. With the thorough PDF reader, Docling reads PDFs in a program of its own ([0029](decisions/0029-docling-for-pdfs.md)).
 3. Repeated page headers and footers and tables of contents are left out, unless that is turned off ([0031](decisions/0031-leave-out-page-text.md)).
 4. The blocks are split into chunks in the way chosen for the knowledge base: by length, question, heading, table row or page, or not at all ([0030](decisions/0030-split-by-kind-of-document.md)). Chunk size is in tokens, estimated as four characters each. A file without headings or tables is split by length, and the file list says so. A long table gets chunks of its own, each with the column names.
-5. Chunks are sent to the embedding model in batches.
+5. Chunks are sent to the embedding model in batches. If the knowledge base has a size for small passages, their parts are sent too ([0032](decisions/0032-search-small-passages-too.md)). The vector of the file name is mixed into each one with the file name weight.
 6. The new entries are written to Qdrant.
 7. One database transaction replaces the document's old chunks with the new ones and marks it "ready".
 8. The old Qdrant entries are deleted.
@@ -150,13 +151,14 @@ The time of the next sync is set when a sync starts, so a request made during a 
 ## How a question is answered
 
 1. For a follow-up question, multi-turn optimization can rewrite it to stand on its own. This is one extra call to the LLM. Up to six earlier questions of the conversation are taken into account.
-2. The question is embedded with the model of each assigned knowledge base.
-3. Qdrant returns candidates from a keyword search and a vector search, filtered to enabled chunks in those knowledge bases. The app then checks them against PostgreSQL.
-4. Both scores are scaled from 0 to 1 and combined: `keyword weight × keyword score + (1 − keyword weight) × vector score`. If a rerank model is set, its score replaces the vector score.
-5. Chunks below the similarity threshold are dropped, and the best Top N are kept.
-6. If nothing is left, the configured reply is returned without calling the LLM, and the question is marked as unanswered.
-7. Otherwise the numbered chunks go into the system prompt and the LLM's answer is streamed back ([0012](decisions/0012-stream-answers-as-json-lines.md)). If the LLM finds no answer in the chunks, the configured reply is given as in step 6 ([0013](decisions/0013-model-marks-missing-answers.md)).
-8. Citation numbers that do not match a supplied chunk are removed, and the message is saved with its sources. An answer that fails halfway is not saved.
+2. If the assistant is set up that way, the LLM gives keywords for the question and translates it, in one extra call ([0033](decisions/0033-help-with-the-question.md)).
+3. The question and its translations are embedded with the model of each assigned knowledge base.
+4. Qdrant returns candidates from a keyword search and a vector search, filtered to enabled chunks in those knowledge bases. The app then checks them against PostgreSQL, and replaces small parts by the chunks they belong to.
+5. Both scores are scaled from 0 to 1 and combined: `keyword weight × keyword score + (1 − keyword weight) × vector score`. If a rerank model is set, its score replaces the vector score.
+6. Chunks below the similarity threshold are dropped, and the best Top N are kept. The priority of a knowledge base is added only to put them in order, so it never makes a bad chunk good enough.
+7. If nothing is left, the configured reply is returned without calling the LLM, and the question is marked as unanswered.
+8. Otherwise the numbered chunks go into the system prompt and the LLM's answer is streamed back ([0012](decisions/0012-stream-answers-as-json-lines.md)). If the LLM finds no answer in the chunks, the configured reply is given as in step 7 ([0013](decisions/0013-model-marks-missing-answers.md)).
+9. Citation numbers that do not match a supplied chunk are removed, and the message is saved with its sources. An answer that fails halfway is not saved.
 
 If Langfuse is connected, the steps above are recorded with their texts, models and times. After the answer, a background thread sends them ([0020](decisions/0020-langfuse-over-opentelemetry.md)). A conversation is named by its number there, because its token would let someone continue it.
 

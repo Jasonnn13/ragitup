@@ -40,6 +40,8 @@ from tests.conftest import (
     wait_for_files,
 )
 from tests.test_assistants import chat
+from tests.test_knowledge import SETTINGS
+from tests.test_search import DETAIL, LONG
 from tests.test_testing import Model, add, run
 
 SECRET = "a-secret-key-with-at-least-32-characters"
@@ -209,6 +211,22 @@ def test_backup_works_in_an_empty_installation(
     fresh.post("/documents/2/process")
     assert "Failed" not in wait_for_files(fresh, 2)
     assert fresh.post("/knowledge", data={"name": "New"}).headers["location"] == "/knowledge/3"
+
+
+def test_small_passages_are_in_the_backup(
+    full: tuple[TestClient, Config], install: Install
+) -> None:
+    client, _ = full
+    client.post("/knowledge/2/settings", data={**SETTINGS, "chunk_size": "512", "part_size": "20"})
+    client.post("/knowledge/2/files", files={"files": ("long.txt", LONG.encode())})
+    wait_for_files(client, 2)
+    copy, _ = install(secret_key=SECRET)
+    page = restore(copy, backup(client)).text
+    copy.post("/login", data=OTHER_ADMIN)
+    assert "were not in the search" not in page
+    form = {"threshold": "20", "keyword_weight": "0", "candidates": "64", "top_n": "8"}
+    found = copy.post("/knowledge/2/test", data={**form, "question": "badges expire"}).text
+    assert DETAIL in found
 
 
 def test_restore_replaces_what_is_there(

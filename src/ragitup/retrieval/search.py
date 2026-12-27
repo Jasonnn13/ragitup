@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from ragitup.db import Connection, Row, single
@@ -32,6 +33,7 @@ class Passage:
 
 @dataclass(frozen=True)
 class Search:
+    # With its translations and keywords, if there are any, each on a line.
     question: str
     settings: Settings
     # Passages with a higher revision were added or changed after this search.
@@ -69,26 +71,35 @@ def search(
     knowledge_base_ids: list[int],
     question: str,
     settings: Settings,
+    translations: Sequence[str] = (),
+    keywords: str = "",
 ) -> Search:
-    """Find the passages that best match a question."""
+    """Find the passages that best match a question.
+
+    A passage only has to match the question, one of its translations or the keywords. The
+    keywords are only compared with the words of a passage, not with its meaning.
+    """
+    questions = [question, *translations]
     newest = single(db, "SELECT coalesce(max(revision), 0) AS revision FROM chunk")["revision"]
     vector_scores: dict[str, float] = {}
     with_parts = _with_parts(db, knowledge_base_ids)
     for model, ids in _by_embedding_model(db, knowledge_base_ids).items():
-        vector = models.embed(model, [question], "query")[0]
-        vector_scores |= index.find(model, ids, question, vector, settings.candidates)
-        if divided := [item for item in ids if item in with_parts]:
-            vector_scores |= index.find(
-                model, divided, question, vector, settings.candidates, parts=True
-            )
+        divided = [item for item in ids if item in with_parts]
+        for text, vector in zip(questions, models.embed(model, questions, "query"), strict=True):
+            wanted = f"{text} {keywords}".strip()
+            near = index.find(model, ids, wanted, vector, settings.candidates)
+            if divided:
+                near |= index.find(model, divided, wanted, vector, settings.candidates, parts=True)
+            for point_id, score in near.items():
+                vector_scores[point_id] = max(score, vector_scores.get(point_id, 0.0))
 
-    words = important_words(question)
+    word_sets = [found for text in (*questions, keywords) if (found := important_words(text))]
     # A question like "what is it?" has no important words, so only its meaning counts.
-    weight = settings.keyword_weight if words else 0.0
+    weight = settings.keyword_weight if word_sets else 0.0
 
     def passage(row: Row, meaning: float) -> Passage:
         meaning = min(max(meaning, 0.0), 1.0)
-        keyword = keyword_score(words, row["text"]) if words else 0.0
+        keyword = max((keyword_score(words, row["text"]) for words in word_sets), default=0.0)
         return Passage(
             chunk_id=row["id"],
             point_id=row["point_id"],
@@ -108,11 +119,12 @@ def search(
     best = best[: settings.candidates]
     if settings.rerank_model and best:
         texts = [item.text for _, item in best]
-        scores = models.rerank(settings.rerank_model, question, texts)
+        scores = models.rerank(settings.rerank_model, "\n".join(questions), texts)
         best = _in_order(
             [(row, passage(row, score)) for (row, _), score in zip(best, scores, strict=True)]
         )
-    return Search(question, settings, newest, [item for _, item in best])
+    searched = "\n".join(filter(None, (*questions, keywords)))
+    return Search(searched, settings, newest, [item for _, item in best])
 
 
 def _in_order(found: list[tuple[Row, Passage]]) -> list[tuple[Row, Passage]]:

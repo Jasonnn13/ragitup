@@ -91,6 +91,7 @@ def test_every_value_is_copied(old_file: Path, db: Connection) -> None:
                     row["pages"] = ""
                 if table == "assistant":
                     row["keep_days"] = 0  # Newer too.
+                    row |= {"find_keywords": False, "languages": ""}
             copied = db.execute(f"SELECT * FROM {table} ORDER BY 1, 2").fetchall()  # noqa: S608
             assert rows
             assert copied == sorted(rows, key=lambda row: str(list(row.values())[:2])), table

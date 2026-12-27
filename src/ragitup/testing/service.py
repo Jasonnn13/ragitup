@@ -66,8 +66,9 @@ def save_test(db: Connection, assistant_id: int, test_id: int | None, form: Ques
 def cost_of_run(db: Connection, assistant: Row, tests: int) -> Cost:
     defaults = get_default_models(db)
     reranks = bool(assistant["rerank"] and (assistant["rerank_model"] or defaults.get("rerank")))
+    helps = bool(assistant["find_keywords"] or assistant["languages"])
     return Cost(
-        answer=2 * tests,  # One to answer, one to judge.
+        answer=(2 + helps) * tests,  # One to answer, one to judge.
         search=(store.count_search_models(db, assistant["id"]) + reranks) * tests,
         free_model="free" in (assistant["llm"] or defaults.get("llm", "")),
     )

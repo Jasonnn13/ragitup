@@ -27,7 +27,13 @@
           </div>
         </details>
         {% endif %}
-        {% if result.test_id %}<p><a href="/assistants/{{ assistant.id }}/tests/{{ result.test_id }}">Change this test</a></p>{% endif %}
+        {% set why = result.correct is not none and not result.correct %}
+        {% if why or result.test_id %}
+        <p class="actions">
+          {% if why %}<a href="/assistants/{{ assistant.id }}/tests/results/{{ result.id }}/why">Why is this answer bad?</a>{% endif %}
+          {% if result.test_id %}<a href="/assistants/{{ assistant.id }}/tests/{{ result.test_id }}">Change this test</a>{% endif %}
+        </p>
+        {% endif %}
       </li>
       {% endfor %}
     </ul>

@@ -124,7 +124,7 @@ def list_messages(db: Connection, conversation_id: int) -> list[Row]:
 
 def find_message(db: Connection, assistant_id: int, message_id: int) -> Row | None:
     row: Row | None = db.execute(
-        "SELECT message.* FROM message"
+        "SELECT message.*, token FROM message"
         " JOIN conversation ON conversation.id = conversation_id"
         " WHERE message.id = %s AND assistant_id = %s",
         (message_id, assistant_id),

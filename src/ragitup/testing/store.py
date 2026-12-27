@@ -194,6 +194,15 @@ def list_verdicts(db: Connection, assistant_id: int) -> list[Row]:
     ).fetchall()
 
 
+def get_result(db: Connection, assistant_id: int, result_id: int) -> Row | None:
+    row: Row | None = db.execute(
+        "SELECT test_result.* FROM test_result JOIN test_run ON test_run.id = run_id"
+        " WHERE test_result.id = %s AND assistant_id = %s",
+        (result_id, assistant_id),
+    ).fetchone()
+    return row
+
+
 def list_results(db: Connection, run_id: int) -> list[Row]:
     """Return the results of a run, wrong ones first, each with the verdict of the run before."""
     return db.execute(

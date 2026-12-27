@@ -154,6 +154,23 @@ def test_top_n_and_threshold_limit_the_results(two_passages: TestClient) -> None
     assert "Nothing found" in ask(two_passages, "zebra")
 
 
+def test_name_of_a_file_helps_to_find_its_passages(builder: TestClient) -> None:
+    builder.post("/knowledge/1/settings", data=SETTINGS)
+    upload(builder, "Parking_rules.txt", b"Get a card at reception.")
+    upload(builder, "Lunch.txt", b"Get a card at our canteen.")
+    question = "Parking rules?"
+    assert "Nothing found" in ask(builder, question, keyword_weight="0")
+    builder.post("/knowledge/1/settings", data={**SETTINGS, "name_weight": "40"})
+    builder.post("/knowledge/1/process")
+    wait_for_files(builder, 2)
+    page = ask(builder, question, keyword_weight="0")
+    assert passages(page) == ["Get a card at reception."]
+    # An edited passage still belongs to its file.
+    edited = {"action": "save", "text": "Ask our guard."}
+    assert builder.post("/passages/3", data=edited).status_code == 303
+    assert passages(ask(builder, question, keyword_weight="0")) == ["Ask our guard."]
+
+
 def test_question_made_of_common_words_still_works(two_passages: TestClient) -> None:
     assert len(passages(ask(two_passages, "what is it?", threshold="0"))) == 2
 

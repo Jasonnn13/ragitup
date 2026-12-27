@@ -1,5 +1,7 @@
 import hashlib
 import logging
+import math
+import re
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -94,6 +96,8 @@ def save_settings(
     skip_contents: str,
     tables_apart: str,
     table_context: str,
+    name_weight: str,
+    priority: str,
 ) -> None:
     if parser not in PARSERS:
         raise FormError("Choose how files are split.")
@@ -115,6 +119,8 @@ def save_settings(
         "skip_contents": bool(skip_contents),
         "tables_apart": bool(tables_apart),
         "table_context": whole_number("Text around tables", table_context, 0, 500),
+        "name_weight": whole_number("File name weight", name_weight, 0, 50),
+        "priority": whole_number("Priority", priority, 0, 100),
     }
     try:
         store.update_knowledge_base(db, knowledge_base_id, settings)
@@ -256,7 +262,7 @@ def process_document(db: Connection, tools: Tools, document_id: int) -> None:
         if document["skip_contents"]:
             blocks = cleaning.without_contents(blocks)
         texts, note = _split(document, blocks)
-        entries = _entries(db, tools, model, document_id, texts)
+        entries = _entries(db, tools, document, document_id, texts)
         tools.index.add(model, document["knowledge_base_id"], entries)
         chunks = [(entry.point_id, entry.text) for entry in entries]
         saved = store.replace_chunks(db, document_id, chunks, note)
@@ -275,14 +281,14 @@ def process_document(db: Connection, tools: Tools, document_id: int) -> None:
 
 def add_chunk(db: Connection, tools: Tools, document: Row, text: str) -> None:
     model = document["embedding_model"]
-    [entry] = _entries(db, tools, model, document["id"], [_valid_chunk(text)])
+    [entry] = _entries(db, tools, document, document["id"], [_valid_chunk(text)])
     tools.index.add(model, document["knowledge_base_id"], [entry])
     store.add_chunk(db, document["id"], entry.point_id, entry.text)
 
 
 def edit_chunk(db: Connection, tools: Tools, chunk: Row, text: str) -> None:
     model = chunk["embedding_model"]
-    [entry] = _entries(db, tools, model, chunk["document_id"], [_valid_chunk(text)])
+    [entry] = _entries(db, tools, chunk, chunk["document_id"], [_valid_chunk(text)])
     tools.index.add(model, chunk["knowledge_base_id"], [entry])
     if not chunk["enabled"]:
         tools.index.set_enabled(model, entry.point_id, False)
@@ -355,14 +361,33 @@ def _limited(texts: list[str]) -> list[str]:
 
 
 def _entries(
-    db: Connection, tools: Tools, model: str, document_id: int, texts: list[str]
+    db: Connection, tools: Tools, settings: Row, document_id: int, texts: list[str]
 ) -> list[Entry]:
+    """Embed passages. The settings also have the name and kind of the file."""
     models = providers.open_saved(db, tools.vault, tools.http)
-    vectors = models.embed(model, texts, "document")
+    model, weight = settings["embedding_model"], settings["name_weight"] / 100
+    name = _readable_name(settings["name"], settings["kind"])
+    if weight and name and texts:
+        about, *vectors = models.embed(model, [name, *texts], "document")
+        vectors = [_mixed(about, vector, weight) for vector in vectors]
+    else:
+        vectors = models.embed(model, texts, "document")
     return [
         Entry(str(uuid.uuid4()), document_id, text, vector)
         for text, vector in zip(texts, vectors, strict=True)
     ]
+
+
+def _readable_name(name: str, kind: str) -> str:
+    """Return "Travel policy" for "Travel_policy.pdf"."""
+    return " ".join(re.sub(rf"\.{kind}$", "", name, flags=re.IGNORECASE).replace("_", " ").split())
+
+
+def _mixed(name: list[float], text: list[float], weight: float) -> list[float]:
+    # Without this, a model whose vectors differ in length would change the weight.
+    name_part = weight / (math.hypot(*name) or 1)
+    text_part = (1 - weight) / (math.hypot(*text) or 1)
+    return [name_part * a + text_part * b for a, b in zip(name, text, strict=True)]
 
 
 def _clean_up(remove: Callable[[], None]) -> None:

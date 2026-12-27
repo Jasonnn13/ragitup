@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from ragitup.assistants import prompts
 from tests.conftest import FORM, LEAVE, Outside, chat_events, openrouter, wait_for_files
+from tests.test_knowledge import SETTINGS
 
 SALARY = b"The salary of the director is secret."
 UNANSWERED = "/assistants/1/questions?unanswered=1"
@@ -116,6 +117,28 @@ def test_assistant_never_uses_knowledge_it_was_not_given(
     change(assistant, threshold="0", knowledge=["1", "2"])
     chat(assistant, question)
     assert SALARY.decode() in str(chat_requests(outside))
+
+
+def test_priority_puts_good_passages_first_but_not_bad_ones(
+    assistant: TestClient, outside: Outside
+) -> None:
+    assistant.post("/knowledge", data={"name": "Rules"})
+    files = [("files", ("days.txt", b"Vacation days must be used by March."))]
+    files.append(("files", ("dogs.txt", b"Dogs may come on Fridays.")))
+    assistant.post("/knowledge/2/files", files=files)
+    wait_for_files(assistant, 2)
+    change(assistant, knowledge=["1", "2"], rerank="")
+
+    def given() -> str:
+        outside.requests.clear()
+        chat(assistant, "How many vacation days does every employee have?")
+        return str(chat_requests(outside)[0]["messages"][0]["content"])
+
+    assert given().index("leave.txt") < given().index("days.txt")
+    form = {**SETTINGS, "name": "Rules", "priority": "100"}
+    assert assistant.post("/knowledge/2/settings", data=form).status_code == 303
+    assert given().index("days.txt") < given().index("leave.txt")
+    assert "dogs.txt" not in given()
 
 
 def test_answer_text_cannot_add_html(assistant: TestClient, outside: Outside) -> None:

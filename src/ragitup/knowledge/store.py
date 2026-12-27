@@ -34,8 +34,8 @@ def add_knowledge_base(
             db,
             "INSERT INTO knowledge_base"
             " (name, embedding_model, parser, combine_sections, pdf_reader, skip_page_edges,"
-            " skip_contents, tables_apart)"
-            " VALUES (%s, %s, %s, %s, 'thorough', TRUE, TRUE, TRUE) RETURNING id",
+            " skip_contents, tables_apart, name_weight)"
+            " VALUES (%s, %s, %s, %s, 'thorough', TRUE, TRUE, TRUE, 10) RETURNING id",
             (name, embedding_model, parser, combine_sections),
         )["id"]
     return knowledge_base_id
@@ -51,7 +51,8 @@ def update_knowledge_base(
             " pdf_reader = %(pdf_reader)s, heading_level = %(heading_level)s,"
             " combine_sections = %(combine_sections)s, skip_page_edges = %(skip_page_edges)s,"
             " skip_contents = %(skip_contents)s, tables_apart = %(tables_apart)s,"
-            " table_context = %(table_context)s"
+            " table_context = %(table_context)s, name_weight = %(name_weight)s,"
+            " priority = %(priority)s"
             " WHERE id = %(id)s",
             {**settings, "id": knowledge_base_id},
         )
@@ -116,7 +117,7 @@ def get_document(db: Connection, document_id: int) -> Row | None:
         db,
         "SELECT document.*, embedding_model, parser, chunk_size, overlap, delimiters,"
         " pdf_reader, heading_level, combine_sections, skip_page_edges, skip_contents,"
-        " tables_apart, table_context,"
+        " tables_apart, table_context, name_weight,"
         " knowledge_base.name AS knowledge_base_name"
         " FROM document JOIN knowledge_base ON knowledge_base.id = knowledge_base_id"
         " WHERE document.id = %s",
@@ -225,7 +226,8 @@ def list_chunks(
 def get_chunk(db: Connection, chunk_id: int) -> Row | None:
     return _one(
         db,
-        "SELECT chunk.*, knowledge_base_id, embedding_model FROM chunk"
+        "SELECT chunk.*, document.name, kind, knowledge_base_id, embedding_model, name_weight"
+        " FROM chunk"
         " JOIN document ON document.id = document_id"
         " JOIN knowledge_base ON knowledge_base.id = knowledge_base_id WHERE chunk.id = %s",
         (chunk_id,),

@@ -96,16 +96,23 @@ def search(
         )
 
     rows = _current_chunks(db, knowledge_base_ids, list(vector_scores))
-    found = {row["id"]: (row, passage(row, vector_scores[row["point_id"]])) for row in rows}
-    best = sorted(found.values(), key=lambda item: item[1].score, reverse=True)
+    best = _in_order([(row, passage(row, vector_scores[row["point_id"]])) for row in rows])
     best = best[: settings.candidates]
-    passages = [item for _, item in best]
-    if settings.rerank_model and passages:
-        texts = [item.text for item in passages]
+    if settings.rerank_model and best:
+        texts = [item.text for _, item in best]
         scores = models.rerank(settings.rerank_model, question, texts)
-        reranked = [passage(row, score) for (row, _), score in zip(best, scores, strict=True)]
-        passages = sorted(reranked, key=lambda item: item.score, reverse=True)
-    return Search(question, settings, newest, passages)
+        best = _in_order(
+            [(row, passage(row, score)) for (row, _), score in zip(best, scores, strict=True)]
+        )
+    return Search(question, settings, newest, [item for _, item in best])
+
+
+def _in_order(found: list[tuple[Row, Passage]]) -> list[tuple[Row, Passage]]:
+    """Put the best first. The priority of a knowledge base counts here, but not in the score.
+
+    So it never turns a bad passage into one that is good enough.
+    """
+    return sorted(found, key=lambda item: item[1].score + item[0]["priority"] / 100, reverse=True)
 
 
 def _by_embedding_model(db: Connection, ids: list[int]) -> dict[str, list[int]]:
@@ -121,8 +128,9 @@ def _current_chunks(
 ) -> list[Row]:
     """Keep only entries that the database still knows, so outdated ones are never shown."""
     return db.execute(
-        "SELECT chunk.id, chunk.point_id, chunk.text, document_id, document.name"
+        "SELECT chunk.id, chunk.point_id, chunk.text, document_id, document.name, priority"
         " FROM chunk JOIN document ON document.id = document_id"
+        " JOIN knowledge_base ON knowledge_base.id = knowledge_base_id"
         " WHERE enabled AND knowledge_base_id = ANY(%s) AND point_id = ANY(%s)",
         (knowledge_base_ids, point_ids),
     ).fetchall()

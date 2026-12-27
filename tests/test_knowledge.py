@@ -37,6 +37,8 @@ SETTINGS = {
     "heading_level": "0",
     "combine_sections": "on",
     "table_context": "0",
+    "name_weight": "0",
+    "priority": "0",
 }
 RULES = b"Refunds are paid within 14 days.\nThe office opens at nine."
 
@@ -89,6 +91,8 @@ def test_rename(builder: TestClient) -> None:
         {"pdf_reader": "magic"},
         {"heading_level": "7"},
         {"table_context": "501"},
+        {"name_weight": "51"},
+        {"priority": "101"},
         {"name": ""},
     ],
 )

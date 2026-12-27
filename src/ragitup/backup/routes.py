@@ -83,8 +83,9 @@ def restore(
     notices = ["Everything is restored. Sign in with the account from the backup."]
     if restored.locked:
         notices.append(
-            "The saved API keys and tokens cannot be read, because they were encrypted with another"
-            " key. Enter them again, or start the app with the RAGITUP_SECRET_KEY of that time."
+            "The saved API keys and tokens were not restored, because the backup was made with"
+            " another encryption key or was changed. Enter them again, or start the app with the"
+            " RAGITUP_SECRET_KEY of that time and restore the backup again."
         )
     if restored.missing:
         notices.append(
@@ -104,9 +105,9 @@ def _restore(
         # Otherwise work that began with the old data could change the new data.
         for loop in (state.worker, state.syncer, state.tester, state.cleaner):
             paused.enter_context(loop.paused(PATIENCE))
+        paused.enter_context(state.bots.disconnected())
         restored = service.restore(db, tools, file.file)
         restart_interrupted(db, int(time.time()))
-        state.bots.restart()
     return restored
 
 

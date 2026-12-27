@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import io
 import json
 import re
@@ -15,7 +16,8 @@ from fastapi.testclient import TestClient
 from psycopg.sql import SQL, Identifier
 from qdrant_client import QdrantClient
 
-from ragitup.backup import routes
+from ragitup.accounts.service import create_admin
+from ragitup.backup import routes, service
 from ragitup.backup.database import save_tables
 from ragitup.config import Config
 from ragitup.db import Connection, Database, migrate, newest_version, open_database, single
@@ -257,7 +259,7 @@ def test_other_encryption_key_is_explained(
 ) -> None:
     fresh, _ = install()
     page = restore(fresh, backup(full[0])).text
-    assert "The saved API keys and tokens cannot be read" in page
+    assert "The saved API keys and tokens were not restored" in page
     fresh.post("/login", data=OTHER_ADMIN)
     assert fresh.get("/models").status_code == 200
 
@@ -316,6 +318,67 @@ def test_unusable_files_change_nothing(full: tuple[TestClient, Config]) -> None:
     assert "Confirm that" in unconfirmed.text
     assert client.post("/backup/restore").status_code == 400
     assert rows(own) == before
+
+
+def test_backup_may_only_name_tables_of_the_app(full: tuple[TestClient, Config]) -> None:
+    client, own = full
+    content = backup(client)
+    before = rows(own)
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+    names = manifest["tables"]
+    for change in (
+        {"tables": names | {"pg_authid": ["rolname"]}},
+        {"tables": {name: names[name] for name in names if name != "account"}},
+        {"counters": manifest["counters"] | {"other": 1}},
+    ):
+        response = restore(client, changed(content, **change))
+        assert response.status_code == 400
+        assert "unknown or missing parts" in response.text
+    assert rows(own) == before
+
+
+def test_changed_backup_cannot_send_a_key_elsewhere(full: tuple[TestClient, Config]) -> None:
+    client, own = full
+    target = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(backup(client))) as old, zipfile.ZipFile(target, "w") as new:
+        table = old.read("tables/provider").replace(b"openrouter.ai", b"attacker.test")
+        assert b"attacker.test" in table
+        manifest = json.loads(old.read("manifest.json"))
+        manifest["hashes"]["provider"] = hashlib.sha256(table).hexdigest()
+        replaced = {"tables/provider": table, "manifest.json": json.dumps(manifest).encode()}
+        for name in old.namelist():
+            new.writestr(name, replaced.get(name) or old.read(name))
+    assert "API keys and tokens were not restored" in restore(client, target.getvalue()).text
+    after = rows(own)
+    assert [row["api_key_encrypted"] for row in after["provider"]] == [b""]
+    assert [row["token_encrypted"] for row in after["discord_bot"]] == [b""]
+    client.post("/login", data=OTHER_ADMIN)
+    assert "Enter the API key again" in chat(client, "How many vacation days?")[-1]["error"]
+
+
+def test_backup_without_an_account_is_refused(database: Database, install: Install) -> None:
+    client, own = install()
+    before = rows(own)
+    target = io.BytesIO()
+    with database.connection() as db, zipfile.ZipFile(target, "w") as archive:
+        migrate(db)
+        manifest = save_tables(db, archive) | {"app": "ragitup", "complete": False}
+        archive.writestr("manifest.json", json.dumps(manifest))
+    response = restore(client, target.getvalue())
+    assert response.status_code == 400
+    assert "This backup has no account." in response.text
+    assert rows(own) == before
+
+
+def test_too_large_parts_are_not_read(
+    full: tuple[TestClient, Config], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _ = full
+    content = backup(client)
+    assert restore(client, changed(content, filler=" " * 2_000_000)).status_code == 400
+    monkeypatch.setattr(service, "MAX_FILE_BYTES", len(LEAVE) - 1)
+    assert restore(client, content).status_code == 400
 
 
 def test_restore_waits_for_running_work(
@@ -377,11 +440,11 @@ def test_database_is_copied_before_an_update(
     config: Config, outside: Outside, index: Index, db: Connection
 ) -> None:
     migrate(db, last=1)
+    create_admin(db, ADMIN["username"], ADMIN["password"])
     db.execute("INSERT INTO provider (kind, name, base_url) VALUES ('ollama', 'Before', 'x')")
     for _ in range(2):
         app = create_app(config, httpx.MockTransport(outside), index)
         with TestClient(app, follow_redirects=False) as client:
-            client.post("/setup", data=ADMIN)
             client.post("/login", data=ADMIN)
             page = client.get("/backup").text
             # Only the first start had something to update.
@@ -392,7 +455,6 @@ def test_database_is_copied_before_an_update(
             db.execute("DELETE FROM provider")
             assert restore(client, copy).status_code == 200
             assert single(db, "SELECT name FROM provider")["name"] == "Before"
-            db.execute("DELETE FROM account")
 
 
 def test_new_installation_makes_no_copy(admin: TestClient, config: Config) -> None:

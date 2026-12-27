@@ -4,9 +4,11 @@ A backup is a zip file:
   tables/<name>    rows in PostgreSQL's own text format
   files/<ID>       uploaded files and the text of synced pages
   vectors/<ID>     for each passage of a knowledge base its entry ID and its vector
-  manifest.json    what is inside. Written last, so an incomplete file has none
+  manifest.json    what is inside, with the hashes of the tables
+  signature        shows that this installation, or one with the same key, made the file
 """
 
+import hashlib
 import json
 import logging
 import struct
@@ -21,18 +23,27 @@ from typing import IO, Any
 from zipfile import BadZipFile, ZipFile
 
 import psycopg
+from psycopg.sql import SQL, Identifier
 
 from ragitup.backup.database import BackupError, load_tables, save_tables
 from ragitup.crypto import DecryptError, Vault
 from ragitup.db import Connection, Row, newest_version, schema_version
 from ragitup.files import FilesUnavailable
-from ragitup.knowledge.service import Tools, remove_files
+from ragitup.knowledge.service import MAX_FILE_BYTES, Tools, remove_files
 from ragitup.retrieval.index import Entry, IndexUnavailable
 
 logger = logging.getLogger(__name__)
 
 _MANIFEST = "manifest.json"
+_SIGNATURE = "signature"
+_MAX_MANIFEST_BYTES = 1024 * 1024
 _ID_BYTES = 16
+_CREDENTIALS = (
+    ("provider", "api_key_encrypted"),
+    ("langfuse", "secret_key_encrypted"),
+    ("source", "token_encrypted"),
+    ("discord_bot", "token_encrypted"),
+)
 _BATCH = 128
 _BEFORE_UPDATE = "before-update-from-version-"
 
@@ -41,7 +52,7 @@ _BEFORE_UPDATE = "before-update-from-version-"
 class Restored:
     # Passages that search cannot find, because the backup has no vector for them.
     missing: int
-    # The saved API keys were encrypted with another key.
+    # Saved API keys and tokens were left out.
     locked: bool
 
 
@@ -59,10 +70,10 @@ def save_backup(db: Connection, tools: Tools, target: Path) -> None:
         bases = db.execute("SELECT id, embedding_model FROM knowledge_base ORDER BY id").fetchall()
         sizes = {base["id"]: _save_vectors(db, tools, archive, base) for base in bases}
         manifest |= {"app": "ragitup", "complete": True, "vector_sizes": sizes}
-        archive.writestr(_MANIFEST, json.dumps(manifest))
+        _save_manifest(archive, tools.vault, manifest)
 
 
-def save_before_update(db: Connection, folder: Path) -> None:
+def save_before_update(db: Connection, vault: Vault, folder: Path) -> None:
     """Copy the database if a migration is about to change it. Files and vectors stay as they are.
 
     A failed update is tried again on each start, so the copy of one version is replaced.
@@ -78,7 +89,7 @@ def save_before_update(db: Connection, folder: Path) -> None:
     with ZipFile(unfinished, "w") as archive, db.transaction():
         db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         manifest = save_tables(db, archive) | {"app": "ragitup", "complete": False}
-        archive.writestr(_MANIFEST, json.dumps(manifest))
+        _save_manifest(archive, vault, manifest)
     copy = unfinished.replace(folder / f"{_BEFORE_UPDATE}{version}.zip")
     logger.warning("Copied the database to %s before the update", copy)
 
@@ -102,22 +113,24 @@ def restore(db: Connection, tools: Tools, source: IO[bytes]) -> Restored:
         with db.transaction():
             try:
                 load_tables(db, archive, manifest)
-            except (psycopg.DatabaseError, KeyError) as error:
+                # A changed file could send the keys of this installation to another address.
+                locked = not _is_signed(archive, tools.vault) and _lock_credentials(db)
+            except (psycopg.DatabaseError, KeyError, TypeError, ValueError) as error:
                 logger.exception("A backup could not be loaded")
                 raise BackupError("This backup is damaged. Nothing was changed.") from error
             if manifest["complete"]:
                 try:
-                    _load_files(tools, archive)
+                    _load_files(db, tools, archive)
                     vectors = _load_vectors(db, tools, archive, manifest["vector_sizes"])
                 except (FilesUnavailable, IndexUnavailable) as error:
                     raise BackupError(
                         f"{error} The restore stopped halfway. Start it again when this works."
                     ) from error
         if not manifest["complete"]:
-            return Restored(0, _is_locked(db, tools.vault))
+            return Restored(0, locked)
         _remove_leftovers(db, tools, old_points, old_documents)
         passages = sum(len(points) for points in _points_by_model(db).values())
-        return Restored(passages - vectors, _is_locked(db, tools.vault))
+        return Restored(passages - vectors, locked)
 
 
 @contextmanager
@@ -125,6 +138,13 @@ def _opened(source: IO[bytes]) -> Iterator[tuple[ZipFile, dict[str, Any]]]:
     """Open a backup and read it once completely, before anything is replaced."""
     try:
         archive = ZipFile(source)
+        if archive.getinfo(_MANIFEST).file_size > _MAX_MANIFEST_BYTES:
+            raise ValueError("The manifest is too large")
+        if any(
+            entry.filename.startswith("files/") and entry.file_size > MAX_FILE_BYTES
+            for entry in archive.infolist()
+        ):
+            raise ValueError("A file is too large")
         manifest = json.loads(archive.read(_MANIFEST))
         usable = manifest["app"] == "ragitup" and archive.testzip() is None
     except (BadZipFile, KeyError, TypeError, ValueError, EOFError) as error:
@@ -133,6 +153,37 @@ def _opened(source: IO[bytes]) -> Iterator[tuple[ZipFile, dict[str, Any]]]:
         raise BackupError("This is not a backup of RagItUp, or it is damaged.")
     with archive:
         yield archive, manifest
+
+
+def _save_manifest(archive: ZipFile, vault: Vault, manifest: dict[str, Any]) -> None:
+    archive.writestr(_MANIFEST, json.dumps(manifest))
+    archive.writestr(_SIGNATURE, vault.encrypt(_manifest_hash(archive)))
+
+
+def _is_signed(archive: ZipFile, vault: Vault) -> bool:
+    """Tell whether the tables are as an app with this encryption key has saved them."""
+    if _SIGNATURE not in archive.namelist():
+        return False
+    with archive.open(_SIGNATURE) as file:
+        signature = file.read(1000)
+    try:
+        return vault.decrypt(signature) == _manifest_hash(archive)
+    except DecryptError:
+        return False
+
+
+def _manifest_hash(archive: ZipFile) -> str:
+    return "backup:" + hashlib.sha256(archive.read(_MANIFEST)).hexdigest()
+
+
+def _lock_credentials(db: Connection) -> bool:
+    """Make all credentials unreadable, so the app asks for them. Return False if there are none."""
+    changed = 0
+    for table, column in _CREDENTIALS:
+        query = SQL("UPDATE {} SET {} = '' WHERE {} IS NOT NULL")
+        name = Identifier(column)
+        changed += db.execute(query.format(Identifier(table), name, name)).rowcount
+    return changed > 0
 
 
 def _save_vectors(db: Connection, tools: Tools, archive: ZipFile, base: Row) -> int:
@@ -151,11 +202,13 @@ def _save_vectors(db: Connection, tools: Tools, archive: ZipFile, base: Row) -> 
     return size
 
 
-def _load_files(tools: Tools, archive: ZipFile) -> None:
-    for name in archive.namelist():
-        folder, _, document_id = name.partition("/")
-        if folder == "files":
-            tools.files.save(int(document_id), archive.read(name))
+def _load_files(db: Connection, tools: Tools, archive: ZipFile) -> None:
+    names = set(archive.namelist())
+    for document_id in _document_ids(db):
+        name = f"files/{document_id}"
+        if name not in names:
+            continue
+        tools.files.save(document_id, archive.read(name))
 
 
 def _load_vectors(db: Connection, tools: Tools, archive: ZipFile, sizes: dict[str, int]) -> int:
@@ -220,16 +273,6 @@ def _points_by_model(db: Connection) -> dict[str, set[str]]:
 
 def _document_ids(db: Connection) -> set[int]:
     return {row["id"] for row in db.execute("SELECT id FROM document")}
-
-
-def _is_locked(db: Connection, vault: Vault) -> bool:
-    try:
-        for row in db.execute("SELECT api_key_encrypted AS key FROM provider"):
-            if row["key"] is not None:
-                vault.decrypt(row["key"])
-    except DecryptError:
-        return True
-    return False
 
 
 def file_name() -> str:

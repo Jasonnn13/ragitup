@@ -3,7 +3,8 @@
 import asyncio
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import discord
@@ -97,10 +98,14 @@ class Bots:
         """Connect and disconnect bots after a change. Called from the threads of requests."""
         self._change(self._wanted())
 
-    def restart(self) -> None:
-        """Connect all bots again, so they forget the conversations of the replaced data."""
+    @contextmanager
+    def disconnected(self) -> Iterator[None]:
+        """Disconnect all bots during the block. After it they have forgotten all conversations."""
         self._change({})
-        self._change(self._wanted())
+        try:
+            yield
+        finally:
+            self.refresh()
 
     def status(self, assistant_id: int) -> str:
         if problem := self._problems.get(assistant_id):

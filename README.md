@@ -68,7 +68,7 @@ By default only the machine that runs RagItUp can open it. Do this to let collea
 docker compose cp app:/data/secret.key .
 ```
 
-In another installation, set the content of that file as `RAGITUP_SECRET_KEY`. Do not store the key together with the backup.
+In another installation, set the content of that file as `RAGITUP_SECRET_KEY` before you restore the backup. Do not store the key together with the backup.
 
 **Updates:** when an update changes the database, the app first saves a copy of it. You find these copies on the **Backup** page. They do not contain files, so download a full backup before an update too.
 

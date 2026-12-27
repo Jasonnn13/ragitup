@@ -77,7 +77,7 @@ def create_app(
             app.state.database = database
             # The database may still be starting.
             with database.connection(timeout=30) as db:
-                save_before_update(db, config.data_dir / "backups")
+                save_before_update(db, app.state.vault, config.data_dir / "backups")
                 migrate(db)
                 copy_from_sqlite(db, config.data_dir / FILE)
                 restart_interrupted(db, int(time.time()))

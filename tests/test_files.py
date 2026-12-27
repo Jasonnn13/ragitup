@@ -86,3 +86,27 @@ def test_missing_file_is_explained(builder: TestClient, config: Config) -> None:
     storage().delete_object(Bucket=BUCKET, Key=f"{config.files_prefix}1")
     builder.post("/documents/1/process")
     assert "The saved file is missing" in wait_for_files(builder)
+
+
+def test_files_of_an_older_installation_are_copied_once(
+    builder: TestClient, config: Config, outside: Outside, index: Index
+) -> None:
+    upload(builder, "rules.txt", RULES)
+    builder.app.state.worker.stop()  # type: ignore[attr-defined]
+    storage().delete_object(Bucket=BUCKET, Key=f"{config.files_prefix}1")
+    folder = config.data_dir / "files"
+    folder.mkdir()
+    (folder / "1").write_bytes(b"Refunds are possible within 30 days.")
+    (folder / "1.new").write_bytes(b"half")
+
+    for _ in range(2):
+        app = create_app(config, httpx.MockTransport(outside), index)
+        with TestClient(app, follow_redirects=False) as client:
+            client.post("/login", data=ADMIN)
+            client.post("/documents/1/process")
+            assert "Ready" in wait_for_files(client)
+            assert "30 days" in ask(client, "refunds")
+    assert saved_files(config) == [f"{config.files_prefix}1"]
+    assert not folder.exists()
+    [kept] = config.data_dir.glob("files-copied-*")
+    assert sorted(path.name for path in kept.iterdir()) == ["1", "1.new"]

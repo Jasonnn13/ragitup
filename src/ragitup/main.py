@@ -19,7 +19,7 @@ from ragitup.assistants import routes as assistants
 from ragitup.config import Config
 from ragitup.crypto import open_vault
 from ragitup.db import migrate, open_database
-from ragitup.files import Files
+from ragitup.files import Files, copy_folder
 from ragitup.jobs.worker import Worker
 from ragitup.knowledge import routes as knowledge
 from ragitup.knowledge.service import Tools, process_document
@@ -76,6 +76,7 @@ def create_app(
                 migrate(db)
                 copy_from_sqlite(db, config.data_dir / FILE)
                 restart_interrupted(db, int(time.time()))
+            copy_folder(files, config.data_dir / "files")
             app.state.http = client
             tracer = Tracer(app.state.vault, client)
             tools = Tools(files, app.state.vault, client, index, config.private_sites, tracer)

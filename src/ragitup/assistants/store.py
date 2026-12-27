@@ -2,8 +2,9 @@ import secrets
 from collections.abc import Mapping
 
 from ragitup.assistants.answering import Answer
-from ragitup.db import Connection, Row, as_text, single
+from ragitup.db import Connection, Row, as_text, generation, single
 from ragitup.explaining.store import save_search
+from ragitup.forms import FormError
 
 Value = str | int | float | None
 
@@ -112,6 +113,33 @@ def find_conversation(db: Connection, assistant_id: int, token: str) -> Row | No
     return row
 
 
+def delete_conversation(db: Connection, conversation_id: int) -> None:
+    with db.transaction():
+        db.execute("DELETE FROM conversation WHERE id = %s", (conversation_id,))
+
+
+def delete_all_conversations(db: Connection, assistant_id: int) -> None:
+    with db.transaction():
+        db.execute("DELETE FROM conversation WHERE assistant_id = %s", (assistant_id,))
+
+
+def set_keep_days(db: Connection, assistant_id: int, days: int) -> None:
+    with db.transaction():
+        db.execute("UPDATE assistant SET keep_days = %s WHERE id = %s", (days, assistant_id))
+
+
+def delete_old_conversations(db: Connection, now: int) -> None:
+    """Delete conversations whose last question is older than their assistant keeps them."""
+    with db.transaction():
+        db.execute(
+            "DELETE FROM conversation USING assistant"
+            " WHERE assistant.id = assistant_id AND keep_days > 0 AND NOT EXISTS"
+            " (SELECT 1 FROM message WHERE conversation_id = conversation.id"
+            " AND message.created_at > %s - keep_days * 86400)",
+            (now,),
+        )
+
+
 def list_messages(db: Connection, conversation_id: int) -> list[Row]:
     """Return the messages of a conversation, each with its assistant's ID."""
     return db.execute(
@@ -138,16 +166,28 @@ def list_citations(db: Connection, message_id: int) -> list[Row]:
     ).fetchall()
 
 
+def check_generation(db: Connection, started: int) -> None:
+    if generation(db) != started:
+        raise FormError("A backup was restored just now. Open this page again and ask again.")
+
+
 def add_message(
     db: Connection,
+    started: int,
     assistant_id: int,
     channel: str,
     conversation_id: int | None,
     question: str,
     answer: Answer,
 ) -> int:
-    """Save a question with its answer, in a new conversation if none is given."""
+    """Save a question with its answer, in a new conversation if none is given.
+
+    Started is the generation of the data when the question was asked.
+    """
     with db.transaction():
+        # A restore needs this table for itself, so none can happen after the check.
+        db.execute("LOCK TABLE message IN ROW EXCLUSIVE MODE")
+        check_generation(db, started)
         if conversation_id is None:
             conversation_id = single(
                 db,

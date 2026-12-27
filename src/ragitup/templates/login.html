@@ -2,8 +2,9 @@
 {% block title %}Sign in{% endblock %}
 {% block nav %}<header class="band"><div class="bar"><p class="brand">RagItUp</p></div></header>{% endblock %}
 {% block content %}
+{% for notice in notices %}<p class="message" role="status">{{ notice }}</p>{% endfor %}
 {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
-<form method="post" class="stack narrow">
+<form method="post" action="/login" class="stack narrow">
   <label>Username
     <input name="username" value="{{ username }}" autocomplete="username" required autofocus>
   </label>

@@ -106,6 +106,19 @@ def test_bot_connects_and_answers_with_sources(client: TestClient) -> None:
     assert "Discord" in client.get("/assistants/1/questions").text
 
 
+def test_deleted_conversation_does_not_silence_the_bot(client: TestClient) -> None:
+    save_token(client)
+    eventually(lambda: tokens() == [TOKEN])
+    [bot] = FakeBot.running
+    first = bot.answer(1, None, QUESTION)
+    assert first is not None
+    client.post("/assistants/1/questions/delete")
+    second = bot.answer(1, first[1], QUESTION)
+    assert second is not None
+    assert second[0] == first[0]
+    assert second[1] != first[1]
+
+
 def test_unpublishing_disconnects_the_bot_and_silences_it(client: TestClient) -> None:
     save_token(client)
     eventually(lambda: tokens() == [TOKEN])

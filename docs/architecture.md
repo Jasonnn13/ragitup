@@ -4,7 +4,7 @@ This document describes the first version. The main choices link to their decisi
 
 RagItUp runs as four containers, started together with Docker Compose:
 
-- **App:** one Python process that serves the dashboard and the embedded chat, processes documents, syncs data sources and runs test questions in the background, and runs the Discord bot.
+- **App:** one Python process that serves the dashboard and the embedded chat, processes documents, syncs data sources, runs test questions and deletes old conversations in the background, and runs the Discord bot.
 - **PostgreSQL:** accounts, settings, passages, conversations and pending work.
 - **Qdrant:** the search index over all knowledge.
 - **SeaweedFS:** uploaded files and the text of synced pages, in a bucket.
@@ -21,6 +21,7 @@ flowchart LR
         Worker[Worker] --> Core
         Syncer --> Core
         Tester --> Core
+        Cleaner --> Core
     end
     Discord <--> Bot
     Core --> PostgreSQL[(PostgreSQL)]
@@ -40,7 +41,7 @@ flowchart LR
 | Knowledge search | Qdrant server with qdrant-client, for vectors and keywords | [0006](decisions/0006-qdrant-for-knowledge-search.md) |
 | App data | PostgreSQL with psycopg | [0024](decisions/0024-postgresql-for-app-data.md) |
 | Files | SeaweedFS with boto3 | [0025](decisions/0025-seaweedfs-for-files.md) |
-| Background work | A job table, and one thread each for files, syncs and tests inside the app | [0008](decisions/0008-single-app-process.md) |
+| Background work | A job table, and one thread each for files, syncs, tests and deleting old conversations inside the app | [0008](decisions/0008-single-app-process.md) |
 | Running it | Docker Compose | [0009](decisions/0009-docker-compose.md) |
 | Models | The providers' HTTP APIs, using httpx | [0018](decisions/0018-model-providers-over-http.md) |
 | File reading | pypdf, python-docx | |
@@ -73,7 +74,8 @@ src/ragitup/
   explaining/     records the search of each answer, explains bad answers
   publishing/     widget, full-page chat, Discord channel
   sources/        data source settings, website and Notion readers, sync
-  jobs/           job table and worker
+  backup/         saves and restores everything, copies the database before an update
+  jobs/           job table, worker, and what all background threads share
   tracing/        Langfuse settings, recording and sending the steps of a question
   templates/      HTML pages, all based on base.html (layout: decision 0023)
   static/         styles and scripts
@@ -96,7 +98,7 @@ PostgreSQL is the source of truth:
 | `knowledge_base` | Name, embedding model, parsing and chunking settings |
 | `document` | File or synced page, its type, status and error. A synced page also has its source, its address, a hash of its text and a mark if the text is not processed yet |
 | `chunk` | Text, position in the document, enabled flag and the ID of its Qdrant entry |
-| `assistant`, `assistant_knowledge_base` | Assistant settings and the knowledge bases it may use |
+| `assistant`, `assistant_knowledge_base` | Assistant settings, how many days conversations are kept, and the knowledge bases it may use |
 | `conversation`, `message` | Questions with their answers, an unanswered flag and a thumbs up or down. A conversation knows its channel, and has a random token with which a visitor continues it |
 | `citation` | The passages an answer refers to, with a copy of their text |
 | `test_question` | A question with its expected answer and, by name, the file it should come from |
@@ -110,7 +112,7 @@ PostgreSQL is the source of truth:
 
 Qdrant has one collection for each connection and embedding model in use, because vector sizes differ between models. Each entry holds a chunk's embedding, its text for keyword search, and its knowledge base, document and enabled flag for filtering.
 
-Uploaded files and the text of synced pages are stored in one SeaweedFS bucket, named by document ID and never by their original file name. The app's own data folder holds only the encryption key, if none is set, and what is left of earlier versions.
+Uploaded files and the text of synced pages are stored in one SeaweedFS bucket, named by document ID and never by their original file name. The app's own data folder holds only the encryption key, if none is set, copies of the database from before updates, and what is left of earlier versions.
 
 ## How a document becomes searchable
 
@@ -189,6 +191,25 @@ The builder enters what the answer should have said. No model is asked ([0026](d
 
 Each passage has a revision number that rises when it is added or changed. A search records the highest one, so later changes are recognized.
 
+## How conversations are deleted
+
+A builder deletes one conversation or all of an assistant. Each assistant can also have a number of days after which conversations are deleted, counted from their last question ([0028](decisions/0028-delete-by-last-question.md)). One thread checks this every hour. If someone continues a deleted conversation, a new one starts.
+
+## How a backup works
+
+A backup is one zip file with the rows of all tables, the files, the vectors and a manifest ([0027](decisions/0027-own-backup-file.md)). Sign-in sessions and the encryption key are left out. All rows are read as they were at the same moment.
+
+A restore goes through these steps:
+
+1. The file is read completely. If it is damaged, incomplete or from a newer version, nothing is changed. The same applies if it names tables that the app does not have, or has no account.
+2. The background threads finish their current step and pause. If that takes longer than 10 seconds, the restore is refused. The Discord bots disconnect.
+3. In one transaction, the tables are created in the version of the backup, the rows are loaded, and newer migrations are applied. If the file is not signed with this installation's encryption key, the credentials are made unreadable, so the app asks for them again. The files and vectors are written before the transaction ends.
+4. Files and Qdrant entries of the old data are removed, interrupted work is started again, and the Discord bots connect again.
+
+An answer that was started before a restore is not saved, because its conversation number can belong to another conversation afterwards.
+
+If a migration is due when the app starts, it first saves the database in the same format under `backups/` in its data folder. There is one copy for each earlier version.
+
 ## Publishing
 
 An assistant answers outside the dashboard only while it is published. Every question from outside checks this again.
@@ -210,11 +231,12 @@ An assistant answers outside the dashboard only while it is published. Every que
 - **Uploads:** type and size are checked on the server, and the request size before anything is read. Reading a file has limits on pages, text and unpacked size. Files are never executed or served as web pages.
 - **Untrusted text:** document text could contain instructions aimed at the model. Assistants have no tools, so the worst result is a wrong answer. The rule to ignore requests in passages is always added to the system prompt. Answers are shown as plain text, never as HTML.
 - **Data sources:** a website source only fetches pages on the sitemap's own host, also after a redirect. The host's IP address is checked before every request and must be public, unless the host is allowed by name ([0017](decisions/0017-private-websites-must-be-allowed.md)). A website therefore cannot make the app read servers in the private network. A sync reads at most 2,000 pages, 5 MB for each web page and 60 seconds for each request.
+- **Backups:** only for signed-in people. The file is not encrypted, except for the credentials in it. A restore replaces the account, so only trusted files should be restored. A changed file cannot make the app send saved credentials to another address, because they are only restored from a file with a valid signature.
 - **Logs:** never contain keys, passwords, questions or answers. A provider's own error text appears only on dashboard pages, because it could repeat what was sent.
 
 ## Known limits
 
-- **Embeddings exist only in Qdrant.** If its data is lost, the index can be rebuilt from PostgreSQL, but every chunk has to be embedded again, which costs money.
+- **Embeddings exist only in Qdrant.** If its data is lost, the index can be restored from a backup. Without one, every chunk has to be embedded again, which costs money.
 - **One app process only.** The background threads and the Discord bot must not run twice, so the app cannot be scaled across several processes or machines.
 - **Sign-in can be blocked by others.** The pause after failed sign-ins applies to everyone, so someone who can reach the app can keep the admin from signing in. People who are already signed in are not affected. Revisit this when the app has more accounts.
 - **A file built to be slow can delay the others.** Reading a file has no time limit, and files are processed one at a time. The dashboard stays usable.
@@ -224,4 +246,6 @@ An assistant answers outside the dashboard only while it is published. Every que
 - **Model types are guessed.** Most providers only list names, so a model with an unusual name can be missing or in the wrong list. It can be added by hand.
 - **Test verdicts can be wrong.** A model gives them, and a weak model judges weakly. The run shows the reason and both answers.
 - **Explaining a bad answer reads all passages.** With 100,000 passages this takes 4 to 10 seconds.
+- **A restore that fails halfway must be repeated.** The database keeps its old content, but some files can already be replaced.
+- **A backup needs free disk space** in the app's container for the whole file, and for a restore again. 10,000 passages and 100 MB of files made a file of 141 MB. Saving it took 9 seconds and restoring it 12 seconds.
 - **Content leaves the machine.** Chunks and questions are sent to the model providers, unless all models run locally. If Langfuse is connected, full questions, passages and answers go there too.

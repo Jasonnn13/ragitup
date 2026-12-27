@@ -6,6 +6,7 @@
   <a href="?unanswered=1" {% if unanswered %}aria-current="page"{% endif %}>Unanswered</a>
   <a href="?disliked=1" {% if disliked %}aria-current="page"{% endif %}>Disliked</a>
 </nav>
+{% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
 <div class="with-margin">
   <div>
     {% if questions %}
@@ -40,6 +41,19 @@
   <aside class="margin">
     <h2>When an answer is missing</h2>
     <p>Add the missing text to one of the assistant's <a href="/knowledge">knowledge bases</a>. Then save the question as a test, so you notice if the answer gets lost again.</p>
+    <h2>Delete conversations</h2>
+    <form method="post" action="/assistants/{{ assistant.id }}/questions/keep" class="stack">
+      <label>Automatically after days
+        <input name="days" type="number" min="0" max="3650" value="{{ assistant.keep_days }}" aria-describedby="days-help" required>
+        <small id="days-help">Counted from the last question. 0 keeps them. Saving deletes older ones at once, and it cannot be undone.</small>
+      </label>
+      <button class="quiet">Save</button>
+    </form>
+    <details>
+      <summary>Delete all now</summary>
+      <p>This deletes all conversations of “{{ assistant.name }}”, also from web pages and Discord. Tests stay. It cannot be undone.</p>
+      <form method="post" action="/assistants/{{ assistant.id }}/questions/delete"><button class="danger">Delete all conversations</button></form>
+    </details>
   </aside>
 </div>
 {% endblock %}

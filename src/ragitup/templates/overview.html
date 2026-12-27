@@ -60,6 +60,8 @@
     <h2>Working</h2>
     <p>The search service is running.{% if connections %} Models come from {{ connections | join(", ", attribute="name") }}.{% endif %}</p>
     {% endif %}
+    <h2>Backup</h2>
+    <p><a href="/backup">Save or restore everything</a> in one file.</p>
   </aside>
 </div>
 {% endblock %}

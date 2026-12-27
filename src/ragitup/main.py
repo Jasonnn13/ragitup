@@ -16,6 +16,9 @@ from ragitup import overview
 from ragitup.accounts import routes as accounts
 from ragitup.accounts.service import SignInGuard
 from ragitup.assistants import routes as assistants
+from ragitup.assistants.cleaner import Cleaner
+from ragitup.backup import routes as backup
+from ragitup.backup.service import save_before_update
 from ragitup.config import Config
 from ragitup.crypto import open_vault
 from ragitup.db import migrate, open_database
@@ -74,6 +77,7 @@ def create_app(
             app.state.database = database
             # The database may still be starting.
             with database.connection(timeout=30) as db:
+                save_before_update(db, app.state.vault, config.data_dir / "backups")
                 migrate(db)
                 copy_from_sqlite(db, config.data_dir / FILE)
                 restart_interrupted(db, int(time.time()))
@@ -96,15 +100,18 @@ def create_app(
             )
             app.state.syncer = Syncer(database, tools)
             app.state.tester = Tester(database, tools)
+            app.state.cleaner = Cleaner(database)
             tracer.start()
             app.state.worker.start()
             app.state.syncer.start()
             app.state.tester.start()
+            app.state.cleaner.start()
             await app.state.bots.start()
             try:
                 yield
             finally:
                 await app.state.bots.stop()
+                app.state.cleaner.stop()
                 app.state.tester.stop()
                 app.state.syncer.stop()
                 app.state.worker.stop()
@@ -125,6 +132,7 @@ def create_app(
     app.include_router(assistants.router)
     app.include_router(testing.router)
     app.include_router(explaining.router)
+    app.include_router(backup.router)
     app.include_router(publishing.public)
     app.include_router(publishing.private)
 

@@ -6,4 +6,14 @@
 {% if read_only %}<p class="message">This conversation took place outside the dashboard, so it cannot be continued here.</p>{% endif %}
 {% include "chat_box.html" %}
 {% if read_only %}<p><a href="/assistants/{{ assistant.id }}">Start a new conversation</a></p>{% endif %}
+{% if conversation %}
+<details>
+  <summary>Delete this conversation</summary>
+  <p>This deletes its questions and answers. It cannot be undone.</p>
+  <form method="post" action="/assistants/{{ assistant.id }}/chat/delete">
+    <input type="hidden" name="conversation" value="{{ conversation }}">
+    <button class="danger">Delete conversation</button>
+  </form>
+</details>
+{% endif %}
 {% endblock %}

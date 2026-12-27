@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from ragitup.assistants import prompts, store
 from ragitup.assistants.answering import answer, parse_variables
 from ragitup.db import Connection, Row
-from ragitup.forms import FormError, optional_decimal, valid_name
+from ragitup.forms import FormError, optional_decimal, valid_name, whole_number
 from ragitup.knowledge.service import Tools
 from ragitup.knowledge.store import list_knowledge_bases
 from ragitup.providers import service as providers
@@ -104,19 +104,30 @@ def save(db: Connection, tools: Tools, assistant: Row | None, form: AssistantFor
         raise FormError("There is already an assistant with this name.") from error
 
 
+def save_keep_days(db: Connection, assistant_id: int, days: str) -> None:
+    store.set_keep_days(db, assistant_id, whole_number("Days", days, 0, 3650))
+
+
 def ask(
     db: Connection,
     tools: Tools,
+    started: int,
     assistant: Row,
     channel: str,
     conversation_id: int | None,
     question: str,
 ) -> Iterator[str | Row]:
-    """Answer and save a question. Yield pieces of the answer, then the saved message."""
+    """Answer and save a question. Yield pieces of the answer, then the saved message.
+
+    Started is the generation of the data from before the conversation was looked up.
+    """
     question = question.strip()
     if not question or len(question) > MAX_QUESTION:
         raise FormError(f"Enter a question of 1 to {MAX_QUESTION:,} characters.")
     earlier = store.list_messages(db, conversation_id) if conversation_id else []
+    store.check_generation(db, started)
+    if not earlier:  # Discord does not notice when a conversation was deleted.
+        conversation_id = None
     history = [
         (message["question"], message["answer"]) for message in earlier if not message["unanswered"]
     ]
@@ -146,6 +157,7 @@ def ask(
                         continue
                     message_id = store.add_message(
                         db,
+                        started,
                         assistant["id"],
                         channel,
                         conversation_id,

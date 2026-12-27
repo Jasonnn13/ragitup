@@ -20,7 +20,7 @@ You need [Docker](https://docs.docker.com/get-docker/) and an API key of a model
 
 The text of your files, synced pages and questions is sent to the providers of the models you choose, which charge your account for it. With models on your own machine it stays there. See [Use local models](#use-local-models).
 
-Your data is kept in Docker volumes when you stop or update the app. To stop it, run `docker compose down`. **Adding `-v` to that command deletes all data.**
+Your data is kept in Docker volumes when you stop or update the app. To stop it, run `docker compose down`. **Adding `-v` to that command deletes all data.** See [Back up your data](#back-up-your-data).
 
 Earlier versions kept their data in an SQLite file and a folder. The first start of this version copies both into the new database and file storage. The old file and folder are kept.
 
@@ -55,6 +55,26 @@ By default only the machine that runs RagItUp can open it. Do this to let collea
 3. Run `docker compose up -d` and open the dashboard at that address. The **Publish** tab then shows links that work for others.
 
 **Use this on a private network only.** Anyone who can reach the app can ask a published assistant questions, without signing in. The connection is not encrypted unless you put an HTTPS proxy in front of it. A website that uses HTTPS cannot show the chat button without one.
+
+## Back up your data
+
+**Download:** open **Backup** at the side of the **Overview** page and download one file with everything: settings, documents, passages, conversations and tests. It contains your documents as readable text, so keep it in a safe place.
+
+**Restore:** choose the file on the same page. **This replaces everything in the app, including the account.** In a new installation, first create any account, which is then replaced by the one from the backup. Search works at once, because no text has to be sent to a model again. Do not keep the old installation running if it has a Discord bot, or both will answer.
+
+**Encryption key:** it is not in the backup. Without it, only the saved API keys and tokens have to be entered again. To keep it, write down your `RAGITUP_SECRET_KEY`. If you never set one, copy the key that the app created:
+
+```
+docker compose cp app:/data/secret.key .
+```
+
+In another installation, set the content of that file as `RAGITUP_SECRET_KEY` before you restore the backup. Do not store the key together with the backup.
+
+**Updates:** when an update changes the database, the app first saves a copy of it. You find these copies on the **Backup** page. They do not contain files, so download a full backup before an update too.
+
+## Delete conversations
+
+The **Questions** tab of an assistant deletes a single conversation, all of them, or automatically those whose last question is older than a number of days. Copies in Langfuse and in backups are not deleted.
 
 ## Use local models
 

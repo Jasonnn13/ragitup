@@ -3,6 +3,7 @@ import time
 from collections.abc import Callable
 
 from ragitup.db import Connection, Database, Row
+from ragitup.files import FilesUnavailable
 from ragitup.jobs.loop import Loop
 from ragitup.knowledge import service as knowledge
 from ragitup.knowledge import store as documents
@@ -45,7 +46,7 @@ class Syncer(Loop):
             if store.get_source(db, source["id"]) is None:
                 return True  # Someone deleted the source during the sync.
             status = "failed"
-            if isinstance(error, (SourceError, IndexUnavailable)):
+            if isinstance(error, (SourceError, IndexUnavailable, FilesUnavailable)):
                 message = str(error)
             else:
                 logger.exception("Source %s could not be synced", source["id"])

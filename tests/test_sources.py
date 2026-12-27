@@ -20,7 +20,15 @@ from ragitup.sources.download import Downloader
 from ragitup.sources.origin import SourceError
 from ragitup.sources.sitemap import Sitemap
 from ragitup.sources.syncer import MAX_FAILURES_IN_A_ROW, Syncer
-from tests.conftest import Outside, ask, openrouter, passages, stored_data, wait_for_files
+from tests.conftest import (
+    Outside,
+    ask,
+    openrouter,
+    passages,
+    saved_files,
+    stored_data,
+    wait_for_files,
+)
 
 SITE = "https://www.example.com"
 SITEMAP = f"{SITE}/sitemap.xml"
@@ -367,11 +375,11 @@ def test_document_links_to_the_original(site: TestClient) -> None:
 
 
 def test_deleting_a_source_deletes_its_pages(site: TestClient, config: Config) -> None:
-    assert len(list((config.data_dir / "files").iterdir())) == 2
+    assert len(saved_files(config)) == 2
     assert site.post("/sources/1/delete").headers["location"] == "/knowledge/1/sources"
     assert "No files yet" in site.get("/knowledge/1").text
     assert found(site, "vacation days") == ""
-    assert not list((config.data_dir / "files").iterdir())
+    assert not saved_files(config)
     assert site.get("/sources/1").status_code == 404
 
 
@@ -410,7 +418,7 @@ def test_source_can_be_deleted_during_a_sync(
     syncer = Syncer(site.app.state.database, site.app.state.tools)  # type: ignore[attr-defined]
     assert syncer.run_next(db)
     assert "No files yet" in site.get("/knowledge/1").text
-    assert not list((config.data_dir / "files").iterdir())
+    assert not saved_files(config)
     assert "could not be synced" not in caplog.text
 
 

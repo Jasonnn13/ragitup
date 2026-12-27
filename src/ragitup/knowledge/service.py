@@ -1,11 +1,9 @@
 import hashlib
 import logging
-import os
-import shutil
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path, PurePath
+from pathlib import PurePath
 from typing import BinaryIO
 
 import httpx
@@ -13,6 +11,7 @@ import psycopg
 
 from ragitup.crypto import Vault
 from ragitup.db import Connection, Row
+from ragitup.files import Files, FilesUnavailable
 from ragitup.forms import FormError, valid_name, whole_number
 from ragitup.jobs import store as jobs
 from ragitup.jobs.worker import JobFailed
@@ -34,7 +33,7 @@ PARSERS = {"general": "General", "qa": "Questions and answers"}
 class Tools:
     """What knowledge work and answers need besides the database."""
 
-    files: Path
+    files: Files
     vault: Vault
     http: httpx.Client
     index: Index
@@ -103,7 +102,8 @@ def change_model(db: Connection, tools: Tools, base: Row, model: str) -> None:
 
 
 def delete_knowledge_base(db: Connection, tools: Tools, base: Row) -> None:
-    # Qdrant goes first: if it is down, nothing is deleted and the builder can try again.
+    # The database goes last: if a service is down, the builder can try again.
+    tools.files.check()
     tools.index.remove_knowledge_base(base["embedding_model"], base["id"])
     document_ids = store.list_document_ids(db, base["id"])
     store.delete_knowledge_base(db, base["id"])
@@ -127,8 +127,7 @@ def add_file(
     # The transaction ends after the file is saved, so the worker never sees a missing file.
     with db.transaction():
         document_id = store.add_document(db, knowledge_base_id, name, kind, size)
-        with _file(tools, document_id).open("wb") as target:
-            shutil.copyfileobj(content, target)
+        tools.files.save(document_id, content)
         jobs.enqueue(db, document_id)
 
 
@@ -164,10 +163,7 @@ def save_page(
                 return False
             if known["content_hash"] == details["content_hash"]:
                 return False
-        # The worker may be reading the old text, so the file is replaced in one step.
-        new = tools.files / f"{document_id}.new"
-        new.write_bytes(data)
-        os.replace(new, _file(tools, document_id))
+        tools.files.save(document_id, data)
         if process:
             jobs.enqueue(db, document_id)
         else:
@@ -182,14 +178,20 @@ def process_again(db: Connection, document_ids: list[int]) -> None:
 
 
 def delete_document(db: Connection, tools: Tools, document: Row) -> None:
+    tools.files.check()
     tools.index.remove_document(document["embedding_model"], document["id"])
     store.delete_document(db, document["id"])
     remove_files(tools, [document["id"]])
 
 
 def remove_files(tools: Tools, document_ids: list[int]) -> None:
-    for document_id in document_ids:
-        _file(tools, document_id).unlink(missing_ok=True)
+    """Remove the files of deleted documents. Nothing uses them, so a failure is only logged."""
+    try:
+        tools.files.remove(document_ids)
+    except FilesUnavailable:
+        logger.warning(
+            "Files of deleted documents were not removed: %s", document_ids, exc_info=True
+        )
 
 
 def process_document(db: Connection, tools: Tools, document_id: int) -> None:
@@ -200,7 +202,8 @@ def process_document(db: Connection, tools: Tools, document_id: int) -> None:
     store.set_status(db, document_id, "processing")
     model = document["embedding_model"]
     try:
-        text = parsing.read_text(_file(tools, document_id), document["kind"])
+        with tools.files.open(document_id) as path:
+            text = parsing.read_text(path, document["kind"])
         entries = _entries(db, tools, model, document_id, _split(document, text))
         tools.index.add(model, document["knowledge_base_id"], entries)
         chunks = [(entry.point_id, entry.text) for entry in entries]
@@ -209,7 +212,10 @@ def process_document(db: Connection, tools: Tools, document_id: int) -> None:
         raise JobFailed(str(error), temporary=False) from error
     except ProviderError as error:
         raise JobFailed(str(error), error.temporary) from error
-    except IndexUnavailable as error:
+    except FileNotFoundError as error:
+        message = "The saved file is missing. Delete it here and add it again."
+        raise JobFailed(message, temporary=False) from error
+    except (IndexUnavailable, FilesUnavailable) as error:
         raise JobFailed(str(error), temporary=True) from error
     keep = [entry.point_id for entry in entries] if saved else []
     _clean_up(lambda: tools.index.remove_document(model, document_id, keep))
@@ -272,10 +278,6 @@ def _clean_up(remove: Callable[[], None]) -> None:
         remove()
     except IndexUnavailable:
         logger.warning("Outdated search entries could not be removed", exc_info=True)
-
-
-def _file(tools: Tools, document_id: int) -> Path:
-    return tools.files / str(document_id)
 
 
 def _valid_chunk(text: str) -> str:

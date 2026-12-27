@@ -15,7 +15,8 @@ You need [Docker](https://docs.docker.com/get-docker/) and an API key of a model
 5. Open **Knowledge**, create a knowledge base and add files. Its **Sources** tab copies pages from a website or Notion and keeps them up to date.
 6. Open **Assistants**, create one and ask it something in **Test chat**.
 7. In its **Tests** tab, save questions with the answers you expect, and run them after each change to see whether the answers got better.
-8. Open its **Publish** tab to get a link, a chat button for your website or a Discord bot.
+8. Below a bad answer, open **Why is this answer bad?** to see where the right text got lost and what to change.
+9. Open its **Publish** tab to get a link, a chat button for your website or a Discord bot.
 
 The text of your files, synced pages and questions is sent to the providers of the models you choose, which charge your account for it. With models on your own machine it stays there. See [Use local models](#use-local-models).
 

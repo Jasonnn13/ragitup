@@ -18,6 +18,12 @@ def keyword_score(question_words: set[str], text: str) -> float:
     return len(question_words & important_words(text)) / len(question_words)
 
 
+def word_starts(words: set[str]) -> list[str]:
+    """Return the part of each word that every form of it begins with, longest first."""
+    starts = {word[:-1] if len(word) > 2 and word.endswith("i") else word for word in words}
+    return sorted(starts, key=lambda start: (-len(start), start))
+
+
 def _stem(word: str) -> str:
     """Cut common English endings, so "policies" and "policy" match. Deliberately simple."""
     for ending in ("ing", "ed", "es", "s", "e"):

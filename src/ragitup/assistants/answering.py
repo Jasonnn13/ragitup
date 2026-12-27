@@ -9,7 +9,7 @@ from ragitup.providers.client import ProviderError
 from ragitup.providers.models import Models
 from ragitup.providers.store import get_default_models
 from ragitup.retrieval.index import Index
-from ragitup.retrieval.search import Passage, Settings, search
+from ragitup.retrieval.search import Passage, Search, Settings, search
 from ragitup.tracing.trace import Trace
 
 MODEL_OPTIONS = ("temperature", "top_p", "presence_penalty", "frequency_penalty")
@@ -18,11 +18,10 @@ MODEL_OPTIONS = ("temperature", "top_p", "presence_penalty", "frequency_penalty"
 @dataclass(frozen=True)
 class Answer:
     text: str
+    search: Search
     unanswered: bool = False
     # The passages the answer refers to, by their number in the text.
     sources: dict[int, Passage] = field(default_factory=dict)
-    # Everything the search found, also what the answer does not use.
-    passages: list[Passage] = field(default_factory=list)
 
 
 def answer(
@@ -45,12 +44,13 @@ def answer(
     settings = _search_settings(assistant, get_default_models(db).get("rerank"))
     search_question = search_question or question
     with trace.step("Search", "retriever", search_question) as step:
-        passages = search(db, index, models, knowledge_base_ids, search_question, settings)
+        found = search(db, index, models, knowledge_base_ids, search_question, settings)
+        passages = found.passages
         step.output = [
             {"document": item.document_name, "score": round(item.score, 3), "text": item.text}
             for item in passages
         ]
-    nothing_found = Answer(assistant["empty_reply"], unanswered=True, passages=passages)
+    nothing_found = Answer(assistant["empty_reply"], found, unanswered=True)
     if not passages:
         yield nothing_found
         return
@@ -75,7 +75,7 @@ def answer(
         return
     text = prompts.keep_citations(text, len(passages) if assistant["show_citations"] else 0)
     sources = {number: passages[number - 1] for number in prompts.cited_numbers(text)}
-    yield Answer(text, sources=sources, passages=passages)
+    yield Answer(text, found, sources=sources)
 
 
 def answer_model(db: Connection, assistant: Row) -> str:

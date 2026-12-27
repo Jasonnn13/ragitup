@@ -190,7 +190,7 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 - [x] Test questions with the expected answer and file, also from a question that was really asked
 - [x] Run all tests and score them: was the right file found, and is the answer correct ([0022](decisions/0022-answer-model-judges-tests.md))
 - [x] Compare the last 10 runs, and show the number of model requests before a run
-- [ ] Explain step by step why an answer is bad, and suggest a fix
+- [x] Explain step by step why an answer is bad, and suggest a fix ([0026](decisions/0026-explain-from-the-recorded-search.md))
 - [ ] Delete one conversation, all of them, or automatically after a number of days
 - [ ] Back up and restore the database, files and search index in one file
 - [ ] Copy the database before an update changes it

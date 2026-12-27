@@ -150,9 +150,7 @@ def ask(
                         channel,
                         conversation_id,
                         question,
-                        piece.text,
-                        piece.unanswered,
-                        piece.sources,
+                        piece,
                     )
                     message = store.get_message(db, message_id)
                     whole.output = piece.text

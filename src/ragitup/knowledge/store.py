@@ -235,13 +235,16 @@ def add_chunk(db: Connection, document_id: int, point_id: str, text: str) -> Non
 def update_chunk_text(db: Connection, chunk_id: int, point_id: str, text: str) -> None:
     with db.transaction():
         db.execute(
-            "UPDATE chunk SET point_id = %s, text = %s WHERE id = %s", (point_id, text, chunk_id)
+            "UPDATE chunk SET point_id = %s, text = %s, revision = DEFAULT WHERE id = %s",
+            (point_id, text, chunk_id),
         )
 
 
 def set_chunk_enabled(db: Connection, chunk_id: int, enabled: bool) -> None:
     with db.transaction():
-        db.execute("UPDATE chunk SET enabled = %s WHERE id = %s", (enabled, chunk_id))
+        db.execute(
+            "UPDATE chunk SET enabled = %s, revision = DEFAULT WHERE id = %s", (enabled, chunk_id)
+        )
 
 
 def delete_chunk(db: Connection, chunk_id: int) -> None:

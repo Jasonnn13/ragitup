@@ -1,8 +1,9 @@
 import secrets
 from collections.abc import Mapping
 
+from ragitup.assistants.answering import Answer
 from ragitup.db import Connection, Row, as_text, single
-from ragitup.retrieval.search import Passage
+from ragitup.explaining.store import save_search
 
 Value = str | int | float | None
 
@@ -123,7 +124,8 @@ def list_messages(db: Connection, conversation_id: int) -> list[Row]:
 
 def find_message(db: Connection, assistant_id: int, message_id: int) -> Row | None:
     row: Row | None = db.execute(
-        "SELECT message.* FROM message JOIN conversation ON conversation.id = conversation_id"
+        "SELECT message.*, token FROM message"
+        " JOIN conversation ON conversation.id = conversation_id"
         " WHERE message.id = %s AND assistant_id = %s",
         (message_id, assistant_id),
     ).fetchone()
@@ -142,9 +144,7 @@ def add_message(
     channel: str,
     conversation_id: int | None,
     question: str,
-    answer: str,
-    unanswered: bool,
-    sources: dict[int, Passage],
+    answer: Answer,
 ) -> int:
     """Save a question with its answer, in a new conversation if none is given."""
     with db.transaction():
@@ -159,7 +159,7 @@ def add_message(
             db,
             "INSERT INTO message (conversation_id, question, answer, unanswered)"
             " VALUES (%s, %s, %s, %s) RETURNING id",
-            (conversation_id, question, answer, unanswered),
+            (conversation_id, question, answer.text, answer.unanswered),
         )["id"]
         # The passage may have been deleted while the answer was written.
         db.cursor().executemany(
@@ -167,9 +167,10 @@ def add_message(
             " VALUES (%s, %s, (SELECT id FROM chunk WHERE id = %s), %s, %s)",
             [
                 (message_id, number, source.chunk_id, source.document_name, source.text)
-                for number, source in sources.items()
+                for number, source in answer.sources.items()
             ],
         )
+        save_search(db, answer.search, message_id=message_id)
     return message_id
 
 

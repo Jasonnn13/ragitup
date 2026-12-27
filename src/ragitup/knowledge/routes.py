@@ -214,7 +214,7 @@ def run_test(
         models = providers.open_saved(db, tools.vault, tools.http)
         context["passages"] = search(
             db, tools.index, models, [base["id"]], question.strip(), settings
-        )
+        ).passages
     except PROBLEMS as error:
         context["error"] = str(error)
     status = 400 if "error" in context else 200

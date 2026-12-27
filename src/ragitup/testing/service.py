@@ -80,15 +80,13 @@ def check(db: Connection, tools: Tools, test: Row) -> Verdict:
         raise ProviderError("The assistant was deleted.")
     models = providers.open_saved(db, tools.vault, tools.http)
     base_ids = assistants.assigned_knowledge(db, assistant["id"])
-    given = Answer("")
-    for item in answer(db, tools.index, models, Trace(), assistant, base_ids, [], test["question"]):
-        if isinstance(item, Answer):
-            given = item
+    pieces = answer(db, tools.index, models, Trace(), assistant, base_ids, [], test["question"])
+    given = next(piece for piece in pieces if isinstance(piece, Answer))
 
     text = keep_citations(given.text, 0)
     messages = judge_messages(test["question"], test["expected"], text)
     reply = "".join(models.chat(answer_model(db, assistant), messages, {"temperature": 0}))
     correct, reason = read_verdict(reply)
     wanted = test["document_name"]
-    found = any(passage.document_name == wanted for passage in given.passages)
-    return Verdict(text, found if wanted else None, correct, reason)
+    found = any(passage.document_name == wanted for passage in given.search.passages)
+    return Verdict(text, found if wanted else None, correct, reason, given.search)

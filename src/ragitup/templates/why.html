@@ -1,0 +1,76 @@
+{% extends "assistant_page.html" %}
+{% set tab = subject.tab %}
+{% macro entry(passage) %}
+<p><a href="/passages/{{ passage.id }}">{{ passage.document_name }}</a> <span class="soft">in {{ passage.knowledge_base_name }}</span></p>
+<p class="passage">{{ passage.text }}</p>
+{% endmacro %}
+{% block content %}
+<div class="with-margin">
+  <div>
+    <h2>Why is this answer bad?</h2>
+    {% if not subject.search %}
+    <p class="message">It is not recorded how this answer came about, because it is from an earlier version of RagItUp. Ask the question again and open this page for the new answer.</p>
+    {% else %}
+    {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
+    <form id="why" method="post" class="stack">
+      <label>What should the answer have said?
+        <textarea name="expected" rows="3" maxlength="{{ max_expected }}" aria-describedby="expected-help" required>{{ expected }}</textarea>
+        <small id="expected-help">Use the words that you expect in the file. RagItUp looks for this text and follows what happened to it.</small>
+      </label>
+      <button>Find the reason</button>
+    </form>
+    {% if explanation %}
+    <section>
+      <h2>What happened</h2>
+      <ol class="steps">
+        {% for step in steps %}
+        {% set state = "done" if loop.index < explanation.failed else "failed" if loop.index == explanation.failed else "open" %}
+        <li class="{{ state }}">
+          <div>
+            <h3>{{ step }}<span class="hidden">: {{ {"done": "yes", "failed": "no", "open": "not reached"}[state] }}</span></h3>
+            {% if state == "failed" %}<p>{{ explanation.reason }}</p>{% endif %}
+          </div>
+        </li>
+        {% endfor %}
+      </ol>
+    </section>
+    <section>
+      <h2>What you can do</h2>
+      <ul>
+        {% for fix in explanation.fixes %}
+        <li>{{ fix.text }}{% if fix.url %} <a href="{{ fix.url }}">{{ fix.label }}</a>{% endif %}</li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% if explanation.passage %}
+    <section>
+      <h2>The passage with the answer</h2>
+      <div class="results">{{ entry(explanation.passage) }}</div>
+      {% if explanation.others %}
+      <details>
+        <summary>This is not the right passage</summary>
+        <ul class="results">
+          {% for passage in explanation.others %}
+          <li>
+            {{ entry(passage) }}
+            <button class="quiet" form="why" name="passage" value="{{ passage.id }}">Follow this one</button>
+          </li>
+          {% endfor %}
+        </ul>
+      </details>
+      {% endif %}
+    </section>
+    {% endif %}
+    {% endif %}
+    {% endif %}
+  </div>
+  <aside class="margin">
+    <p><a href="{{ subject.back[0] }}">{{ subject.back[1] }}</a></p>
+    <h2>Question</h2>
+    <p>{{ subject.question }}</p>
+    {% if subject.search and subject.search.question != subject.question %}<p class="soft">Searched for: {{ subject.search.question }}</p>{% endif %}
+    <h2>Answer</h2>
+    <p class="passage">{{ subject.answer }}</p>
+  </aside>
+</div>
+{% endblock %}

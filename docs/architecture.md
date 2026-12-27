@@ -70,6 +70,7 @@ src/ragitup/
   retrieval/      Qdrant index, keyword scores, hybrid search and reranking
   assistants/     assistant settings, prompts, answers, conversations
   testing/        test questions, runs, judging answers
+  explaining/     records the search of each answer, explains bad answers
   publishing/     widget, full-page chat, Discord channel
   sources/        data source settings, website and Notion readers, sync
   jobs/           job table and worker
@@ -100,6 +101,7 @@ PostgreSQL is the source of truth:
 | `citation` | The passages an answer refers to, with a copy of their text |
 | `test_question` | A question with its expected answer and, by name, the file it should come from |
 | `test_run`, `test_result` | The last 10 test runs of each assistant, with a copy of each test, the answer and the verdict |
+| `answer_search` | What the search for an answer or test result compared: the question as searched, the settings used, and the scores of all compared passages |
 | `publication` | Whether an assistant is published, its public ID, look, allowed websites and question limit |
 | `discord_bot` | The encrypted bot token of an assistant |
 | `source`, `sync_run` | Data source settings with encrypted credentials, the time of the next sync, and the last 50 syncs of each source |
@@ -170,6 +172,23 @@ A run asks all test questions of an assistant with its current settings, using t
 
 A result counts as better or worse if the same, unchanged test had another verdict in the run before.
 
+## How a bad answer is explained
+
+The builder enters what the answer should have said. No model is asked ([0026](decisions/0026-explain-from-the-recorded-search.md)).
+
+1. The passages of all knowledge bases are compared with the expected answer by their words. At least half of its important words must be in a passage. For a test, passages of its file come first.
+2. The best one is followed through the recorded search. The builder can choose another one of the best five.
+3. The first step that went wrong is the cause:
+
+| Step | Went wrong if |
+| --- | --- |
+| The text is in the assistant's knowledge | No passage contains it, its knowledge base is not assigned, it is turned off, or it was added or changed after the answer |
+| The search found it | It was not among the compared passages |
+| It scored high enough | It was below the lowest score, or behind the passages that were returned |
+| The answer model used it | It was given to the model, but the answer says something else |
+
+Each passage has a revision number that rises when it is added or changed. A search records the highest one, so later changes are recognized.
+
 ## Publishing
 
 An assistant answers outside the dashboard only while it is published. Every question from outside checks this again.
@@ -204,4 +223,5 @@ An assistant answers outside the dashboard only while it is published. Every que
 - **The question limit restarts with the app.** It is counted in memory.
 - **Model types are guessed.** Most providers only list names, so a model with an unusual name can be missing or in the wrong list. It can be added by hand.
 - **Test verdicts can be wrong.** A model gives them, and a weak model judges weakly. The run shows the reason and both answers.
+- **Explaining a bad answer reads all passages.** With 100,000 passages this takes 4 to 10 seconds.
 - **Content leaves the machine.** Chunks and questions are sent to the model providers, unless all models run locally. If Langfuse is connected, full questions, passages and answers go there too.

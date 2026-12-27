@@ -81,6 +81,7 @@ def test_every_value_is_copied(old_file: Path, db: Connection) -> None:
             for row in rows:
                 if table == "chunk":
                     row["text"] = row["text"].replace("\0", "")
+                    row["revision"] = 1  # Newer than the old file.
             copied = db.execute(f"SELECT * FROM {table} ORDER BY 1, 2").fetchall()  # noqa: S608
             assert rows
             assert copied == sorted(rows, key=lambda row: str(list(row.values())[:2])), table

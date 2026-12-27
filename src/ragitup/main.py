@@ -19,6 +19,7 @@ from ragitup.assistants import routes as assistants
 from ragitup.config import Config
 from ragitup.crypto import open_vault
 from ragitup.db import migrate, open_database
+from ragitup.explaining import routes as explaining
 from ragitup.files import Files, copy_folder
 from ragitup.jobs.worker import Worker
 from ragitup.knowledge import routes as knowledge
@@ -123,6 +124,7 @@ def create_app(
     app.include_router(sources.router)
     app.include_router(assistants.router)
     app.include_router(testing.router)
+    app.include_router(explaining.router)
     app.include_router(publishing.public)
     app.include_router(publishing.private)
 

@@ -17,6 +17,7 @@
       {% if not public %}
       {% if message.unanswered %}<span class="soft">Marked as unanswered.</span>{% endif %}
       <a href="/assistants/{{ message.assistant_id }}/tests/new?message={{ message.id }}">Save as test</a>
+      <a href="/assistants/{{ message.assistant_id }}/messages/{{ message.id }}/why">Why is this answer bad?</a>
       {% endif %}
     </div>
   </div>

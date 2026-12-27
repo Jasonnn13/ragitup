@@ -1,6 +1,6 @@
 # 0007: SQLite for app data
 
-- **Status:** accepted
+- **Status:** superseded by [0024](0024-postgresql-for-app-data.md)
 - **Context:** Accounts, settings, files, chunks, conversations and background jobs need a database. Knowledge search is handled by Qdrant ([0006](0006-qdrant-for-knowledge-search.md)). The app runs on one machine for internal use.
 - **Decision:** Use one SQLite file. Change the schema only through numbered SQL migrations.
 - **Why:** It is part of Python, needs no service and is easy to back up. The expected number of users is small.

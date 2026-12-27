@@ -1,9 +1,9 @@
 import logging
-import sqlite3
 import threading
-from pathlib import Path
 
-from ragitup.db import connect
+import psycopg
+
+from ragitup.db import Connection, Database
 
 logger = logging.getLogger(__name__)
 
@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 class Loop:
     """Does one piece of work after another in a background thread."""
 
-    def __init__(self, database: Path, idle_seconds: float) -> None:
+    def __init__(self, database: Database, idle_seconds: float) -> None:
         self._database = database
         self._idle_seconds = idle_seconds
         self._wake = threading.Event()
@@ -30,21 +30,18 @@ class Loop:
         # Unfinished work is recorded in the database and starts again next time.
         self._thread.join(timeout=5)
 
-    def run_next(self, db: sqlite3.Connection) -> bool:
+    def run_next(self, db: Connection) -> bool:
         """Do one piece of work. Return False if there was nothing to do."""
         raise NotImplementedError
 
     def _run(self) -> None:
-        db = connect(self._database)
-        try:
-            while not self._stopping.is_set():
-                self._wake.clear()
-                try:
+        while not self._stopping.is_set():
+            self._wake.clear()
+            try:
+                with self._database.connection() as db:
                     worked = self.run_next(db)
-                except sqlite3.Error:
-                    logger.exception("The database could not be used")
-                    worked = False
-                if not worked:
-                    self._wake.wait(timeout=self._idle_seconds)
-        finally:
-            db.close()
+            except psycopg.Error:
+                logger.exception("The database could not be used")
+                worked = False
+            if not worked:
+                self._wake.wait(timeout=self._idle_seconds)

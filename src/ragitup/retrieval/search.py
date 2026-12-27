@@ -1,6 +1,6 @@
-import sqlite3
 from dataclasses import dataclass
 
+from ragitup.db import Connection, Row
 from ragitup.forms import FormError, whole_number
 from ragitup.providers.models import Models
 from ragitup.retrieval.index import Index
@@ -45,7 +45,7 @@ def search_settings(
 
 
 def search(
-    db: sqlite3.Connection,
+    db: Connection,
     index: Index,
     models: Models,
     knowledge_base_ids: list[int],
@@ -62,7 +62,7 @@ def search(
     # A question like "what is it?" has no important words, so only its meaning counts.
     weight = settings.keyword_weight if words else 0.0
 
-    def passage(row: sqlite3.Row, meaning: float) -> Passage:
+    def passage(row: Row, meaning: float) -> Passage:
         meaning = min(max(meaning, 0.0), 1.0)
         keyword = keyword_score(words, row["text"]) if words else 0.0
         return Passage(
@@ -88,27 +88,21 @@ def search(
     return [item for item in passages if item.score >= settings.threshold][: settings.top_n]
 
 
-def _by_embedding_model(db: sqlite3.Connection, ids: list[int]) -> dict[str, list[int]]:
+def _by_embedding_model(db: Connection, ids: list[int]) -> dict[str, list[int]]:
     groups: dict[str, list[int]] = {}
-    query = f"SELECT id, embedding_model FROM knowledge_base WHERE id IN ({_marks(ids)})"  # noqa: S608
-    for row in db.execute(query, ids):
+    query = "SELECT id, embedding_model FROM knowledge_base WHERE id = ANY(%s)"
+    for row in db.execute(query, (ids,)):
         groups.setdefault(row["embedding_model"], []).append(row["id"])
     return groups
 
 
 def _current_chunks(
-    db: sqlite3.Connection, knowledge_base_ids: list[int], point_ids: list[str]
-) -> list[sqlite3.Row]:
-    """Keep only entries that SQLite still knows, so outdated ones in Qdrant are never shown."""
-    query = (
-        "SELECT chunk.id, chunk.point_id, chunk.text, document_id, document.name"  # noqa: S608
+    db: Connection, knowledge_base_ids: list[int], point_ids: list[str]
+) -> list[Row]:
+    """Keep only entries that the database still knows, so outdated ones are never shown."""
+    return db.execute(
+        "SELECT chunk.id, chunk.point_id, chunk.text, document_id, document.name"
         " FROM chunk JOIN document ON document.id = document_id"
-        f" WHERE enabled AND knowledge_base_id IN ({_marks(knowledge_base_ids)})"
-        f" AND point_id IN ({_marks(point_ids)})"
-    )
-    return db.execute(query, [*knowledge_base_ids, *point_ids]).fetchall()
-
-
-def _marks(values: list[int] | list[str]) -> str:
-    """Return one placeholder per value. The values themselves never become part of the SQL."""
-    return ", ".join("?" * len(values))
+        " WHERE enabled AND knowledge_base_id = ANY(%s) AND point_id = ANY(%s)",
+        (knowledge_base_ids, point_ids),
+    ).fetchall()

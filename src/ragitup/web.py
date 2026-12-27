@@ -1,7 +1,6 @@
 """Pieces shared by every page: templates, the database dependency and request checks."""
 
 import re
-import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Annotated
@@ -10,7 +9,7 @@ from urllib.parse import urlsplit
 from fastapi import Depends, Request
 from fastapi.templating import Jinja2Templates
 
-from ragitup.db import connect
+from ragitup.db import Connection
 
 PACKAGE = Path(__file__).parent
 templates = Jinja2Templates(directory=PACKAGE / "templates")
@@ -39,15 +38,12 @@ class RedirectTo(Exception):
         self.url = url
 
 
-def get_db(request: Request) -> Iterator[sqlite3.Connection]:
-    connection = connect(request.app.state.config.database_path)
-    try:
-        yield connection
-    finally:
-        connection.close()
+def get_db(request: Request) -> Iterator[Connection]:
+    with request.app.state.database.connection() as db:
+        yield db
 
 
-Db = Annotated[sqlite3.Connection, Depends(get_db)]
+Db = Annotated[Connection, Depends(get_db)]
 
 
 def body_problem(request: Request) -> tuple[int, str] | None:

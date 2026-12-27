@@ -3,12 +3,17 @@ services:
     build: .
     restart: unless-stopped
     depends_on:
-      - qdrant
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
     ports:
       # By default only this machine can open the app, because the first visitor creates the
       # admin account.
       - "${RAGITUP_BIND:-127.0.0.1}:${RAGITUP_PORT:-8000}:8000"
     environment:
+      RAGITUP_DATABASE_URL: postgresql://ragitup@postgres/ragitup
+      PGPASSWORD: ${RAGITUP_DATABASE_PASSWORD:-ragitup}
       RAGITUP_QDRANT_URL: http://qdrant:6333
       RAGITUP_SECRET_KEY: ${RAGITUP_SECRET_KEY:-}
       RAGITUP_ALLOWED_HOSTS: ${RAGITUP_ALLOWED_HOSTS:-}
@@ -23,6 +28,22 @@ services:
     volumes:
       - app-data:/data
 
+  # No ports here or below: only the app can reach the database and the search index.
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ragitup
+      POSTGRES_PASSWORD: ${RAGITUP_DATABASE_PASSWORD:-ragitup}
+    healthcheck:
+      # Not through the socket, which already answers while a new database is being prepared.
+      test: pg_isready --quiet --host 127.0.0.1 --username ragitup
+      interval: 5s
+      start_period: 60s
+      start_interval: 1s
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
   qdrant:
     image: qdrant/qdrant:v1.21.0
     restart: unless-stopped
@@ -31,4 +52,5 @@ services:
 
 volumes:
   app-data:
+  postgres-data:
   qdrant-data:

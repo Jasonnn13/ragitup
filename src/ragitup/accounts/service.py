@@ -1,6 +1,5 @@
 import hashlib
 import secrets
-import sqlite3
 import threading
 import time
 
@@ -8,6 +7,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 
 from ragitup.accounts import store
+from ragitup.db import Connection
 
 SESSION_SECONDS = 14 * 24 * 60 * 60
 MIN_PASSWORD = 12
@@ -38,7 +38,7 @@ class SignInGuard:
         self.paused_until = 0.0
 
 
-def create_admin(db: sqlite3.Connection, username: str, password: str) -> str | None:
+def create_admin(db: Connection, username: str, password: str) -> str | None:
     """Create the admin account and return a session token, or None if an account exists."""
     username = username.strip()
     if not username or len(username) > MAX_USERNAME:
@@ -49,7 +49,7 @@ def create_admin(db: sqlite3.Connection, username: str, password: str) -> str | 
     return None if account_id is None else _start_session(db, account_id)
 
 
-def sign_in(db: sqlite3.Connection, guard: SignInGuard, username: str, password: str) -> str:
+def sign_in(db: Connection, guard: SignInGuard, username: str, password: str) -> str:
     """Check the password and return a new session token."""
     with guard.lock:
         if time.monotonic() < guard.paused_until:
@@ -67,7 +67,7 @@ def sign_in(db: sqlite3.Connection, guard: SignInGuard, username: str, password:
     return _start_session(db, account_id)
 
 
-def _check_password(db: sqlite3.Connection, username: str, password: str) -> int | None:
+def _check_password(db: Connection, username: str, password: str) -> int | None:
     account = store.find_account(db, username.strip())
     password_hash = account["password_hash"] if account else _UNKNOWN_ACCOUNT_HASH
     try:
@@ -77,18 +77,18 @@ def _check_password(db: sqlite3.Connection, username: str, password: str) -> int
     return account["id"] if account else None
 
 
-def _start_session(db: sqlite3.Connection, account_id: int) -> str:
+def _start_session(db: Connection, account_id: int) -> str:
     token = secrets.token_urlsafe(32)
     now = int(time.time())
     store.add_session(db, _hash(token), account_id, now, now + SESSION_SECONDS)
     return token
 
 
-def signed_in_username(db: sqlite3.Connection, token: str | None) -> str | None:
+def signed_in_username(db: Connection, token: str | None) -> str | None:
     return store.session_username(db, _hash(token), int(time.time())) if token else None
 
 
-def sign_out(db: sqlite3.Connection, token: str) -> None:
+def sign_out(db: Connection, token: str) -> None:
     store.delete_session(db, _hash(token))
 
 

@@ -1,42 +1,43 @@
-import sqlite3
+from ragitup.db import Connection, Row
 
 
-def enqueue(db: sqlite3.Connection, document_id: int) -> None:
+def enqueue(db: Connection, document_id: int) -> None:
     """Ask for a document to be processed. Runs in the caller's transaction."""
     # A job that has not started will pick up the newest settings, so a second is not needed.
-    db.execute(
-        "INSERT INTO job (document_id) SELECT ?"
-        " WHERE NOT EXISTS (SELECT 1 FROM job WHERE document_id = ? AND attempts = 0)",
-        (document_id, document_id),
+    # The update keeps the worker from starting that job before the caller's changes are saved.
+    waiting = db.execute(
+        "UPDATE job SET attempts = 0 WHERE document_id = %s AND attempts = 0", (document_id,)
     )
+    if waiting.rowcount == 0:
+        db.execute("INSERT INTO job (document_id) VALUES (%s)", (document_id,))
     db.execute(
-        "UPDATE document SET status = 'waiting', error = NULL, outdated = 0 WHERE id = ?",
+        "UPDATE document SET status = 'waiting', error = NULL, outdated = false WHERE id = %s",
         (document_id,),
     )
 
 
-def start_next(db: sqlite3.Connection, now: int) -> sqlite3.Row | None:
+def start_next(db: Connection, now: int) -> Row | None:
     """Return the oldest job that may run now, with this attempt counted."""
-    with db:
-        row: sqlite3.Row | None = db.execute(
+    with db.transaction():
+        row: Row | None = db.execute(
             "UPDATE job SET attempts = attempts + 1"
-            " WHERE id = (SELECT id FROM job WHERE run_after <= ? ORDER BY run_after, id LIMIT 1)"
+            " WHERE id = (SELECT id FROM job WHERE run_after <= %s ORDER BY run_after, id LIMIT 1)"
             " RETURNING id, document_id, attempts",
             (now,),
         ).fetchone()
     return row
 
 
-def finish(db: sqlite3.Connection, job_id: int) -> None:
-    with db:
-        db.execute("DELETE FROM job WHERE id = ?", (job_id,))
+def finish(db: Connection, job_id: int) -> None:
+    with db.transaction():
+        db.execute("DELETE FROM job WHERE id = %s", (job_id,))
 
 
-def postpone(db: sqlite3.Connection, job_id: int, run_after: int) -> None:
-    with db:
-        db.execute("UPDATE job SET run_after = ? WHERE id = ?", (run_after, job_id))
+def postpone(db: Connection, job_id: int, run_after: int) -> None:
+    with db.transaction():
+        db.execute("UPDATE job SET run_after = %s WHERE id = %s", (run_after, job_id))
 
 
-def forget_attempt(db: sqlite3.Connection, job_id: int) -> None:
-    with db:
-        db.execute("UPDATE job SET attempts = attempts - 1 WHERE id = ?", (job_id,))
+def forget_attempt(db: Connection, job_id: int) -> None:
+    with db.transaction():
+        db.execute("UPDATE job SET attempts = attempts - 1 WHERE id = %s", (job_id,))

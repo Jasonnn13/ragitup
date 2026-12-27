@@ -2,7 +2,6 @@ import hashlib
 import logging
 import os
 import shutil
-import sqlite3
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -10,8 +9,10 @@ from pathlib import Path, PurePath
 from typing import BinaryIO
 
 import httpx
+import psycopg
 
 from ragitup.crypto import Vault
+from ragitup.db import Connection, Row
 from ragitup.forms import FormError, valid_name, whole_number
 from ragitup.jobs import store as jobs
 from ragitup.jobs.worker import JobFailed
@@ -54,7 +55,7 @@ class SyncedPage:
     text: str
 
 
-def create_knowledge_base(db: sqlite3.Connection, name: str, parser: str) -> int:
+def create_knowledge_base(db: Connection, name: str, parser: str) -> int:
     if parser not in PARSERS:
         raise FormError("Choose how files are split.")
     embedding_model = get_default_models(db).get("embedding")
@@ -62,12 +63,12 @@ def create_knowledge_base(db: sqlite3.Connection, name: str, parser: str) -> int
         raise FormError("Choose the default models first, on the Models page.")
     try:
         return store.add_knowledge_base(db, valid_name(name), embedding_model, parser)
-    except sqlite3.IntegrityError as error:
+    except psycopg.IntegrityError as error:
         raise FormError("There is already a knowledge base with this name.") from error
 
 
 def save_settings(
-    db: sqlite3.Connection,
+    db: Connection,
     knowledge_base_id: int,
     name: str,
     parser: str,
@@ -89,11 +90,11 @@ def save_settings(
     }
     try:
         store.update_knowledge_base(db, knowledge_base_id, settings)
-    except sqlite3.IntegrityError as error:
+    except psycopg.IntegrityError as error:
         raise FormError("There is already a knowledge base with this name.") from error
 
 
-def change_model(db: sqlite3.Connection, tools: Tools, base: sqlite3.Row, model: str) -> None:
+def change_model(db: Connection, tools: Tools, base: Row, model: str) -> None:
     """Use another search model, if there are no passages yet. Then process all files again."""
     providers.open_saved(db, tools.vault, tools.http).require("embedding", model)
     if not store.change_model(db, base["id"], model):
@@ -101,7 +102,7 @@ def change_model(db: sqlite3.Connection, tools: Tools, base: sqlite3.Row, model:
     process_again(db, store.list_document_ids(db, base["id"]))
 
 
-def delete_knowledge_base(db: sqlite3.Connection, tools: Tools, base: sqlite3.Row) -> None:
+def delete_knowledge_base(db: Connection, tools: Tools, base: Row) -> None:
     # Qdrant goes first: if it is down, nothing is deleted and the builder can try again.
     tools.index.remove_knowledge_base(base["embedding_model"], base["id"])
     document_ids = store.list_document_ids(db, base["id"])
@@ -110,7 +111,7 @@ def delete_knowledge_base(db: sqlite3.Connection, tools: Tools, base: sqlite3.Ro
 
 
 def add_file(
-    db: sqlite3.Connection, tools: Tools, knowledge_base_id: int, filename: str, content: BinaryIO
+    db: Connection, tools: Tools, knowledge_base_id: int, filename: str, content: BinaryIO
 ) -> None:
     name = PurePath(filename.replace("\\", "/")).name[-255:]
     kind = parsing.KINDS.get(PurePath(name).suffix.lower())
@@ -124,7 +125,7 @@ def add_file(
     if size > MAX_FILE_BYTES:
         raise FormError(f"{name}: the file is larger than {MAX_FILE_BYTES // 1024**2} MB.")
     # The transaction ends after the file is saved, so the worker never sees a missing file.
-    with db:
+    with db.transaction():
         document_id = store.add_document(db, knowledge_base_id, name, kind, size)
         with _file(tools, document_id).open("wb") as target:
             shutil.copyfileobj(content, target)
@@ -132,10 +133,10 @@ def add_file(
 
 
 def save_page(
-    db: sqlite3.Connection,
+    db: Connection,
     tools: Tools,
     knowledge_base_id: int,
-    known: sqlite3.Row | None,
+    known: Row | None,
     page: SyncedPage,
     process: bool,
 ) -> bool:
@@ -154,7 +155,7 @@ def save_page(
         "content_hash": hashlib.sha256(data).hexdigest(),
         "version": page.version,
     }
-    with db:
+    with db.transaction():
         if known is None:
             document_id = store.add_page(db, knowledge_base_id, details)
         else:
@@ -174,13 +175,13 @@ def save_page(
     return True
 
 
-def process_again(db: sqlite3.Connection, document_ids: list[int]) -> None:
-    with db:
+def process_again(db: Connection, document_ids: list[int]) -> None:
+    with db.transaction():
         for document_id in document_ids:
             jobs.enqueue(db, document_id)
 
 
-def delete_document(db: sqlite3.Connection, tools: Tools, document: sqlite3.Row) -> None:
+def delete_document(db: Connection, tools: Tools, document: Row) -> None:
     tools.index.remove_document(document["embedding_model"], document["id"])
     store.delete_document(db, document["id"])
     remove_files(tools, [document["id"]])
@@ -191,7 +192,7 @@ def remove_files(tools: Tools, document_ids: list[int]) -> None:
         _file(tools, document_id).unlink(missing_ok=True)
 
 
-def process_document(db: sqlite3.Connection, tools: Tools, document_id: int) -> None:
+def process_document(db: Connection, tools: Tools, document_id: int) -> None:
     """Read, split, embed and index a document. Raise JobFailed with the reason if it fails."""
     document = store.get_document(db, document_id)
     if document is None:
@@ -214,14 +215,14 @@ def process_document(db: sqlite3.Connection, tools: Tools, document_id: int) -> 
     _clean_up(lambda: tools.index.remove_document(model, document_id, keep))
 
 
-def add_chunk(db: sqlite3.Connection, tools: Tools, document: sqlite3.Row, text: str) -> None:
+def add_chunk(db: Connection, tools: Tools, document: Row, text: str) -> None:
     model = document["embedding_model"]
     [entry] = _entries(db, tools, model, document["id"], [_valid_chunk(text)])
     tools.index.add(model, document["knowledge_base_id"], [entry])
     store.add_chunk(db, document["id"], entry.point_id, entry.text)
 
 
-def edit_chunk(db: sqlite3.Connection, tools: Tools, chunk: sqlite3.Row, text: str) -> None:
+def edit_chunk(db: Connection, tools: Tools, chunk: Row, text: str) -> None:
     model = chunk["embedding_model"]
     [entry] = _entries(db, tools, model, chunk["document_id"], [_valid_chunk(text)])
     tools.index.add(model, chunk["knowledge_base_id"], [entry])
@@ -231,19 +232,17 @@ def edit_chunk(db: sqlite3.Connection, tools: Tools, chunk: sqlite3.Row, text: s
     _clean_up(lambda: tools.index.remove_points(model, [chunk["point_id"]]))
 
 
-def set_chunk_enabled(
-    db: sqlite3.Connection, tools: Tools, chunk: sqlite3.Row, enabled: bool
-) -> None:
+def set_chunk_enabled(db: Connection, tools: Tools, chunk: Row, enabled: bool) -> None:
     tools.index.set_enabled(chunk["embedding_model"], chunk["point_id"], enabled)
     store.set_chunk_enabled(db, chunk["id"], enabled)
 
 
-def delete_chunk(db: sqlite3.Connection, tools: Tools, chunk: sqlite3.Row) -> None:
+def delete_chunk(db: Connection, tools: Tools, chunk: Row) -> None:
     tools.index.remove_points(chunk["embedding_model"], [chunk["point_id"]])
     store.delete_chunk(db, chunk["id"])
 
 
-def _split(document: sqlite3.Row, text: str) -> list[str]:
+def _split(document: Row, text: str) -> list[str]:
     if document["parser"] == "qa":
         chunks = chunking.split_questions(text)
         if not chunks:
@@ -257,7 +256,7 @@ def _split(document: sqlite3.Row, text: str) -> list[str]:
 
 
 def _entries(
-    db: sqlite3.Connection, tools: Tools, model: str, document_id: int, texts: list[str]
+    db: Connection, tools: Tools, model: str, document_id: int, texts: list[str]
 ) -> list[Entry]:
     models = providers.open_saved(db, tools.vault, tools.http)
     vectors = models.embed(model, texts, "document")

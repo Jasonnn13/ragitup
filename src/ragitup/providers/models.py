@@ -3,7 +3,6 @@
 A model is named everywhere as "connection ID:model", for example "1:openrouter/free".
 """
 
-import sqlite3
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -11,6 +10,7 @@ from dataclasses import dataclass
 import httpx
 
 from ragitup.crypto import DecryptError, Vault
+from ragitup.db import Connection, Row
 from ragitup.providers import store
 from ragitup.providers.catalog import PROVIDERS
 from ragitup.providers.client import MODEL_TYPES, Client, Messages, Model, ProviderError
@@ -29,7 +29,7 @@ class Group:
 class Models:
     """The models of all connections."""
 
-    def __init__(self, db: sqlite3.Connection, vault: Vault, http: httpx.Client) -> None:
+    def __init__(self, db: Connection, vault: Vault, http: httpx.Client) -> None:
         # Read here, because the lists are loaded in other threads.
         self._connections = {str(row["id"]): row for row in store.list_connections(db)}
         if not self._connections:
@@ -82,7 +82,7 @@ class Models:
                     groups[model_type] += _groups(connection, models)
         return groups, problems
 
-    def _list(self, connection: sqlite3.Row) -> tuple[dict[str, list[Model]], str]:
+    def _list(self, connection: Row) -> tuple[dict[str, list[Model]], str]:
         """Return the models of a connection, and why it could not be asked, if so."""
         if connection["id"] in self._lists:
             return self._lists[connection["id"]]
@@ -107,7 +107,7 @@ class Models:
         connection, model = self._split(ref)
         return open_client(connection, self._vault, self._http), model
 
-    def _split(self, ref: str) -> tuple[sqlite3.Row, str]:
+    def _split(self, ref: str) -> tuple[Row, str]:
         connection_id, _, model = ref.partition(":")
         connection = self._connections.get(connection_id)
         if connection is None:
@@ -115,13 +115,13 @@ class Models:
         return connection, model
 
 
-def open_client(connection: sqlite3.Row, vault: Vault, http: httpx.Client) -> Client:
+def open_client(connection: Row, vault: Vault, http: httpx.Client) -> Client:
     provider = PROVIDERS[connection["kind"]]
     api_key = read_key(connection, vault)
     return provider.client(http, connection["name"], connection["base_url"], api_key)
 
 
-def read_key(connection: sqlite3.Row, vault: Vault) -> str:
+def read_key(connection: Row, vault: Vault) -> str:
     """Return the saved key, or "" for a server without one."""
     if connection["api_key_encrypted"] is None:
         return ""
@@ -134,7 +134,7 @@ def read_key(connection: sqlite3.Row, vault: Vault) -> str:
         ) from error
 
 
-def _groups(connection: sqlite3.Row, models: list[Model]) -> list[Group]:
+def _groups(connection: Row, models: list[Model]) -> list[Group]:
     """Name each model with its connection, and put free ones in a group of their own."""
     name = connection["name"]
     named = [Model(f"{connection['id']}:{item.id}", item.name, item.free) for item in models]

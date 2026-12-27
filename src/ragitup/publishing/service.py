@@ -1,20 +1,18 @@
 import logging
 import re
-import sqlite3
 import threading
 import time
 from collections import deque
 from collections.abc import Iterator
-from contextlib import closing
-from pathlib import Path
 
+import psycopg
 from pydantic import BaseModel
 
 from ragitup.assistants import service as assistants
 from ragitup.assistants import store as conversations
 from ragitup.assistants.streaming import NOT_AVAILABLE
 from ragitup.crypto import DecryptError, Vault
-from ragitup.db import connect
+from ragitup.db import Connection, Database, Row
 from ragitup.forms import FormError, whole_number
 from ragitup.knowledge.service import Tools
 from ragitup.providers.client import ProviderError
@@ -62,7 +60,7 @@ class RequestLimit:
             return True
 
 
-def save_look(db: sqlite3.Connection, assistant_id: int, form: LookForm) -> None:
+def save_look(db: Connection, assistant_id: int, form: LookForm) -> None:
     look = checked_look(form)
     sites = [line.strip().lower().rstrip("/") for line in form.allowed_sites.splitlines()]
     sites = [site for site in dict.fromkeys(sites) if site]
@@ -102,14 +100,14 @@ def text_color(background: str) -> str:
 
 
 def ask(
-    db: sqlite3.Connection,
+    db: Connection,
     tools: Tools,
     limit: RequestLimit,
     assistant_id: int,
     channel: str,
     conversation_id: int | None,
     question: str,
-) -> Iterator[str | sqlite3.Row]:
+) -> Iterator[str | Row]:
     """Answer a question from outside the dashboard, if the assistant is published."""
     publication = store.get_publication(db, assistant_id)
     assistant = conversations.get_assistant(db, assistant_id)
@@ -121,7 +119,7 @@ def ask(
 
 
 def answer_in_discord(
-    database: Path,
+    database: Database,
     tools: Tools,
     limit: RequestLimit,
     assistant_id: int,
@@ -129,27 +127,29 @@ def answer_in_discord(
     question: str,
 ) -> tuple[str, int | None] | None:
     """Return the reply and its conversation, or None if the bot must stay silent."""
-    with closing(connect(database)) as db:
-        try:
+    try:
+        with database.connection() as db:
             for item in ask(db, tools, limit, assistant_id, "discord", conversation_id, question):
                 if not isinstance(item, str):
                     return _with_sources(db, item), item["conversation_id"]
-        except (Unpublished, sqlite3.IntegrityError):  # Also when it was deleted just now.
-            return None
-        except FormError as error:
-            return str(error), conversation_id
-        except (ProviderError, IndexUnavailable) as error:
-            logger.warning("A question from Discord could not be answered: %s", error.args[0])
+    except (Unpublished, psycopg.IntegrityError):  # Also when it was deleted just now.
+        return None
+    except FormError as error:
+        return str(error), conversation_id
+    except (ProviderError, IndexUnavailable) as error:
+        logger.warning("A question from Discord could not be answered: %s", error.args[0])
+    except psycopg.OperationalError:
+        logger.exception("The database could not be used")
     return NOT_AVAILABLE, conversation_id
 
 
-def _with_sources(db: sqlite3.Connection, message: sqlite3.Row) -> str:
+def _with_sources(db: Connection, message: Row) -> str:
     sources = conversations.list_citations(db, message["id"])
     names = ", ".join(f"[{source['number']}] {source['document_name']}" for source in sources)
     return f"{message['answer']}\n\nSources: {names}" if names else str(message["answer"])
 
 
-def save_bot(db: sqlite3.Connection, vault: Vault, assistant_id: int, token: str) -> None:
+def save_bot(db: Connection, vault: Vault, assistant_id: int, token: str) -> None:
     token = token.strip()
     if not re.fullmatch(r"[!-~]{20,200}", token):
         raise FormError("Enter the bot token exactly as Discord shows it, without spaces.")
@@ -159,9 +159,9 @@ def save_bot(db: sqlite3.Connection, vault: Vault, assistant_id: int, token: str
     store.save_bot(db, assistant_id, vault.encrypt(token))
 
 
-def wanted_bots(database: Path, vault: Vault) -> dict[int, str]:
+def wanted_bots(database: Database, vault: Vault) -> dict[int, str]:
     """Return the token of each bot that should be connected, by assistant."""
-    with closing(connect(database)) as db:
+    with database.connection() as db:
         bots = {
             bot["assistant_id"]: _token(vault, bot)
             for bot in store.list_bots(db)
@@ -170,7 +170,7 @@ def wanted_bots(database: Path, vault: Vault) -> dict[int, str]:
     return {assistant_id: token for assistant_id, token in bots.items() if token}
 
 
-def _token(vault: Vault, bot: sqlite3.Row) -> str | None:
+def _token(vault: Vault, bot: Row) -> str | None:
     try:
         return vault.decrypt(bot["token_encrypted"])
     except DecryptError:

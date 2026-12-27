@@ -1,10 +1,10 @@
-import sqlite3
 import time
 from collections.abc import Iterator
 
 import httpx
 
 from ragitup.crypto import Vault
+from ragitup.db import Connection
 from ragitup.providers.client import Messages
 from ragitup.providers.models import LABELS, Models
 from ragitup.tracing.trace import Trace
@@ -13,9 +13,7 @@ from ragitup.tracing.trace import Trace
 class RecordedModels(Models):
     """Records each request to a model as a step."""
 
-    def __init__(
-        self, db: sqlite3.Connection, vault: Vault, http: httpx.Client, trace: Trace
-    ) -> None:
+    def __init__(self, db: Connection, vault: Vault, http: httpx.Client, trace: Trace) -> None:
         super().__init__(db, vault, http)
         self._trace = trace
 

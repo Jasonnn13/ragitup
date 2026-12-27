@@ -2,9 +2,10 @@
 
 This document describes the first version. The main choices link to their decision records. What is still untested is listed in the [roadmap](roadmap.md).
 
-RagItUp runs as two containers, started together with Docker Compose:
+RagItUp runs as three containers, started together with Docker Compose:
 
-- **App:** one Python process that serves the dashboard and the embedded chat, processes documents, syncs data sources and runs test questions in the background, and runs the Discord bot. Its data is in one SQLite file and a folder of uploaded files.
+- **App:** one Python process that serves the dashboard and the embedded chat, processes documents, syncs data sources and runs test questions in the background, and runs the Discord bot. Uploaded files are in a folder.
+- **PostgreSQL:** accounts, settings, passages, conversations and pending work.
 - **Qdrant:** the search index over all knowledge.
 
 The only outside services it calls are the connected model providers, Discord, the connected data sources and, if connected, Langfuse.
@@ -19,9 +20,10 @@ flowchart LR
         Worker[Worker] --> Core
         Syncer --> Core
         Tester --> Core
-        Core --> Store[(SQLite and uploaded files)]
+        Core --> Files[(Uploaded files)]
     end
     Discord <--> Bot
+    Core --> PostgreSQL[(PostgreSQL)]
     Core --> Qdrant[(Qdrant)]
     Core --> Providers[Model providers]
     Core -.-> Langfuse
@@ -35,7 +37,7 @@ flowchart LR
 | Language and tools | Python 3.12, uv, ruff, mypy, pytest | |
 | Web and dashboard | FastAPI, Jinja2 templates, HTMX | [0005](decisions/0005-server-rendered-dashboard.md) |
 | Knowledge search | Qdrant server with qdrant-client, for vectors and keywords | [0006](decisions/0006-qdrant-for-knowledge-search.md) |
-| App data | SQLite | [0007](decisions/0007-sqlite-for-app-data.md) |
+| App data | PostgreSQL with psycopg | [0024](decisions/0024-postgresql-for-app-data.md) |
 | Background work | A job table, and one thread each for files, syncs and tests inside the app | [0008](decisions/0008-single-app-process.md) |
 | Running it | Docker Compose | [0009](decisions/0009-docker-compose.md) |
 | Models | The providers' HTTP APIs, using httpx | [0018](decisions/0018-model-providers-over-http.md) |
@@ -53,8 +55,9 @@ src/ragitup/
   web.py          shared by all pages: templates, database access, request checks
   overview.py     start page: setup steps, then a question box and what needs attention
   config.py       reads settings from the environment
-  db.py           opens the database and applies migrations
+  db.py           connects to the database and applies migrations
   migrations/     numbered SQL files
+  sqlite_copy.py  copies the data of an installation from before PostgreSQL, once
   crypto.py       encrypts and decrypts stored credentials
   forms.py        checks for form fields that several features share
   addresses.py    checks the address of a service that the admin connects
@@ -79,7 +82,7 @@ Only `providers` talks to model providers. Its `models.py` finds the connection 
 
 ## Data model
 
-SQLite is the source of truth:
+PostgreSQL is the source of truth:
 
 | Table | Holds |
 | --- | --- |
@@ -111,10 +114,10 @@ Uploaded files and the text of synced pages are stored on disk in the data folde
 3. The text is split into chunks using the knowledge base's settings. Chunk size is in tokens, estimated as four characters each.
 4. Chunks are sent to the embedding model in batches.
 5. The new entries are written to Qdrant.
-6. One SQLite transaction replaces the document's old chunks with the new ones and marks it "ready".
+6. One database transaction replaces the document's old chunks with the new ones and marks it "ready".
 7. The old Qdrant entries are deleted.
 
-Search ignores any Qdrant entry that no current, enabled chunk in SQLite points to. A failure between these steps therefore never shows half a document or outdated text. Editing a chunk works the same way: it gets a new Qdrant entry, and the old one is removed.
+Search ignores any Qdrant entry that no current, enabled chunk in PostgreSQL points to. A failure between these steps therefore never shows half a document or outdated text. Editing a chunk works the same way: it gets a new Qdrant entry, and the old one is removed.
 
 The worker handles one document at a time. If the model provider or Qdrant has a temporary problem, it tries again after 5, 15, 60 and 300 seconds, and then marks the document "failed". Work that was interrupted when the app stopped starts again on the next start. The file list asks the server for news every two seconds until nothing is waiting.
 
@@ -140,7 +143,7 @@ The time of the next sync is set when a sync starts, so a request made during a 
 
 1. For a follow-up question, multi-turn optimization can rewrite it to stand on its own. This is one extra call to the LLM. Up to six earlier questions of the conversation are taken into account.
 2. The question is embedded with the model of each assigned knowledge base.
-3. Qdrant returns candidates from a keyword search and a vector search, filtered to enabled chunks in those knowledge bases. The app then checks them against SQLite.
+3. Qdrant returns candidates from a keyword search and a vector search, filtered to enabled chunks in those knowledge bases. The app then checks them against PostgreSQL.
 4. Both scores are scaled from 0 to 1 and combined: `keyword weight × keyword score + (1 − keyword weight) × vector score`. If a rerank model is set, its score replaces the vector score.
 5. Chunks below the similarity threshold are dropped, and the best Top N are kept.
 6. If nothing is left, the configured reply is returned without calling the LLM, and the question is marked as unanswered.
@@ -180,7 +183,7 @@ An assistant answers outside the dashboard only while it is published. Every que
 - **Published assistants:** have no sign-in and rely on the private network ([0014](decisions/0014-private-network-for-embedded-users.md)). Visitors see the text of cited passages, but no links to the dashboard and no technical errors. An hourly limit per assistant caps the cost. A visitor can rate only answers in a conversation whose token they have.
 - **Authorization:** checked on the server for every dashboard route, not only hidden in the page. Public are only sign-in, first-time setup, `/chat/…` and `/embed/…`.
 - **Credentials:** encrypted with `RAGITUP_SECRET_KEY` from `.env`, or with a key created on first start if none is set ([0009](decisions/0009-docker-compose.md)). If the key is lost, saved credentials have to be entered again. The dashboard shows only the first and last four characters of an API key.
-- **Network:** the app listens only on the same machine by default. Qdrant is reachable only from the app, and its port is not published.
+- **Network:** the app listens only on the same machine by default. PostgreSQL and Qdrant are reachable only from the app, and their ports are not published.
 - **Model servers:** the admin may enter any address, also in the private network, because local models are there. Link-local and cloud metadata addresses are refused when it is saved. Redirects are not followed, and a saved key is not sent to a changed address.
 - **Uploads:** type and size are checked on the server, and the request size before anything is read. Reading a file has limits on pages, text and unpacked size. Files are never executed or served as web pages.
 - **Untrusted text:** document text could contain instructions aimed at the model. Assistants have no tools, so the worst result is a wrong answer. The rule to ignore requests in passages is always added to the system prompt. Answers are shown as plain text, never as HTML.
@@ -189,7 +192,7 @@ An assistant answers outside the dashboard only while it is published. Every que
 
 ## Known limits
 
-- **Embeddings exist only in Qdrant.** If its data is lost, the index can be rebuilt from SQLite, but every chunk has to be embedded again, which costs money.
+- **Embeddings exist only in Qdrant.** If its data is lost, the index can be rebuilt from PostgreSQL, but every chunk has to be embedded again, which costs money.
 - **One app process only.** The background threads and the Discord bot must not run twice, so the app cannot be scaled across several processes or machines.
 - **Sign-in can be blocked by others.** The pause after failed sign-ins applies to everyone, so someone who can reach the app can keep the admin from signing in. People who are already signed in are not affected. Revisit this when the app has more accounts.
 - **A file built to be slow can delay the others.** Reading a file has no time limit, and files are processed one at a time. The dashboard stays usable.

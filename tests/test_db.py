@@ -1,79 +1,103 @@
-import shutil
-import sqlite3
+import threading
+import time
 from pathlib import Path
 
+import psycopg
 import pytest
+from fastapi.testclient import TestClient
 
-from ragitup.db import MIGRATIONS, connect, migrate
-from ragitup.providers.store import (
-    add_connection,
-    delete_connection,
-    get_default_models,
-    list_connections,
-)
-
-
-def tables(connection: sqlite3.Connection) -> set[str]:
-    return {row["name"] for row in connection.execute("SELECT name FROM sqlite_master")}
+from ragitup.accounts.store import account_exists, add_first_account
+from ragitup.db import Connection, Database, migrate, single
+from ragitup.jobs import store as jobs
+from ragitup.knowledge import store as knowledge
+from ragitup.providers.store import add_connection, delete_connection, list_connections
 
 
-def test_migrations_run_once_and_can_be_repeated(tmp_path: Path) -> None:
-    connection = connect(tmp_path / "test.db")
-    migrate(connection)
-    migrate(connection)
-    assert {"account", "session"} <= tables(connection)
-    connection.close()
+def tables(db: Connection) -> set[str]:
+    query = "SELECT tablename FROM pg_tables WHERE schemaname = current_schema()"
+    return {row["tablename"] for row in db.execute(query)}
 
 
-def test_failed_migration_leaves_the_database_unchanged(tmp_path: Path) -> None:
+def test_migrations_run_once_and_can_be_repeated(db: Connection) -> None:
+    migrate(db)
+    migrate(db)
+    assert {"account", "session"} <= tables(db)
+
+
+def test_failed_migration_leaves_the_database_unchanged(db: Connection, tmp_path: Path) -> None:
     (tmp_path / "0001_good.sql").write_text("CREATE TABLE good (id INTEGER);")
     (tmp_path / "0002_bad.sql").write_text("CREATE TABLE half (id INTEGER); NOT SQL;")
-    connection = connect(tmp_path / "test.db")
-    with pytest.raises(sqlite3.Error):
-        migrate(connection, tmp_path)
-    assert tables(connection) == {"good"}
-    assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
-    connection.close()
+    with pytest.raises(psycopg.Error):
+        migrate(db, tmp_path)
+    assert tables(db) == {"good", "migration"}
+    assert single(db, "SELECT max(version) AS version FROM migration")["version"] == 1
 
 
-def test_models_chosen_before_several_connections_keep_working(tmp_path: Path) -> None:
-    older = tmp_path / "older"
-    older.mkdir()
-    for file in MIGRATIONS.glob("000[1-6]_*.sql"):
-        shutil.copy(file, older)
-    connection = connect(tmp_path / "test.db")
-    migrate(connection, older)
-    connection.executescript(
-        """
-        INSERT INTO provider (id, name, api_key_encrypted) VALUES (1, 'Work', x'01');
-        INSERT INTO default_model VALUES ('llm', 1, 'acme/chat'), ('embedding', 1, 'acme/embed');
-        INSERT INTO knowledge_base (name, embedding_model) VALUES ('Handbook', 'acme/embed');
-        """
-    )
-    columns = connection.execute("PRAGMA table_info(assistant)").fetchall()
-    empty = {
-        row["name"]: 0 if row["type"] == "INTEGER" else "" for row in columns if row["notnull"]
-    }
-    for name, llm, rerank_model in (("A", "acme/other", ""), ("B", "", "r")):
-        values = empty | {"name": name, "llm": llm, "rerank_model": rerank_model}
-        marks = ", ".join("?" * len(values))
-        connection.execute(
-            f"INSERT INTO assistant ({', '.join(values)}) VALUES ({marks})",  # noqa: S608
-            list(values.values()),
-        )
-    connection.commit()
-    migrate(connection)
+def test_id_of_a_deleted_row_is_never_used_again(db: Connection) -> None:
+    migrate(db)
+    add_connection(db, "openai", "Work", "https://api.openai.com/v1", None)
+    delete_connection(db, 1)
+    add_connection(db, "openai", "Work", "https://api.openai.com/v1", None)
+    assert [row["id"] for row in list_connections(db)] == [2]
 
-    def rows(query: str) -> list[tuple[object, ...]]:
-        return [tuple(row) for row in connection.execute(query)]
 
-    assert rows("SELECT * FROM provider") == [
-        (1, "openrouter", "Work", "https://openrouter.ai/api/v1", b"\x01")
-    ]
-    assert get_default_models(connection) == {"llm": "1:acme/chat", "embedding": "1:acme/embed"}
-    assert rows("SELECT embedding_model FROM knowledge_base") == [("1:acme/embed",)]
-    assert rows("SELECT llm, rerank_model FROM assistant") == [("1:acme/other", ""), ("", "1:r")]
-    delete_connection(connection, 1)
-    add_connection(connection, "openai", "OpenAI", "https://api.openai.com/v1", None)
-    assert [row["id"] for row in list_connections(connection)] == [2]
-    connection.close()
+def test_character_that_postgresql_refuses_is_left_out(db: Connection) -> None:
+    migrate(db)
+    knowledge.add_knowledge_base(db, "Hand\0book", "1:acme/embed")
+    knowledge.add_document(db, 1, "a.txt", "txt", 1)
+    assert knowledge.replace_chunks(db, 1, [("point", "Vacation\0 days")])
+    assert knowledge.list_knowledge_bases(db)[0]["name"] == "Handbook"
+    assert knowledge.list_chunks(db, 1, "", 10, 0)[0][0]["text"] == "Vacation days"
+
+
+def test_only_one_of_two_setups_at_the_same_moment_succeeds(
+    database: Database, db: Connection
+) -> None:
+    migrate(db)
+    added: list[int | None] = []
+
+    def second() -> None:
+        with database.connection() as other:
+            added.append(add_first_account(other, "eve", "hash"))
+
+    thread = threading.Thread(target=second)
+    with db.transaction():
+        assert add_first_account(db, "ada", "hash") == 1
+        thread.start()
+        time.sleep(0.2)
+    thread.join(timeout=10)
+    assert added == [None]
+    assert account_exists(db)
+
+
+def test_job_does_not_start_before_the_change_that_needs_it_is_saved(
+    database: Database, db: Connection
+) -> None:
+    migrate(db)
+    knowledge.add_knowledge_base(db, "Handbook", "1:acme/embed")
+    knowledge.add_document(db, 1, "a.txt", "txt", 1)
+    jobs.enqueue(db, 1)
+    names: list[str] = []
+
+    def work() -> None:
+        with database.connection() as other:
+            assert jobs.start_next(other, int(time.time()))
+            document = knowledge.get_document(other, 1)
+            assert document
+            names.append(document["name"])
+
+    thread = threading.Thread(target=work)
+    with db.transaction():
+        jobs.enqueue(db, 1)
+        thread.start()
+        time.sleep(0.2)
+        db.execute("UPDATE document SET name = 'new.txt'")
+    thread.join(timeout=10)
+    assert names == ["new.txt"]
+
+
+def test_page_explains_that_the_database_cannot_be_used(admin: TestClient) -> None:
+    admin.app.state.database.close()  # type: ignore[attr-defined]
+    response = admin.get("/")
+    assert response.status_code == 503
+    assert "The database cannot be used right now" in response.text

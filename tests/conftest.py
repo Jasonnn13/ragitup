@@ -10,14 +10,17 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from psycopg.sql import SQL, Identifier
 from qdrant_client import QdrantClient
 
 from ragitup.assistants.service import NEW
 from ragitup.config import Config
+from ragitup.db import Connection, Database, open_database
 from ragitup.main import create_app
 from ragitup.retrieval.index import Index
 
 QDRANT = "http://127.0.0.1:6333"
+POSTGRES = "postgresql://ragitup:ragitup@127.0.0.1:5432/ragitup"
 ADMIN = {"username": "ada", "password": "correct horse battery"}
 KEY = "sk-or-v1-valid"
 OPENROUTER = "https://openrouter.ai/api/v1"
@@ -81,9 +84,41 @@ def outside() -> Outside:
     return Outside()
 
 
+@pytest.fixture(scope="session")
+def postgres() -> Iterator[Connection]:
+    with open_database(POSTGRES) as pool, pool.connection() as db:
+        yield db
+
+
 @pytest.fixture
-def config(tmp_path: Path) -> Config:
-    return Config(data_dir=tmp_path / "data", qdrant_url=QDRANT, allowed_hosts=("testserver",))
+def database_url(postgres: Connection) -> Iterator[str]:
+    """The address of an empty part of a real PostgreSQL server, removed after the test."""
+    schema = f"test_{uuid.uuid4().hex[:12]}"
+    postgres.execute(SQL("CREATE SCHEMA {}").format(Identifier(schema)))
+    yield f"{POSTGRES}?options=-csearch_path%3D{schema}"
+    postgres.execute(SQL("DROP SCHEMA {} CASCADE").format(Identifier(schema)))
+
+
+@pytest.fixture
+def database(database_url: str) -> Iterator[Database]:
+    with open_database(database_url) as pool:
+        yield pool
+
+
+@pytest.fixture
+def db(database: Database) -> Iterator[Connection]:
+    with database.connection() as connection:
+        yield connection
+
+
+@pytest.fixture
+def config(tmp_path: Path, database_url: str) -> Config:
+    return Config(
+        data_dir=tmp_path / "data",
+        database_url=database_url,
+        qdrant_url=QDRANT,
+        allowed_hosts=("testserver",),
+    )
 
 
 @pytest.fixture(scope="session")
@@ -148,9 +183,17 @@ def assistant(builder: TestClient) -> TestClient:
 
 def stored_data(config: Config) -> bytes:
     """Return everything the app has saved, to check that a secret is not in it."""
-    # SQLite locks its "-shm" file, which Windows then refuses to read. It never holds any data.
-    files = [file for file in config.data_dir.rglob("*") if file.is_file()]
-    return b"".join(file.read_bytes() for file in files if not file.name.endswith("-shm"))
+    data = [file.read_bytes() for file in config.data_dir.rglob("*") if file.is_file()]
+    with open_database(config.database_url) as pool, pool.connection() as db:
+        tables = db.execute(
+            "SELECT tablename FROM pg_tables WHERE schemaname = current_schema()"
+        ).fetchall()
+        for table in tables:
+            # The binary format shows encrypted columns as they are, not as hexadecimal text.
+            query = SQL("COPY {} TO STDOUT (FORMAT binary)").format(Identifier(table["tablename"]))
+            with db.cursor() as cursor, cursor.copy(query) as copy:
+                data += [bytes(piece) for piece in copy]
+    return b"".join(data)
 
 
 def upload(client: TestClient, name: str, content: bytes) -> str:

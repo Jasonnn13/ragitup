@@ -1,11 +1,11 @@
 import logging
 import queue
-import sqlite3
 import threading
 
 import httpx
 
 from ragitup.crypto import Vault
+from ragitup.db import Row
 from ragitup.tracing.langfuse import LangfuseError
 from ragitup.tracing.service import open_langfuse
 from ragitup.tracing.trace import Trace
@@ -26,7 +26,7 @@ class Tracer:
     def __init__(self, vault: Vault, http: httpx.Client) -> None:
         self._vault = vault
         self._http = http
-        self._waiting: queue.Queue[tuple[sqlite3.Row, Trace] | None] = queue.Queue(MAX_WAITING)
+        self._waiting: queue.Queue[tuple[Row, Trace] | None] = queue.Queue(MAX_WAITING)
         self._thread = threading.Thread(target=self._run, name="Tracer", daemon=True)
         # Why the latest trace could not be sent, or "".
         self.problem = ""
@@ -42,7 +42,7 @@ class Tracer:
             return
         self._thread.join(STOP_SECONDS)
 
-    def send(self, settings: sqlite3.Row, trace: Trace) -> None:
+    def send(self, settings: Row, trace: Trace) -> None:
         try:
             self._waiting.put_nowait((settings, trace))
         except queue.Full:

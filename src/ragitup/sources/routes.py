@@ -1,4 +1,3 @@
-import sqlite3
 import time
 from typing import Annotated, Any
 
@@ -6,6 +5,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 
 from ragitup.accounts.routes import require_account
+from ragitup.db import Connection, Row
 from ragitup.forms import FormError
 from ragitup.knowledge import service as knowledge
 from ragitup.knowledge import store as documents
@@ -27,7 +27,7 @@ def get_kind(kind: str) -> str:
     return kind
 
 
-def get_source(db: Db, source_id: int) -> sqlite3.Row:
+def get_source(db: Db, source_id: int) -> Row:
     source = store.get_source(db, source_id)
     if source is None:
         raise HTTPException(404)
@@ -35,7 +35,7 @@ def get_source(db: Db, source_id: int) -> sqlite3.Row:
 
 
 Kind = Annotated[str, Depends(get_kind)]
-Source = Annotated[sqlite3.Row, Depends(get_source)]
+Source = Annotated[Row, Depends(get_source)]
 Settings = Annotated[SourceForm, Form()]
 Action = Annotated[str, Form()]
 
@@ -127,7 +127,7 @@ def _go(url: str) -> Response:
     return RedirectResponse(url, status_code=303)
 
 
-def _syncs(db: sqlite3.Connection, source: sqlite3.Row) -> dict[str, Any]:
+def _syncs(db: Connection, source: Row) -> dict[str, Any]:
     runs = store.list_runs(db, source["id"], SHOWN_RUNS)
     due = source["next_sync_at"]
     pages = documents.list_pages(db, source["id"])
@@ -141,9 +141,7 @@ def _syncs(db: sqlite3.Connection, source: sqlite3.Row) -> dict[str, Any]:
     }
 
 
-def _new_page(
-    request: Request, base: sqlite3.Row, kind: str, form: SourceForm, **context: Any
-) -> Response:
+def _new_page(request: Request, base: Row, kind: str, form: SourceForm, **context: Any) -> Response:
     context |= {
         "base": base,
         "kind": kind,
@@ -156,7 +154,7 @@ def _new_page(
 
 
 def _source_page(
-    request: Request, db: sqlite3.Connection, source: sqlite3.Row, form: SourceForm, **context: Any
+    request: Request, db: Connection, source: Row, form: SourceForm, **context: Any
 ) -> Response:
     context |= {
         **_syncs(db, source),

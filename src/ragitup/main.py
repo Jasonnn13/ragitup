@@ -1,9 +1,11 @@
+import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
+import psycopg
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import PlainTextResponse, RedirectResponse, Response
@@ -16,7 +18,7 @@ from ragitup.accounts.service import SignInGuard
 from ragitup.assistants import routes as assistants
 from ragitup.config import Config
 from ragitup.crypto import open_vault
-from ragitup.db import connect, migrate
+from ragitup.db import migrate, open_database
 from ragitup.jobs.worker import Worker
 from ragitup.knowledge import routes as knowledge
 from ragitup.knowledge.service import Tools, process_document
@@ -29,6 +31,7 @@ from ragitup.retrieval.index import Index
 from ragitup.sources import routes as sources
 from ragitup.sources.store import restart_interrupted
 from ragitup.sources.syncer import Syncer
+from ragitup.sqlite_copy import FILE, copy_from_sqlite
 from ragitup.testing import routes as testing
 from ragitup.testing.tester import Tester
 from ragitup.tracing import routes as tracing
@@ -41,6 +44,8 @@ from ragitup.web import (
     is_cross_site,
     templates,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def create_app(
@@ -60,31 +65,34 @@ def create_app(
         files = config.data_dir / "files"
         files.mkdir(parents=True, exist_ok=True)
         app.state.vault = open_vault(config.secret_key, config.data_dir)
-        connection = connect(config.database_path)
-        try:
-            migrate(connection)
-            restart_interrupted(connection, int(time.time()))
-        finally:
-            connection.close()
-        with httpx.Client(transport=transport, timeout=60) as client:
+        with (
+            open_database(config.database_url) as database,
+            httpx.Client(transport=transport, timeout=60) as client,
+        ):
+            app.state.database = database
+            # The database may still be starting.
+            with database.connection(timeout=30) as db:
+                migrate(db)
+                copy_from_sqlite(db, config.data_dir / FILE)
+                restart_interrupted(db, int(time.time()))
             app.state.http = client
             tracer = Tracer(app.state.vault, client)
             tools = Tools(files, app.state.vault, client, index, config.private_sites, tracer)
             app.state.tools = tools
             app.state.worker = Worker(
-                config.database_path,
+                database,
                 process=lambda db, document_id: process_document(db, tools, document_id),
                 report=set_status,
             )
             app.state.bots = Bots(
-                wanted=lambda: wanted_bots(config.database_path, app.state.vault),
+                wanted=lambda: wanted_bots(database, app.state.vault),
                 answer=lambda *question: answer_in_discord(
-                    config.database_path, tools, app.state.request_limit, *question
+                    database, tools, app.state.request_limit, *question
                 ),
                 create=create_bot,
             )
-            app.state.syncer = Syncer(config.database_path, tools)
-            app.state.tester = Tester(config.database_path, tools)
+            app.state.syncer = Syncer(database, tools)
+            app.state.tester = Tester(database, tools)
             tracer.start()
             app.state.worker.start()
             app.state.syncer.start()
@@ -123,6 +131,11 @@ def create_app(
     @app.exception_handler(404)
     async def not_found(request: Request, exc: HTTPException) -> Response:
         return templates.TemplateResponse(request, "not_found.html", status_code=404)
+
+    @app.exception_handler(psycopg.OperationalError)
+    async def database_unavailable(request: Request, exc: psycopg.OperationalError) -> Response:
+        logger.error("The database could not be used", exc_info=exc)
+        return templates.TemplateResponse(request, "unavailable.html", status_code=503)
 
     @app.middleware("http")
     async def protect(

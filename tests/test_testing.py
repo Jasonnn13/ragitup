@@ -1,13 +1,12 @@
 import json
 import re
-import sqlite3
 import time
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from ragitup.config import Config
+from ragitup.db import Connection
 from ragitup.testing import tester
 from ragitup.testing.judge import read_verdict
 from tests.conftest import FORM, Outside, chat_events, openrouter, upload
@@ -158,25 +157,22 @@ def test_unclear_verdict_does_not_count(assistant: TestClient, outside: Outside)
 
 
 def test_run_can_be_stopped_and_continues_after_a_restart(
-    assistant: TestClient, outside: Outside, config: Config
+    assistant: TestClient, outside: Outside, db: Connection
 ) -> None:
     outside.reply = Model()
     add(assistant)
     # The background work sleeps, so this run waits as if the app had been stopped.
-    with sqlite3.connect(config.database_path) as db:
+    with db.transaction():
         db.execute("INSERT INTO test_run (assistant_id) VALUES (1)")
         db.execute(
             "INSERT INTO test_result (run_id, test_id, question, expected, document_name)"
             " SELECT 1, id, question, expected, document_name FROM test_question"
         )
-    db.close()
     assert "0 of 1 done" in words(assistant.get(TESTS).text)
     # A second run cannot start, but wakes the first one up.
     assert "1 of 1 answers correct" in run(assistant)
     assert assistant.get(f"{TESTS}/runs/2").status_code == 404
-    with sqlite3.connect(config.database_path) as db:
-        db.execute("UPDATE test_run SET status = 'running'")
-    db.close()
+    db.execute("UPDATE test_run SET status = 'running'")
     assert assistant.post(f"{TESTS}/runs/1/stop").status_code == 303
     assert "Stopped" in words(assistant.get(f"{TESTS}/runs/1").text)
 

@@ -1,9 +1,8 @@
 import logging
-import sqlite3
 import time
 from collections.abc import Callable
-from pathlib import Path
 
+from ragitup.db import Connection, Database, Row
 from ragitup.jobs.loop import Loop
 from ragitup.knowledge import service as knowledge
 from ragitup.knowledge import store as documents
@@ -27,11 +26,11 @@ class Stopping(Exception):
 class Syncer(Loop):
     """Copies changed pages from one data source at a time in a background thread."""
 
-    def __init__(self, database: Path, tools: Tools) -> None:
+    def __init__(self, database: Database, tools: Tools) -> None:
         super().__init__(database, idle_seconds=30)
         self._tools = tools
 
-    def run_next(self, db: sqlite3.Connection) -> bool:
+    def run_next(self, db: Connection) -> bool:
         started = store.start_next(db, int(time.time()))
         if started is None:
             return False
@@ -60,9 +59,9 @@ class Syncer(Loop):
 
 
 def sync(
-    db: sqlite3.Connection,
+    db: Connection,
     tools: Tools,
-    source: sqlite3.Row,
+    source: Row,
     origin: Origin,
     changes: Changes,
     pause: Callable[[float], None],

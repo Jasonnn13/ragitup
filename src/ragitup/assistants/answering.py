@@ -1,10 +1,10 @@
 """Answers a question from an assistant's knowledge. Every channel uses this."""
 
-import sqlite3
 from collections.abc import Generator
 from dataclasses import dataclass, field
 
 from ragitup.assistants import prompts
+from ragitup.db import Connection, Row
 from ragitup.providers.client import ProviderError
 from ragitup.providers.models import Models
 from ragitup.providers.store import get_default_models
@@ -26,11 +26,11 @@ class Answer:
 
 
 def answer(
-    db: sqlite3.Connection,
+    db: Connection,
     index: Index,
     models: Models,
     trace: Trace,
-    assistant: sqlite3.Row,
+    assistant: Row,
     knowledge_base_ids: list[int],
     history: list[prompts.Turn],
     question: str,
@@ -78,14 +78,14 @@ def answer(
     yield Answer(text, sources=sources, passages=passages)
 
 
-def answer_model(db: sqlite3.Connection, assistant: sqlite3.Row) -> str:
+def answer_model(db: Connection, assistant: Row) -> str:
     model: str = assistant["llm"] or get_default_models(db).get("llm", "")
     if not model:
         raise ProviderError("Choose the default models first, on the Models page.")
     return model
 
 
-def _system_prompt(assistant: sqlite3.Row, passages: list[Passage]) -> str:
+def _system_prompt(assistant: Row, passages: list[Passage]) -> str:
     knowledge = "\n\n".join(
         f"[{number}] From “{passage.document_name}”:\n{passage.text}"
         for number, passage in enumerate(passages, 1)
@@ -101,7 +101,7 @@ def _system_prompt(assistant: sqlite3.Row, passages: list[Passage]) -> str:
     )
 
 
-def _search_settings(assistant: sqlite3.Row, default_rerank_model: str | None) -> Settings:
+def _search_settings(assistant: Row, default_rerank_model: str | None) -> Settings:
     rerank_model = assistant["rerank_model"] or default_rerank_model
     return Settings(
         threshold=assistant["threshold"] / 100,

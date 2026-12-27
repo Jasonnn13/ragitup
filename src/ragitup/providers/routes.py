@@ -1,10 +1,10 @@
-import sqlite3
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 
 from ragitup.accounts.routes import require_account
+from ragitup.db import Row
 from ragitup.forms import FormError
 from ragitup.providers import service, store
 from ragitup.providers.catalog import PROVIDERS
@@ -29,14 +29,14 @@ CONNECTION_NOTICES = {
 router = APIRouter(prefix="/models", dependencies=[Depends(require_account)])
 
 
-def get_connection(db: Db, connection_id: int) -> sqlite3.Row:
+def get_connection(db: Db, connection_id: int) -> Row:
     connection = store.get_connection(db, connection_id)
     if connection is None:
         raise HTTPException(404)
     return connection
 
 
-Connection = Annotated[sqlite3.Row, Depends(get_connection)]
+Connection = Annotated[Row, Depends(get_connection)]
 Fields = Annotated[ConnectionForm, Form()]
 Text = Annotated[str, Form()]
 
@@ -146,12 +146,12 @@ def test_defaults(
     return _page(request, db, chosen=chosen, results=results)
 
 
-def _to_connection(connection: sqlite3.Row, notice: str) -> Response:
+def _to_connection(connection: Row, notice: str) -> Response:
     url = f"/models/connections/{connection['id']}?notice={notice}"
     return RedirectResponse(url, status_code=303)
 
 
-def _page(request: Request, db: sqlite3.Connection, **context: Any) -> Response:
+def _page(request: Request, db: Db, **context: Any) -> Response:
     """Show the page. An error in the context makes it a 400 response."""
     state = request.app.state
     connections = store.list_connections(db)
@@ -178,9 +178,7 @@ def _new_page(request: Request, kind: str, form: ConnectionForm, **context: Any)
     return templates.TemplateResponse(request, "connection_new.html", context, status_code=status)
 
 
-def _connection_page(
-    request: Request, db: sqlite3.Connection, connection: sqlite3.Row, **context: Any
-) -> Response:
+def _connection_page(request: Request, db: Db, connection: Row, **context: Any) -> Response:
     state = request.app.state
     models = service.open_saved(db, state.vault, state.http)
     available, problem = models.of_connection(connection["id"])

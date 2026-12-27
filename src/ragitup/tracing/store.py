@@ -1,22 +1,22 @@
-import sqlite3
+from ragitup.db import Connection, Row
 
 
-def get_settings(db: sqlite3.Connection) -> sqlite3.Row | None:
-    row: sqlite3.Row | None = db.execute("SELECT * FROM langfuse").fetchone()
+def get_settings(db: Connection) -> Row | None:
+    row: Row | None = db.execute("SELECT * FROM langfuse").fetchone()
     return row
 
 
-def save_settings(
-    db: sqlite3.Connection, host: str, public_key: str, secret_key_encrypted: bytes
-) -> None:
-    with db:
+def save_settings(db: Connection, host: str, public_key: str, secret_key_encrypted: bytes) -> None:
+    with db.transaction():
         db.execute(
-            "INSERT OR REPLACE INTO langfuse (id, host, public_key, secret_key_encrypted)"
-            " VALUES (1, ?, ?, ?)",
+            "INSERT INTO langfuse (id, host, public_key, secret_key_encrypted)"
+            " VALUES (1, %s, %s, %s) ON CONFLICT (id) DO UPDATE SET host = excluded.host,"
+            " public_key = excluded.public_key,"
+            " secret_key_encrypted = excluded.secret_key_encrypted",
             (host, public_key, secret_key_encrypted),
         )
 
 
-def delete_settings(db: sqlite3.Connection) -> None:
-    with db:
+def delete_settings(db: Connection) -> None:
+    with db.transaction():
         db.execute("DELETE FROM langfuse")

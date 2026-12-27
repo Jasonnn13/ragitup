@@ -1,10 +1,10 @@
-import sqlite3
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 
 from ragitup.accounts.routes import require_account
+from ragitup.db import Connection
 from ragitup.forms import FormError
 from ragitup.tracing import service, store
 from ragitup.tracing.langfuse import LangfuseError
@@ -56,7 +56,7 @@ def delete_settings(request: Request, db: Db) -> Response:
     return RedirectResponse("/models/langfuse?notice=deleted", status_code=303)
 
 
-def _page(request: Request, db: sqlite3.Connection, **context: Any) -> Response:
+def _page(request: Request, db: Connection, **context: Any) -> Response:
     state = request.app.state
     settings = store.get_settings(db)
     context.setdefault("form", settings or LangfuseForm())

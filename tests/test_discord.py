@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from ragitup.config import Config
 from ragitup.main import create_app
 from ragitup.publishing import discord_bot
-from ragitup.publishing.discord_bot import AnswerFunction, Bot, Bots, split_message
+from ragitup.publishing.discord_bot import AnswerFunction, Bot, Bots, Conversation, split_message
 from ragitup.retrieval.index import Index
 from tests.conftest import ADMIN, CONNECTION, DEFAULTS, FORM, LEAVE, Outside, stored_data, upload
 
@@ -220,18 +220,20 @@ class Message:
 
 
 @pytest.fixture
-def heard(monkeypatch: pytest.MonkeyPatch) -> Callable[..., list[tuple[int | None, str]]]:
+def heard(monkeypatch: pytest.MonkeyPatch) -> Callable[..., list[tuple[Conversation | None, str]]]:
     """Send messages to a real Bot, and return what reached the assistant."""
     monkeypatch.setattr(Bot, "user", ME)
 
-    def send(*messages: Message) -> list[tuple[int | None, str]]:
-        questions: list[tuple[int | None, str]] = []
+    def send(*messages: Message) -> list[tuple[Conversation | None, str]]:
+        questions: list[tuple[Conversation | None, str]] = []
         threads = set()
 
-        def answer(assistant_id: int, conversation: int | None, question: str) -> tuple[str, int]:
+        def answer(
+            assistant_id: int, conversation: Conversation | None, question: str
+        ) -> tuple[str, Conversation]:
             questions.append((conversation, question))
             threads.add(threading.get_ident())
-            return "x" * 2500, 42
+            return "x" * 2500, (5, 42)
 
         async def run() -> None:
             bot = Bot(1, answer)
@@ -247,7 +249,7 @@ def heard(monkeypatch: pytest.MonkeyPatch) -> Callable[..., list[tuple[int | Non
 
 def test_bot_answers_mentions_and_direct_messages(heard: Callable[..., Any]) -> None:
     mention, direct = Message("<@7> Leave?"), Message("And managers?", server=False)
-    assert heard(mention, direct) == [(None, "Leave?"), (42, "And managers?")]
+    assert heard(mention, direct) == [(None, "Leave?"), ((5, 42), "And managers?")]
     assert [len(part) for part in mention.replies] == [2000, 500]
 
 

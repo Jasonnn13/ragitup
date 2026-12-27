@@ -124,27 +124,30 @@ def answer_in_discord(
     tools: Tools,
     limit: RequestLimit,
     assistant_id: int,
-    conversation_id: int | None,
+    conversation: tuple[int, int] | None,
     question: str,
-) -> tuple[str, int | None] | None:
+) -> tuple[str, tuple[int, int] | None] | None:
     """Return the reply and its conversation, or None if the bot must stay silent."""
     try:
         with database.connection() as db:
             started = generation(db)
+            if conversation and conversation[0] != started:
+                conversation = None
+            conversation_id = conversation[1] if conversation else None
             for item in ask(
                 db, tools, started, limit, assistant_id, "discord", conversation_id, question
             ):
                 if not isinstance(item, str):
-                    return _with_sources(db, item), item["conversation_id"]
+                    return _with_sources(db, item), (started, item["conversation_id"])
     except (Unpublished, psycopg.IntegrityError):  # Also when it was deleted just now.
         return None
     except FormError as error:
-        return str(error), conversation_id
+        return str(error), conversation
     except (ProviderError, IndexUnavailable) as error:
         logger.warning("A question from Discord could not be answered: %s", error.args[0])
     except psycopg.OperationalError:
         logger.exception("The database could not be used")
-    return NOT_AVAILABLE, conversation_id
+    return NOT_AVAILABLE, conversation
 
 
 def _with_sources(db: Connection, message: Row) -> str:

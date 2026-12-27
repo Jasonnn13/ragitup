@@ -3,7 +3,14 @@ import time
 import pytest
 
 from ragitup.knowledge import parsing
-from ragitup.knowledge.chunking import split_general, split_pages, split_questions, split_rows
+from ragitup.knowledge.chunking import (
+    Rules,
+    split_general,
+    split_pages,
+    split_questions,
+    split_rows,
+    split_text,
+)
 from ragitup.knowledge.parsing import Block, UnreadableFile
 
 ENDS = ["\n", ".", "?", "!", ";"]
@@ -80,37 +87,82 @@ def test_each_table_row_keeps_the_column_names() -> None:
         row("Oslo", "", ""),
         row("One row only", table=2),
     ]
-    assert split_rows(blocks, 50, 0, ENDS) == [
+    assert split_rows(blocks, Rules(50, 0, ENDS)) == [
         "Limits for travel.",
         "City: Bonn\nHotel: 120\nby train",
         "City: Oslo",
         "One row only",
     ]
-    assert split_rows([Block("No table.\n")], 50, 0, ENDS) is None
+    assert split_rows([Block("No table.\n")], Rules(50, 0, ENDS)) is None
 
 
 def test_name_of_a_merged_cell_covers_its_columns() -> None:
     names = Block("", table=1, row=((0, "City"), (1, "Limits")))
     values = Block("", table=1, row=((0, "Bonn"), (1, "120"), (2, "30")))
-    assert split_rows([names, values], 50, 0, ENDS) == ["City: Bonn\nLimits: 120\nLimits: 30"]
+    assert split_rows([names, values], Rules(50, 0, ENDS)) == [
+        "City: Bonn\nLimits: 120\nLimits: 30"
+    ]
 
 
 def test_column_names_cannot_multiply_the_text(monkeypatch: pytest.MonkeyPatch) -> None:
-    [named] = split_rows([row("N" * 1000), row("x")], 50, 0, ENDS) or []
+    [named] = split_rows([row("N" * 1000), row("x")], Rules(50, 0, ENDS)) or []
     assert len(named) < 150
     monkeypatch.setattr(parsing, "MAX_CHARACTERS", 5_000)
     many_rows = [row("N" * 100)] + [row("x")] * 100
     one_wide_row = [row(*["N" * 100] * 100), row(*["x"] * 100)]
     for table in (many_rows, one_wide_row):
         with pytest.raises(UnreadableFile, match="too long"):
-            split_rows(table, 50, 0, ENDS)
+            split_rows(table, Rules(50, 0, ENDS))
 
 
 def test_wide_and_long_table_is_split_quickly() -> None:
     names = row(*["N"] * 20_000)
     started = time.monotonic()
-    split_rows([names, row(*["x"] * 20_000)] + [row("x")] * 20_000, 50, 0, ENDS)
+    split_rows([names, row(*["x"] * 20_000)] + [row("x")] * 20_000, Rules(50, 0, ENDS))
     assert time.monotonic() - started < 2
+
+
+def test_long_table_gets_passages_of_its_own() -> None:
+    before = "The company pays for hotels up to a limit that depends on the city. " * 5
+    after = "Ask the travel desk before you book a room that costs more than this. " * 5
+    table = [row("City", "Limit"), *(row(f"City number {n}", f"{n} euros") for n in range(30))]
+    blocks = [Block(before + "\n"), *table, Block(after + "\n")]
+    found = split_text(blocks, Rules(100, 0, ENDS, tables_apart=True, table_context=20))
+    assert all(len(passage) <= 400 for passage in found)
+    with_table = [passage for passage in found if "City number" in passage]
+    assert len(with_table) > 2
+    assert len(found) > len(with_table)
+    for passage in with_table:
+        assert "depends on the city.\nCity\tLimit\nCity number" in passage
+        assert passage.splitlines()[-1].startswith("Ask the travel desk before")
+    joined = "\n".join(with_table)
+    assert all(f"City number {n}\t{n} euros" in joined for n in range(30))
+    # In the order of the file.
+    kinds = ["table" if passage in with_table else passage[:3] for passage in found]
+    assert kinds.index("table") < kinds.index("Ask")
+
+
+def test_short_table_stays_with_its_text() -> None:
+    blocks = [Block("Limits:\n"), row("City", "Limit"), row("Bonn", "120"), Block("Ask us.\n")]
+    found = split_text(blocks, Rules(100, 0, ENDS, tables_apart=True, table_context=20))
+    assert found == ["Limits:\nCity\tLimit\nBonn\t120\nAsk us."]
+
+
+def test_very_long_row_and_names_are_cut() -> None:
+    blocks = [row("Name " * 200), row("word " * 300)]
+    found = split_text(blocks, Rules(50, 0, ENDS, tables_apart=True))
+    assert all(len(passage) <= 200 for passage in found)
+    assert sum(passage.count("word") for passage in found) == 300
+
+
+def test_many_tables_are_split_quickly() -> None:
+    blocks = []
+    for n in range(20_000):
+        blocks += [Block("Some words before the table.\n"), row("a", "b", table=n + 1)]
+    started = time.monotonic()
+    found = split_text(blocks, Rules(50, 0, ENDS, tables_apart=True, table_context=10))
+    assert time.monotonic() - started < 5
+    assert len(found) > 20_000
 
 
 def test_each_page_with_text_is_one_passage() -> None:

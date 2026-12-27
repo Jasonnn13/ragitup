@@ -274,8 +274,8 @@ def delete_chunk(db: Connection, tools: Tools, chunk: Row) -> None:
 def _split(document: Row, blocks: list[parsing.Block]) -> tuple[list[str], str | None]:
     """Return the passages, and a note if the file was split in another way than chosen."""
     parser = document["parser"]
-    size, overlap = document["chunk_size"], document["overlap"]
     delimiters = [end.replace("\\n", "\n") for end in document["delimiters"].split()]
+    rules = chunking.Rules(document["chunk_size"], document["overlap"], delimiters)
     note = None
     if parser == "qa":
         chunks = chunking.split_questions(parsing.read_text(blocks))
@@ -298,17 +298,16 @@ def _split(document: Row, blocks: list[parsing.Block]) -> tuple[list[str], str |
             )
         return [text], None
     if parser == "table":
-        if rows := chunking.split_rows(blocks, size, overlap, delimiters):
+        if rows := chunking.split_rows(blocks, rules):
             return _limited(rows), None
         note = "No table was found, so this file was split like General."
     if parser in headings.KINDS:
         level, combine = document["heading_level"], document["combine_sections"]
-        found = headings.split_by_heading(blocks, parser, level, combine, size, overlap, delimiters)
+        found = headings.split_by_heading(blocks, parser, level, combine, rules)
         if found:
             return found, None
         note = "No headings were found, so this file was split like General."
-    text = parsing.read_text(blocks)
-    return chunking.split_general(text, size, overlap, delimiters), note
+    return chunking.split_text(blocks, rules), note
 
 
 def _limited(texts: list[str]) -> list[str]:

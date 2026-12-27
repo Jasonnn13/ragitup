@@ -2,10 +2,12 @@
 
 import re
 from bisect import bisect_right
+from collections import deque
 from collections.abc import Iterator
+from dataclasses import dataclass
 from itertools import groupby
 
-from ragitup.knowledge.parsing import Block, within_limit
+from ragitup.knowledge.parsing import Block, read_text, within_limit
 
 # shortcut: estimates tokens from length, which fits English; use a tokenizer for other languages
 CHARACTERS_PER_TOKEN = 4
@@ -14,6 +16,93 @@ MAX_NAME = 120
 
 _QUESTION = re.compile(r"\s*(?:q|question)\s*:\s*(.*)", re.IGNORECASE)
 _ANSWER = re.compile(r"\s*(?:a|answer)\s*:\s*(.*)", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class Rules:
+    """How text is split, whatever the way that was chosen."""
+
+    # In tokens.
+    size: int
+    # The percentage of a chunk that is repeated in the next one.
+    overlap: int
+    delimiters: list[str]
+    # Give a table chunks of its own, with this many tokens of the text before and after it.
+    tables_apart: bool = False
+    table_context: int = 0
+
+
+def split_text(blocks: list[Block], rules: Rules) -> list[str]:
+    text = read_text(blocks)
+    limit = rules.size * CHARACTERS_PER_TOKEN
+    has_table = any(block.table for block in blocks)
+    # A table that fits into one chunk with its text needs nothing else.
+    if not rules.tables_apart or not has_table or len(text.strip()) <= limit:
+        return split_general(text, rules.size, rules.overlap, rules.delimiters)
+    return _split_with_tables(blocks, rules)
+
+
+def _split_with_tables(blocks: list[Block], rules: Rules) -> list[str]:
+    parts: list[str] = []
+    # Each with its place in the text, and where the text before it ends without white space.
+    tables: deque[tuple[int, int, list[Block]]] = deque()
+    length = end = 0
+    for table, group in groupby(blocks, key=lambda block: block.table):
+        if table:
+            tables.append((length, end, list(group)))
+            continue
+        part = "".join(block.text for block in group)
+        if part.strip():
+            end = length + len(part.rstrip())
+        length += len(part)
+        parts.append(part)
+    text = "".join(parts)
+    limit = rules.size * CHARACTERS_PER_TOKEN
+    # So the table itself always gets at least half of the chunk.
+    context = min(rules.table_context * CHARACTERS_PER_TOKEN, limit // 4)
+    chunks: list[str] = []
+
+    def add_tables(done: int) -> None:
+        """Add the tables that are above this place in the text."""
+        while tables and tables[0][1] <= done:
+            place, _, rows = tables.popleft()
+            before = _last_words(text[max(place - context - 1, 0) : place], context).strip()
+            after = _first_words(text[place : place + context + 1], context).strip()
+            room = limit - len(before) - len(after) - 2
+            chunks.extend(
+                "\n".join(filter(None, (before, part, after)))
+                for part in _split_table(rows, room, rules.delimiters)
+            )
+
+    add_tables(0)
+    start = -1
+    for chunk in split_general(text, rules.size, rules.overlap, rules.delimiters):
+        start = text.find(chunk, start + 1)
+        chunks.append(chunk)
+        add_tables(start + len(chunk))
+    # Text that repeats itself can be found too early, so some tables can be left.
+    add_tables(len(text))
+    return chunks
+
+
+def _split_table(rows: list[Block], room: int, delimiters: list[str]) -> Iterator[str]:
+    """Return parts of a table that each start with its column names."""
+    names = ""
+    if len(rows) > 1:
+        names = rows[0].text.strip()[: room // 2] + "\n"
+        rows = rows[1:]
+    current = ""
+    for row in rows:
+        if current and len(names) + len(current) + len(row.text) > room:
+            yield (names + current).strip()
+            current = ""
+        if len(names) + len(row.text) > room:
+            size = (room - len(names)) // CHARACTERS_PER_TOKEN
+            yield from (names + part for part in split_general(row.text, size, 0, delimiters))
+        else:
+            current += row.text
+    if current:
+        yield (names + current).strip()
 
 
 def split_general(text: str, size: int, overlap: int, delimiters: list[str]) -> list[str]:
@@ -59,6 +148,10 @@ def _last_words(text: str, room: int) -> str:
     return tail[start.end() :] if start else ""
 
 
+def _first_words(text: str, room: int) -> str:
+    return text if len(text) <= room else text[: room + 1].rpartition(" ")[0]
+
+
 def split_questions(text: str) -> list[str]:
     """Return one chunk for each question with its answer.
 
@@ -83,9 +176,7 @@ def split_questions(text: str) -> list[str]:
     return [f"Question: {q}\nAnswer: {a}" for q, a in joined if q and a]
 
 
-def split_rows(
-    blocks: list[Block], size: int, overlap: int, delimiters: list[str]
-) -> list[str] | None:
+def split_rows(blocks: list[Block], rules: Rules) -> list[str] | None:
     """Return one chunk for each table row, with its column names. None if there is no table.
 
     Text around the tables is split like any other.
@@ -96,8 +187,7 @@ def split_rows(
     def split() -> Iterator[str]:
         for table, group in groupby(blocks, key=lambda block: block.table):
             if not table:
-                text = "".join(block.text for block in group)
-                yield from split_general(text, size, overlap, delimiters)
+                yield from split_text(list(group), rules)
                 continue
             first, *rows = group
             starts = [column for column, _ in first.cells]

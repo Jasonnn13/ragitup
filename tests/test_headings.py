@@ -6,6 +6,7 @@ import pytest
 from docx.enum.style import WD_STYLE_TYPE
 
 from ragitup.knowledge import parsing
+from ragitup.knowledge.chunking import Rules
 from ragitup.knowledge.headings import split_by_heading
 from ragitup.knowledge.parsing import Block, UnreadableFile, read_blocks
 
@@ -15,7 +16,7 @@ ENDS = ["\n", ".", "?", "!", ";"]
 def split(
     blocks: list[Block], kind: str, deepest: int = 0, combine: bool = False, size: int = 512
 ) -> list[str] | None:
-    return split_by_heading(blocks, kind, deepest, combine, size, 0, ENDS)
+    return split_by_heading(blocks, kind, deepest, combine, Rules(size, 0, ENDS))
 
 
 def lines(text: str) -> list[Block]:
@@ -187,6 +188,17 @@ def test_each_part_of_a_long_section_keeps_its_heading() -> None:
     assert all(passage.startswith("Leave\nSentence") for passage in found)
     assert all(len(passage) <= 400 for passage in found)
     assert " ".join(passage.removeprefix("Leave\n") for passage in found) == text
+
+
+def test_table_in_a_long_section_keeps_the_heading() -> None:
+    rows = [Block(f"Bonn {n}\t120\n", 1, table=1) for n in range(60)]
+    blocks = [*looks("*Limits\nPer night.\n"), Block("City\tEuros\n", 1, table=1), *rows]
+    rules = Rules(100, 0, ENDS, tables_apart=True, table_context=20)
+    found = split_by_heading(blocks, "manual", 0, True, rules)
+    assert found is not None
+    assert found[0] == "Limits\nPer night."
+    assert len(found) > 2
+    assert all(text.startswith("Limits\nPer night.\nCity\tEuros\nBonn") for text in found[1:])
 
 
 def test_no_headings() -> None:

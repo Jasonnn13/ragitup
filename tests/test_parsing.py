@@ -196,6 +196,7 @@ def zip_without_a_document() -> bytes:
         ("docx", zip_without_a_document(), "Word file is damaged"),
         ("txt", b"\x00\x01\x02", "not a plain text file"),
         ("csv", b'"' + b"x" * 200_000, "CSV file is damaged"),
+        ("csv", b"City\nBonn" + b"," * 16_384, "more than 16,384 columns"),
     ],
 )
 def test_unusable_files_are_explained(

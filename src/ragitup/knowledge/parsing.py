@@ -27,6 +27,8 @@ MAX_PAGES = 10_000
 MAX_CHARACTERS = 50_000_000
 # Lines, paragraphs and table rows. Each needs about 100 bytes of memory besides its text.
 MAX_BLOCKS = 2_000_000
+# As many as Excel allows.
+MAX_COLUMNS = 16_384
 TOO_LONG = "This file is too long. Split it into smaller files."
 
 
@@ -228,6 +230,8 @@ def _read_csv(path: Path) -> Iterator[Block]:
     delimiter = max(",;\t", key=header.count)
     try:
         for row in csv.reader(io.StringIO(text, newline=""), delimiter=delimiter):
+            if len(row) > MAX_COLUMNS:
+                raise UnreadableFile(f"This table has more than {MAX_COLUMNS:,} columns.")
             if any(cell.strip() for cell in row):
                 yield Block("\t".join(" ".join(cell.split()) for cell in row) + "\n", table=1)
     except csv.Error as error:

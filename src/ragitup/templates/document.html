@@ -66,6 +66,15 @@
   <h2>This file</h2>
   <p>Processing it again replaces passages you edited, added or turned off by hand.{% if document.source_id %} The same happens when the page changes at its source.{% endif %}</p>
   <form method="post" action="/documents/{{ document.id }}/process"><button class="quiet">Process again</button></form>
+  {% if document.kind == "pdf" %}
+  <form method="post" action="/documents/{{ document.id }}/pages" class="stack">
+    <label>Pages to read
+      <input name="pages" value="{{ document.pages }}" maxlength="200" placeholder="All" aria-describedby="pages-help">
+      <small id="pages-help">For example 1-10, 15.</small>
+    </label>
+    <button class="quiet">Save and process again</button>
+  </form>
+  {% endif %}
   <details>
     <summary>Delete this file</summary>
     <p>This deletes “{{ document.name }}” and its passages. {% if document.source_id %}It comes back with the next sync if it still exists at the source.{% else %}It cannot be undone.{% endif %}</p>

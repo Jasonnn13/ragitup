@@ -135,6 +135,10 @@ def save_settings(
     pdf_reader: Text = "",
     heading_level: Text = "",
     combine_sections: Text = "",
+    skip_page_edges: Text = "",
+    skip_contents: Text = "",
+    tables_apart: Text = "",
+    table_context: Text = "",
 ) -> Response:
     form = {
         "name": name,
@@ -145,6 +149,10 @@ def save_settings(
         "pdf_reader": pdf_reader,
         "heading_level": heading_level,
         "combine_sections": combine_sections,
+        "skip_page_edges": skip_page_edges,
+        "skip_contents": skip_contents,
+        "tables_apart": tables_apart,
+        "table_context": table_context,
     }
     try:
         service.save_settings(db, base["id"], **form)
@@ -237,6 +245,17 @@ def show_document(
 @router.post("/documents/{document_id}/process")
 def process_document_again(request: Request, db: Db, document: Document) -> Response:
     service.process_again(db, [document["id"]])
+    request.app.state.worker.wake()
+    return _go(f"/knowledge/{document['knowledge_base_id']}")
+
+
+@router.post("/documents/{document_id}/pages")
+def choose_pages(request: Request, db: Db, document: Document, pages: Text = "") -> Response:
+    try:
+        service.choose_pages(db, document, pages)
+    except FormError as error:
+        document["pages"] = pages
+        return _document_page(request, db, document, error=str(error))
     request.app.state.worker.wake()
     return _go(f"/knowledge/{document['knowledge_base_id']}")
 

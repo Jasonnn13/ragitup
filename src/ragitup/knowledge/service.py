@@ -15,7 +15,7 @@ from ragitup.files import Files, FilesUnavailable
 from ragitup.forms import FormError, valid_name, whole_number
 from ragitup.jobs import store as jobs
 from ragitup.jobs.worker import JobFailed
-from ragitup.knowledge import chunking, headings, parsing, store
+from ragitup.knowledge import chunking, cleaning, headings, parsing, store
 from ragitup.providers import service as providers
 from ragitup.providers.client import ProviderError
 from ragitup.providers.store import get_default_models
@@ -90,6 +90,10 @@ def save_settings(
     pdf_reader: str,
     heading_level: str,
     combine_sections: str,
+    skip_page_edges: str,
+    skip_contents: str,
+    tables_apart: str,
+    table_context: str,
 ) -> None:
     if parser not in PARSERS:
         raise FormError("Choose how files are split.")
@@ -107,6 +111,10 @@ def save_settings(
         "pdf_reader": pdf_reader,
         "heading_level": whole_number("Lowest heading", heading_level, 0, 6),
         "combine_sections": bool(combine_sections),
+        "skip_page_edges": bool(skip_page_edges),
+        "skip_contents": bool(skip_contents),
+        "tables_apart": bool(tables_apart),
+        "table_context": whole_number("Text around tables", table_context, 0, 500),
     }
     try:
         store.update_knowledge_base(db, knowledge_base_id, settings)
@@ -198,6 +206,22 @@ def process_again(db: Connection, document_ids: list[int]) -> None:
             jobs.enqueue(db, document_id)
 
 
+def choose_pages(db: Connection, document: Row, pages: str) -> None:
+    """Read only some pages of a PDF, and process it again."""
+    if document["kind"] != "pdf":
+        raise FormError("Only PDFs have pages.")
+    pages = pages.strip()
+    try:
+        too_many = pages and len(parsing.page_ranges(pages)) > 50
+    except ValueError:
+        too_many = True
+    if too_many:
+        raise FormError("Enter pages like 1-10, 15. Leave it empty to read all of them.")
+    with db.transaction():
+        store.set_pages(db, document["id"], pages)
+        jobs.enqueue(db, document["id"])
+
+
 def delete_document(db: Connection, tools: Tools, document: Row) -> None:
     tools.files.check()
     tools.index.remove_document(document["embedding_model"], document["id"])
@@ -225,7 +249,12 @@ def process_document(db: Connection, tools: Tools, document_id: int) -> None:
     try:
         with tools.files.open(document_id) as path:
             thorough = document["pdf_reader"] == "thorough"
-            blocks = parsing.read_blocks(path, document["kind"], thorough)
+            blocks = parsing.read_blocks(path, document["kind"], thorough, document["pages"])
+        # The thorough reader leaves out headers and footers itself.
+        if document["skip_page_edges"] and document["kind"] == "pdf" and not thorough:
+            blocks = cleaning.without_page_edges(blocks)
+        if document["skip_contents"]:
+            blocks = cleaning.without_contents(blocks)
         texts, note = _split(document, blocks)
         entries = _entries(db, tools, model, document_id, texts)
         tools.index.add(model, document["knowledge_base_id"], entries)
@@ -275,7 +304,13 @@ def _split(document: Row, blocks: list[parsing.Block]) -> tuple[list[str], str |
     """Return the passages, and a note if the file was split in another way than chosen."""
     parser = document["parser"]
     delimiters = [end.replace("\\n", "\n") for end in document["delimiters"].split()]
-    rules = chunking.Rules(document["chunk_size"], document["overlap"], delimiters)
+    rules = chunking.Rules(
+        document["chunk_size"],
+        document["overlap"],
+        delimiters,
+        document["tables_apart"],
+        document["table_context"],
+    )
     note = None
     if parser == "qa":
         chunks = chunking.split_questions(parsing.read_text(blocks))

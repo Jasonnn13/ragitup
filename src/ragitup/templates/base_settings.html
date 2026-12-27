@@ -17,6 +17,8 @@
     </select>
     <small id="reader-help">Thorough recognizes headings, columns and tables. It takes a few seconds for each page and about 3 GB of memory. Fast reads only the text.</small>
   </label>
+  <label class="check"><input type="checkbox" name="skip_page_edges" {% if form.skip_page_edges %}checked{% endif %}> Leave out repeated headers, footers and page numbers of PDFs</label>
+  <label class="check"><input type="checkbox" name="skip_contents" {% if form.skip_contents %}checked{% endif %}> Leave out tables of contents</label>
   <details>
     <summary>Advanced</summary>
     <div class="stack">
@@ -32,7 +34,12 @@
         <input name="delimiters" value="{{ form.delimiters }}" aria-describedby="split-help" required>
         <small id="split-help">Separate entries with spaces. \n means a new line.</small>
       </label>
-      <p class="soft">Splitting by section uses these three for sections that are longer than a passage.</p>
+      <label class="check"><input type="checkbox" name="tables_apart" {% if form.tables_apart %}checked{% endif %}> Give long tables passages of their own, with the column names in each</label>
+      <label>Text around tables
+        <input name="table_context" type="number" min="0" max="500" value="{{ form.table_context }}" aria-describedby="context-help" required>
+        <small id="context-help">In tokens. How much of the text before and after a table is added to its passages.</small>
+      </label>
+      <p class="soft">Splitting by section uses all of these for sections that are longer than a passage.</p>
       <label>Start passages at
         <select name="heading_level" aria-describedby="level-help">
           {% for level in range(7) %}<option value="{{ level }}" {% if form.heading_level | string == level | string %}selected{% endif %}>{% if level == 0 %}All headings{% elif level == 1 %}Main headings only{% else %}Headings down to level {{ level }}{% endif %}</option>{% endfor %}

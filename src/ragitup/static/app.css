@@ -110,6 +110,7 @@ header + main > .band { margin-top: -1px; }
 .margin { font-size: .92rem; line-height: 1.55; }
 .margin h2 { margin-bottom: .4rem; font-size: 1.15rem; }
 .margin > * + h2, .margin section + section, .margin > * + section { margin-top: 1.9rem; }
+.margin form + form { margin-top: 1.2rem; }
 .note { margin: 0 0 1rem; padding: .1rem 0 .1rem 1.1rem; border-left: 3px solid var(--tint); overflow-wrap: anywhere; }
 .note strong { display: block; font-weight: 600; }
 

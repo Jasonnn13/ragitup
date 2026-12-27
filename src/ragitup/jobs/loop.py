@@ -1,11 +1,17 @@
 import logging
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 import psycopg
 
 from ragitup.db import Connection, Database
 
 logger = logging.getLogger(__name__)
+
+
+class Busy(Exception):
+    """The current piece of work did not end in time."""
 
 
 class Loop:
@@ -16,6 +22,9 @@ class Loop:
         self._idle_seconds = idle_seconds
         self._wake = threading.Event()
         self._stopping = threading.Event()
+        self._paused = False
+        # Held during each piece of work.
+        self._turn = threading.Lock()
         self._thread = threading.Thread(target=self._run, name=type(self).__name__, daemon=True)
 
     def start(self) -> None:
@@ -30,6 +39,21 @@ class Loop:
         # Unfinished work is recorded in the database and starts again next time.
         self._thread.join(timeout=5)
 
+    @contextmanager
+    def paused(self, timeout: float) -> Iterator[None]:
+        """Wait for the current piece of work, and do nothing more until the end of the block."""
+        self._paused = True
+        try:
+            if not self._turn.acquire(timeout=timeout):
+                raise Busy
+            try:
+                yield
+            finally:
+                self._turn.release()
+        finally:
+            self._paused = False
+            self.wake()
+
     def run_next(self, db: Connection) -> bool:
         """Do one piece of work. Return False if there was nothing to do."""
         raise NotImplementedError
@@ -38,8 +62,8 @@ class Loop:
         while not self._stopping.is_set():
             self._wake.clear()
             try:
-                with self._database.connection() as db:
-                    worked = self.run_next(db)
+                with self._turn, self._database.connection() as db:
+                    worked = not self._paused and self.run_next(db)
             except psycopg.Error:
                 logger.exception("The database could not be used")
                 worked = False

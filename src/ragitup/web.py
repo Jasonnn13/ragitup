@@ -17,6 +17,7 @@ templates = Jinja2Templates(directory=PACKAGE / "templates")
 # Large enough for every form except the one for files.
 MAX_BODY_BYTES = 1024 * 1024
 MAX_UPLOAD_BYTES = 500 * 1024 * 1024
+MAX_BACKUP_BYTES = 50 * 1024 * 1024 * 1024
 
 
 def content_policy(framed_by: str = "'none'") -> str:
@@ -52,6 +53,8 @@ def body_problem(request: Request) -> tuple[int, str] | None:
         return 411, "This request does not say how large it is."
     is_upload = re.fullmatch(r"/knowledge/\d+/files", request.url.path)
     limit = MAX_UPLOAD_BYTES if is_upload else MAX_BODY_BYTES
+    if request.url.path == "/backup/restore":
+        limit = MAX_BACKUP_BYTES
     # The server has already checked that this is a number and that the body is not longer.
     if int(request.headers.get("content-length", 0)) > limit:
         return 413, f"This is too large. The limit is {limit // 1024**2} MB at once."

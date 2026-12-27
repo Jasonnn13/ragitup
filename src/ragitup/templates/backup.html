@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Backup{% endblock %}
+{% block above %}<p class="above"><a href="/">Overview</a></p>{% endblock %}
+{% block content %}
+{% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
+<div class="with-margin">
+  <div>
+    <section>
+      <h2>Save everything</h2>
+      <p>One file with all settings, documents, passages, conversations and tests. It can take some minutes until the download starts.</p>
+      <form method="post" action="/backup/download"><button>Download backup</button></form>
+    </section>
+    <section>
+      <h2>Restore a backup</h2>
+      <p><strong>This replaces everything in this app</strong>, including the account you use now. It cannot be undone, so download a backup first if you may need what is here.</p>
+      <form method="post" action="/backup/restore" enctype="multipart/form-data" class="stack">
+        <label>Backup file
+          <input type="file" name="file" accept=".zip" required>
+        </label>
+        <label class="check"><input type="checkbox" name="confirm" required> Replace everything in this app</label>
+        <button class="danger">Restore backup</button>
+      </form>
+    </section>
+  </div>
+  <aside class="margin">
+    <h2>Keep it safe</h2>
+    <p>The file contains your documents and all conversations as readable text. Store it like the documents themselves.</p>
+    <h2>API keys</h2>
+    <p>Saved API keys and tokens are in the file, but encrypted. The encryption key is not. In an app with another encryption key they have to be entered again.</p>
+  </aside>
+</div>
+{% endblock %}

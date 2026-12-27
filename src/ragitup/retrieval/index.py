@@ -3,9 +3,10 @@
 import hashlib
 import re
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from typing import cast
 
 from qdrant_client import QdrantClient, models
 from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
@@ -72,6 +73,16 @@ class Index:
             for start in range(0, len(points), UPSERT_BATCH):
                 batch = points[start : start + UPSERT_BATCH]
                 self._client.upsert(self._collection(model), batch, wait=True)
+
+    def vectors(self, model: str, point_ids: Sequence[str]) -> dict[str, list[float]]:
+        """Return the vectors of the entries that exist."""
+        with _reported():
+            if not self._client.collection_exists(self._collection(model)):
+                return {}
+            points = self._client.retrieve(
+                self._collection(model), point_ids, with_payload=False, with_vectors=True
+            )
+        return {str(point.id): cast(list[float], point.vector) for point in points}
 
     def set_enabled(self, model: str, point_id: str, enabled: bool) -> None:
         with _reported():

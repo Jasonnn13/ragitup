@@ -95,14 +95,22 @@ class Bots:
 
     def refresh(self) -> None:
         """Connect and disconnect bots after a change. Called from the threads of requests."""
-        change = self._match(self._wanted())
-        asyncio.run_coroutine_threadsafe(change, self._loop).result(timeout=15)
+        self._change(self._wanted())
+
+    def restart(self) -> None:
+        """Connect all bots again, so they forget the conversations of the replaced data."""
+        self._change({})
+        self._change(self._wanted())
 
     def status(self, assistant_id: int) -> str:
         if problem := self._problems.get(assistant_id):
             return problem
         bot = self._bots.get(assistant_id)
         return str(bot.state_text) if bot else "Not connected"
+
+    def _change(self, wanted: dict[int, str]) -> None:
+        change = self._match(wanted)
+        asyncio.run_coroutine_threadsafe(change, self._loop).result(timeout=15)
 
     async def _match(self, wanted: dict[int, str]) -> None:
         async with self._lock:

@@ -17,6 +17,7 @@ from ragitup.accounts import routes as accounts
 from ragitup.accounts.service import SignInGuard
 from ragitup.assistants import routes as assistants
 from ragitup.assistants.cleaner import Cleaner
+from ragitup.backup import routes as backup
 from ragitup.config import Config
 from ragitup.crypto import open_vault
 from ragitup.db import migrate, open_database
@@ -129,6 +130,7 @@ def create_app(
     app.include_router(assistants.router)
     app.include_router(testing.router)
     app.include_router(explaining.router)
+    app.include_router(backup.router)
     app.include_router(publishing.public)
     app.include_router(publishing.private)
 

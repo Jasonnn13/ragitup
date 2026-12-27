@@ -43,17 +43,38 @@ def open_database(url: str) -> Database:
     )
 
 
-def migrate(db: Connection, directory: Path = MIGRATIONS) -> None:
-    """Apply each numbered SQL file that is newer than the database, one transaction per file."""
+def newest_version() -> int:
+    return max(_version(file) for file in MIGRATIONS.glob("*.sql"))
+
+
+def schema_version(db: Connection) -> int:
+    """Return the number of the last SQL file that was applied, or 0 for an empty database."""
+    if single(db, "SELECT to_regclass('migration') AS name")["name"] is None:
+        return 0
+    version: int = single(db, "SELECT coalesce(max(version), 0) AS version FROM migration")[
+        "version"
+    ]
+    return version
+
+
+def migrate(db: Connection, directory: Path = MIGRATIONS, last: int | None = None) -> None:
+    """Apply each numbered SQL file that is newer than the database, one transaction per file.
+
+    Stop after the file with the last number, if one is given.
+    """
     db.execute("CREATE TABLE IF NOT EXISTS migration (version INTEGER PRIMARY KEY)")
-    current = single(db, "SELECT coalesce(max(version), 0) AS version FROM migration")["version"]
+    current = schema_version(db)
     for file in sorted(directory.glob("*.sql")):
-        version = int(file.name.split("_")[0])
-        if version <= current:
+        version = _version(file)
+        if version <= current or (last is not None and version > last):
             continue
         with db.transaction():
             db.execute(file.read_text(encoding="utf-8"))
             db.execute("INSERT INTO migration VALUES (%s)", (version,))
+
+
+def _version(file: Path) -> int:
+    return int(file.name.split("_")[0])
 
 
 def single(

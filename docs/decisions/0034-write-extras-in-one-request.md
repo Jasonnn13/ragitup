@@ -1,0 +1,23 @@
+# 0034: Keywords, questions and summary in one request for each passage
+
+- **Status:** accepted
+- **Context:** People ask with other words than the files use. The answer model can write keywords, questions and a summary for each passage, but a file with 300 passages then needs 300 requests. That costs money, and free models often allow only 50 requests a day.
+- **Decision:**
+  - Each knowledge base can ask for keywords, questions, a summary or any mix of them. All are off by default. One request for each passage covers them all.
+  - They are only used by the search: each question, the summary and the keywords get a Qdrant entry like a small part ([0032](0032-search-small-passages-too.md)), and their words count for the keyword score. The answer model gets only the text of the file.
+  - What was written is saved at once, with a hash of the model, the request and the text. The same text is never sent twice, not even after a restart or when the file is processed again.
+  - A file becomes ready even if the answer model fails. The file list says how many passages are missing something, and why.
+  - Files with more than 2,000 passages are not sent at all.
+  - The default answer model writes them.
+- **Why:**
+  - The passages are useful without the extras, so a daily limit must not keep a file from being used.
+  - A written text can be wrong. If the answer model saw it, it could end up in an answer with a source that does not say it.
+- **Rejected alternatives:**
+  - **One request for each kind, as in RAGFlow:** up to three times the cost for the same passage.
+  - **Several passages in one request:** cheaper, but free models mix up the passages, and one bad reply loses all of them.
+  - **Asking for JSON:** not all models offer it, and lines with a label can still be read when a part is missing.
+  - **A model of its own for each knowledge base:** one more setting, without a known need.
+- **Consequences:**
+  - The search model is also charged for what was written, and the first processing takes longer.
+  - Another default answer model or another number of keywords means that everything is written again when a file is processed again.
+  - The gain has not been measured with real models.

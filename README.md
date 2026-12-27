@@ -21,7 +21,7 @@ The text of your files, synced pages and questions is sent to the providers of t
 
 Your data is kept in Docker volumes when you stop or update the app. To stop it, run `docker compose down`. **Adding `-v` to that command deletes all data.**
 
-Earlier versions kept their data in an SQLite file. The first start of this version copies it into the new database and leaves the file unchanged.
+Earlier versions kept their data in an SQLite file and a folder. The first start of this version copies both into the new database and file storage. The old file and folder are kept.
 
 ## Settings
 
@@ -33,6 +33,7 @@ All settings are optional. To change one, copy `.env.example` to `.env` and edit
 | `RAGITUP_BIND` | `127.0.0.1` | Network address the app listens on. `0.0.0.0` opens it to your network |
 | `RAGITUP_SECRET_KEY` | created on first start | Encrypts saved API keys and tokens. Use at least 32 random characters |
 | `RAGITUP_DATABASE_PASSWORD` | `ragitup` | Password of the database, which only the app can reach. Set it before the first start, because it does not change an existing database |
+| `RAGITUP_FILES_PASSWORD` | `ragitup` | Password of the file storage, which only the app can reach |
 | `RAGITUP_ALLOWED_HOSTS` | `localhost,127.0.0.1` | Host names that may be used to open the app, separated by commas |
 | `RAGITUP_PRIVATE_SITES` | none | Host names in your private network that website sources may read, separated by commas |
 
@@ -74,10 +75,11 @@ You need [uv](https://docs.astral.sh/uv/) and Docker.
 uv sync
 docker run --rm -d -p 127.0.0.1:6333:6333 qdrant/qdrant:v1.21.0
 docker run --rm -d -p 127.0.0.1:5432:5432 -e POSTGRES_USER=ragitup -e POSTGRES_PASSWORD=ragitup postgres:17-alpine
+docker run --rm -d -p 127.0.0.1:8333:8333 -e AWS_ACCESS_KEY_ID=ragitup -e AWS_SECRET_ACCESS_KEY=ragitup chrislusf/seaweedfs:4.59 server -s3 -ip=127.0.0.1 -ip.bind=127.0.0.1 -s3.ip.bind=0.0.0.0 -volume.max=0 -master.telemetry=false
 uv run uvicorn --factory ragitup.main:create_app --reload
 ```
 
-Without Docker Compose, the app stores uploaded files in `data/`. These two containers lose their data when they stop. Three more variables apply: `RAGITUP_DATA_DIR`, `RAGITUP_DATABASE_URL` and `RAGITUP_QDRANT_URL`.
+These three containers lose their data when they stop. The app keeps its encryption key in `data/`. Four more variables apply: `RAGITUP_DATA_DIR`, `RAGITUP_DATABASE_URL`, `RAGITUP_QDRANT_URL` and `RAGITUP_FILES_URL`.
 
 Run all checks before committing:
 
@@ -88,7 +90,7 @@ uv run mypy
 uv run pytest
 ```
 
-The tests need Qdrant and PostgreSQL, started as shown above. They use stand-ins for model providers, Langfuse, Discord, websites and Notion. To check search quality with real models of OpenRouter, set `RAGITUP_TEST_OPENROUTER_KEY` and run `uv run pytest tests/test_search.py`. It uses a free embedding model unless `RAGITUP_TEST_EMBEDDING` names another one.
+The tests need Qdrant, PostgreSQL and SeaweedFS, started as shown above. They use stand-ins for model providers, Langfuse, Discord, websites and Notion. To check search quality with real models of OpenRouter, set `RAGITUP_TEST_OPENROUTER_KEY` and run `uv run pytest tests/test_search.py`. It uses a free embedding model unless `RAGITUP_TEST_EMBEDDING` names another one.
 
 ## Documentation
 

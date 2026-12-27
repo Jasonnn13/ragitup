@@ -1,0 +1,23 @@
+# 0025: SeaweedFS for files
+
+- **Status:** accepted
+- **Context:** The project owner wants files in bucket storage that is part of the Docker setup. Until now, uploaded files and the text of synced pages were in a folder of the app. `docker compose up` must keep working on a fresh clone without editing any file ([0009](0009-docker-compose.md)), and an existing installation must keep its files.
+- **Decision:** Run SeaweedFS as a fourth container with only its S3 service open to the app, and use it through boto3. All files are in one bucket, named by document ID. On the first start, copy an existing folder into the bucket and rename the folder.
+- **Why:**
+  - It is maintained, has a free license (Apache 2.0) and runs as one container.
+  - The app uses only common S3 requests, so another S3 storage can replace it later.
+  - boto3 is the standard S3 library for Python. Signing requests ourselves would be security code to maintain.
+- **Rejected alternatives:**
+  - **Keep the folder:** no extra container and enough for one app process, but not what the owner wants.
+  - **MinIO:** the best known choice, but its open source project is archived.
+  - **RustFS:** similar to MinIO, but much younger.
+  - **Files in PostgreSQL:** no extra container, but large files would make the database and its backups slow.
+  - **SeaweedFS's `mini` mode:** simpler to start, but it opens services without a password to the other containers.
+- **Consequences:**
+  - One more container: 1.1 GB on disk and about 70 to 150 MB of memory.
+  - Without the storage, files cannot be added, processed, synced or deleted. Questions are still answered, because passages are in PostgreSQL and Qdrant.
+  - A document is deleted only while the storage answers, and its file is deleted last. If the storage fails in between, the file stays without a document, and the log says so.
+  - A deleted file stays in the storage's own data until it cleans up, which it does when enough of that data is unused.
+  - The storage does not wait for the disk after each write. A power failure can lose a file that was just added. Its passages stay, and the app asks to add the file again when it has to be processed.
+  - The storage stops accepting files when less than 1% of the disk is free.
+  - The password has a default, because nothing outside Docker can reach the storage. It can be changed at any time.

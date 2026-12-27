@@ -27,6 +27,8 @@ START_SECONDS = 120
 SECONDS_PER_PAGE = 20
 # Files are read one at a time, so a very long one must not block the others for days.
 MAX_SECONDS = 2 * 60 * 60
+# Twice as much as the longest text that is allowed.
+MAX_RESULT_BYTES = 100 * 1024 * 1024
 # The program gets no other variables, so it never sees a password or key.
 _VARIABLES = {
     *("PATH", "HOME", "TMPDIR", "SYSTEMROOT", "USERPROFILE", "LOCALAPPDATA", "TEMP", "TMP"),
@@ -62,6 +64,8 @@ def read_layout(path: Path, pages: int) -> list[dict[str, Any]]:
                 "The thorough PDF reader stopped. It needs about 3 GB of free memory. Try again,"
                 " or choose the fast PDF reader in the settings."
             )
+        if result.stat().st_size > MAX_RESULT_BYTES:
+            raise LayoutError("This file is too long. Split it into smaller files.")
         blocks: list[dict[str, Any]] = json.loads(result.read_text(encoding="utf-8"))
         return blocks
 

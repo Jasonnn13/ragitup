@@ -100,6 +100,19 @@ def test_a_slow_file_is_stopped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
         read_layout(path, 1)
 
 
+def test_a_result_that_is_too_large_is_not_loaded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def run(command: list[str], **_: Any) -> subprocess.CompletedProcess[bytes]:
+        Path(command[-1]).write_text(json.dumps([{"text": "long"}]))
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(layout, "MAX_RESULT_BYTES", 10)
+    with pytest.raises(LayoutError, match="too long"):
+        read_layout(tmp_path / "file", 1)
+
+
 def test_the_program_does_not_get_secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     seen: dict[str, str] = {}
 

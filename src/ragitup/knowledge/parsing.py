@@ -81,13 +81,7 @@ def read_blocks(path: Path, kind: str, thorough: bool = False) -> list[Block]:
     readers = {"pdf": _read_pdf, "docx": _read_docx, "txt": _read_txt, "csv": _read_csv}
     if thorough:
         readers["pdf"] = _read_pdf_thoroughly
-    blocks: list[Block] = []
-    length = 0
-    for block in readers[kind](path):
-        length += len(block.text)
-        if length > MAX_CHARACTERS or len(blocks) == MAX_BLOCKS:
-            raise UnreadableFile(TOO_LONG)
-        blocks.append(block)
+    blocks = list(_limited(readers[kind](path)))
     if not any(block.text.strip() for block in blocks):
         raise UnreadableFile(
             "No text was found. If this is a scan or a photo, convert it to a file with"
@@ -96,9 +90,18 @@ def read_blocks(path: Path, kind: str, thorough: bool = False) -> list[Block]:
     return blocks
 
 
+def _limited(blocks: Iterable[Block]) -> Iterator[Block]:
+    length = 0
+    for count, block in enumerate(blocks, 1):
+        length += len(block.text)
+        if length > MAX_CHARACTERS or count > MAX_BLOCKS:
+            raise UnreadableFile(TOO_LONG)
+        yield block
+
+
 def _read_pdf_thoroughly(path: Path) -> Iterator[Block]:
     # The fast reader refuses unusable files with a clear reason, and knows how long to wait.
-    pages = max((block.page for block in _read_pdf(path)), default=0)
+    pages = max((block.page for block in _limited(_read_pdf(path))), default=0)
     try:
         found = read_layout(path, pages)
     except LayoutError as error:

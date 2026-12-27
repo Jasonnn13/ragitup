@@ -1,6 +1,9 @@
 """Splits text into chunks, the passages that search finds."""
 
 import re
+from itertools import groupby
+
+from ragitup.knowledge.parsing import Block
 
 # shortcut: estimates tokens from length, which fits English; use a tokenizer for other languages
 CHARACTERS_PER_TOKEN = 4
@@ -74,3 +77,41 @@ def split_questions(text: str) -> list[str]:
             target.append(line)
     joined = [("\n".join(q).strip(), "\n".join(a).strip()) for q, a in pairs]
     return [f"Question: {q}\nAnswer: {a}" for q, a in joined if q and a]
+
+
+def split_rows(
+    blocks: list[Block], size: int, overlap: int, delimiters: list[str]
+) -> list[str] | None:
+    """Return one chunk for each table row, with its column names. None if there is no table.
+
+    Text around the tables is split like any other.
+    """
+    if not any(block.table for block in blocks):
+        return None
+    chunks: list[str] = []
+    for table, group in groupby(blocks, key=lambda block: block.table):
+        rows = list(group)
+        if table:
+            # A table with only one row has no column names.
+            chunks += [_named(row, rows[0]) for row in rows[1:]] or [rows[0].text.strip()]
+        else:
+            text = "".join(block.text for block in rows)
+            chunks += split_general(text, size, overlap, delimiters)
+    return [chunk for chunk in chunks if chunk]
+
+
+def _named(row: Block, names: Block) -> str:
+    """Write a row as one "name: value" for each line."""
+    lines = []
+    for column, value in row.cells:
+        # The name of a merged cell covers the columns after it.
+        name = next((text for start, text in reversed(names.cells) if start <= column), "")
+        if value:
+            lines.append(f"{name}: {value}" if name else value)
+    return "\n".join(lines)
+
+
+def split_pages(blocks: list[Block]) -> list[str]:
+    pages = groupby(blocks, key=lambda block: block.page)
+    texts = ["".join(block.text for block in page).strip() for _, page in pages]
+    return [text for text in texts if text]

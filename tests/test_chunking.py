@@ -1,6 +1,7 @@
 import pytest
 
-from ragitup.knowledge.chunking import split_general, split_questions
+from ragitup.knowledge.chunking import split_general, split_pages, split_questions, split_rows
+from ragitup.knowledge.parsing import Block
 
 ENDS = ["\n", ".", "?", "!", ";"]
 
@@ -62,3 +63,35 @@ def test_questions_in_a_table() -> None:
 
 def test_question_without_an_answer_is_left_out() -> None:
     assert split_questions("Q: Anyone?\nQ: Where?\nA: Here.") == ["Question: Where?\nAnswer: Here."]
+
+
+def row(*cells: str, table: int = 1) -> Block:
+    return Block("\t".join(cells) + "\n", cells=tuple(enumerate(cells)), table=table)
+
+
+def test_each_table_row_keeps_the_column_names() -> None:
+    blocks = [
+        Block("Limits for travel.\n"),
+        row("City", "Hotel", ""),
+        row("Bonn", "120", "by train"),
+        row("Oslo", "", ""),
+        row("One row only", table=2),
+    ]
+    assert split_rows(blocks, 50, 0, ENDS) == [
+        "Limits for travel.",
+        "City: Bonn\nHotel: 120\nby train",
+        "City: Oslo",
+        "One row only",
+    ]
+    assert split_rows([Block("No table.\n")], 50, 0, ENDS) is None
+
+
+def test_name_of_a_merged_cell_covers_its_columns() -> None:
+    names = Block("", cells=((0, "City"), (1, "Limits")), table=1)
+    values = Block("", cells=((0, "Bonn"), (1, "120"), (2, "30")), table=1)
+    assert split_rows([names, values], 50, 0, ENDS) == ["City: Bonn\nLimits: 120\nLimits: 30"]
+
+
+def test_each_page_with_text_is_one_passage() -> None:
+    blocks = [Block("Title\n", 1), Block("Plan\n", 1), Block("\n", 2), Block("End\n", 3)]
+    assert split_pages(blocks) == ["Title\nPlan", "End"]

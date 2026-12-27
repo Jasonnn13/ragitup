@@ -23,14 +23,19 @@ def get_knowledge_base(db: Connection, knowledge_base_id: int) -> Row | None:
 
 
 def add_knowledge_base(
-    db: Connection, name: str, embedding_model: str, parser: str = "general"
+    db: Connection,
+    name: str,
+    embedding_model: str,
+    parser: str = "general",
+    combine_sections: bool = True,
 ) -> int:
     with db.transaction():
         knowledge_base_id: int = single(
             db,
-            "INSERT INTO knowledge_base (name, embedding_model, parser) VALUES (%s, %s, %s)"
-            " RETURNING id",
-            (name, embedding_model, parser),
+            "INSERT INTO knowledge_base"
+            " (name, embedding_model, parser, combine_sections, pdf_reader)"
+            " VALUES (%s, %s, %s, %s, 'thorough') RETURNING id",
+            (name, embedding_model, parser, combine_sections),
         )["id"]
     return knowledge_base_id
 
@@ -41,7 +46,9 @@ def update_knowledge_base(
     with db.transaction():
         db.execute(
             "UPDATE knowledge_base SET name = %(name)s, parser = %(parser)s,"
-            " chunk_size = %(chunk_size)s, overlap = %(overlap)s, delimiters = %(delimiters)s"
+            " chunk_size = %(chunk_size)s, overlap = %(overlap)s, delimiters = %(delimiters)s,"
+            " pdf_reader = %(pdf_reader)s, heading_level = %(heading_level)s,"
+            " combine_sections = %(combine_sections)s"
             " WHERE id = %(id)s",
             {**settings, "id": knowledge_base_id},
         )
@@ -105,6 +112,7 @@ def get_document(db: Connection, document_id: int) -> Row | None:
     return _one(
         db,
         "SELECT document.*, embedding_model, parser, chunk_size, overlap, delimiters,"
+        " pdf_reader, heading_level, combine_sections,"
         " knowledge_base.name AS knowledge_base_name"
         " FROM document JOIN knowledge_base ON knowledge_base.id = knowledge_base_id"
         " WHERE document.id = %s",
@@ -167,14 +175,16 @@ def delete_document(db: Connection, document_id: int) -> None:
         db.execute("DELETE FROM document WHERE id = %s", (document_id,))
 
 
-def replace_chunks(db: Connection, document_id: int, chunks: list[tuple[str, str]]) -> bool:
-    """Swap in new (point ID, text) chunks and mark the document ready.
+def replace_chunks(
+    db: Connection, document_id: int, chunks: list[tuple[str, str]], note: str | None = None
+) -> bool:
+    """Swap in new (point ID, text) chunks and mark the document ready, with a note for people.
 
     Return False if the document was deleted in the meantime.
     """
     with db.transaction():
         updated = db.execute(
-            "UPDATE document SET status = 'ready', error = NULL WHERE id = %s", (document_id,)
+            "UPDATE document SET status = 'ready', error = %s WHERE id = %s", (note, document_id)
         )
         if updated.rowcount == 0:
             return False

@@ -1,3 +1,4 @@
+import shutil
 import threading
 import time
 from pathlib import Path
@@ -7,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from ragitup.accounts.store import account_exists, add_first_account
-from ragitup.db import Connection, Database, migrate, single
+from ragitup.db import MIGRATIONS, Connection, Database, migrate, single
 from ragitup.jobs import store as jobs
 from ragitup.knowledge import store as knowledge
 from ragitup.providers.store import add_connection, delete_connection, list_connections
@@ -31,6 +32,19 @@ def test_failed_migration_leaves_the_database_unchanged(db: Connection, tmp_path
         migrate(db, tmp_path)
     assert tables(db) == {"good", "migration"}
     assert single(db, "SELECT max(version) AS version FROM migration")["version"] == 1
+
+
+def test_existing_knowledge_base_keeps_its_way_of_reading(db: Connection, tmp_path: Path) -> None:
+    for file in sorted(MIGRATIONS.glob("*.sql"))[:3]:
+        shutil.copy(file, tmp_path)
+    migrate(db, tmp_path)
+    db.execute("INSERT INTO knowledge_base (name, embedding_model) VALUES ('Old', '1:acme/embed')")
+    migrate(db)
+    knowledge.add_knowledge_base(db, "New", "1:acme/embed")
+    old, new = (knowledge.get_knowledge_base(db, number) for number in (1, 2))
+    assert old and new
+    assert (old["parser"], old["pdf_reader"]) == ("general", "fast")
+    assert (new["parser"], new["pdf_reader"]) == ("general", "thorough")
 
 
 def test_id_of_a_deleted_row_is_never_used_again(db: Connection) -> None:

@@ -10,12 +10,16 @@ import shutil
 import tempfile
 import zipfile
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
 
 import docx
 from docx.table import Table, _Cell
+from docx.text.paragraph import Paragraph
 from pypdf import PdfReader
+
+from ragitup.knowledge.layout import LayoutError, read_layout
 
 KINDS = {".pdf": "pdf", ".docx": "docx", ".txt": "txt", ".md": "txt", ".csv": "csv"}
 MAX_UNPACKED_BYTES = 100 * 1024 * 1024
@@ -28,55 +32,112 @@ class UnreadableFile(Exception):
     """The file cannot be used. The message is shown to the person who uploaded it."""
 
 
-def read_text(path: Path, kind: str) -> str:
+@dataclass(frozen=True)
+class Block:
+    """A paragraph, line, heading or table row. All texts together are the text of the file."""
+
+    text: str
+    # Pages count from 1. Only PDFs have them.
+    page: int = 0
+    heading: bool = False
+    # 1 is the highest. 0 means that the file does not say it.
+    level: int = 0
+    # The column and text of each cell in a table row, and which table of the file it is.
+    cells: tuple[tuple[int, str], ...] = ()
+    table: int = 0
+
+
+def read_text(blocks: list[Block]) -> str:
+    return "".join(block.text for block in blocks).rstrip("\n")
+
+
+def read_blocks(path: Path, kind: str, thorough: bool = False) -> list[Block]:
+    """Read a file. Thorough finds headings, columns and tables in a PDF, but takes longer."""
     if path.stat().st_size == 0:
         raise UnreadableFile("This file is empty.")
-    pieces = []
-    length = 0
     readers = {"pdf": _read_pdf, "docx": _read_docx, "txt": _read_txt, "csv": _read_csv}
-    for piece in readers[kind](path):
-        length += len(piece)
+    if thorough:
+        readers["pdf"] = _read_pdf_thoroughly
+    blocks = []
+    length = 0
+    for block in readers[kind](path):
+        length += len(block.text)
         if length > MAX_CHARACTERS:
             raise UnreadableFile(TOO_LONG)
-        pieces.append(piece)
-    text = "".join(pieces).rstrip("\n")
-    if not text.strip():
+        blocks.append(block)
+    if not any(block.text.strip() for block in blocks):
         raise UnreadableFile(
             "No text was found. If this is a scan or a photo, convert it to a file with"
             " selectable text first."
         )
-    return text
+    return blocks
 
 
-def _read_pdf(path: Path) -> Iterator[str]:
+def _read_pdf_thoroughly(path: Path) -> Iterator[Block]:
+    # The fast reader refuses unusable files with a clear reason, and knows how long to wait.
+    pages = sum(1 for _ in _read_pdf(path))
+    try:
+        found = read_layout(path, pages)
+    except LayoutError as error:
+        raise UnreadableFile(str(error)) from error
+    for item in found:
+        if "cells" in item:
+            cells = [(column, text) for column, text in item["cells"]]
+            yield _row(cells, item["table"], item["page"])
+        else:
+            yield Block(item["text"] + "\n", item["page"], item["heading"])
+
+
+def _row(cells: list[tuple[int, str]], table: int, page: int = 0) -> Block:
+    text = "\t".join(text for _, text in cells) + "\n"
+    return Block(text, page, cells=tuple(cells), table=table)
+
+
+def _read_pdf(path: Path) -> Iterator[Block]:
     try:
         reader = PdfReader(path)
         if reader.is_encrypted and not reader.decrypt(""):
             raise UnreadableFile("This PDF is protected with a password. Remove it and try again.")
         if len(reader.pages) > MAX_PAGES:
             raise UnreadableFile(TOO_LONG)
-        for page in reader.pages:
-            yield page.extract_text() + "\n"
+        for number, page in enumerate(reader.pages, 1):
+            for line in (page.extract_text() + "\n").splitlines(keepends=True):
+                yield Block(line, number)
     except UnreadableFile:
         raise
     except Exception as error:  # pypdf raises many different types for damaged files
         raise UnreadableFile("This PDF is damaged and cannot be read.") from error
 
 
-def _read_docx(path: Path) -> Iterator[str]:
+def _read_docx(path: Path) -> Iterator[Block]:
     try:
         with tempfile.TemporaryFile() as copy:
             _copy_archive(path, copy)
             document = docx.Document(copy)
+        tables = 0
         for block in document.iter_inner_content():
             if isinstance(block, Table):
-                yield from _read_table(block)
+                tables += 1
+                yield from _read_table(block, tables)
             else:
-                yield block.text + "\n"
+                level = _heading_level(block)
+                yield Block(block.text + "\n", heading=level > 0, level=level)
     except UnreadableFile:
         raise
     except Exception as error:  # python-docx raises many different types for damaged files
         raise UnreadableFile("This Word file is damaged and cannot be read.") from error
+
+
+def _heading_level(paragraph: Paragraph) -> int:
+    """Return the level of Word's own heading styles and of styles based on them, or 0."""
+    style = paragraph.style
+    for _ in range(10):  # A damaged file could name two styles as each other's base.
+        if style is None:
+            break
+        if found := re.fullmatch(r"heading ([1-9])", style.name or "", re.IGNORECASE):
+            return int(found[1])
+        style = style.base_style
+    return 0
 
 
 def _copy_archive(path: Path, target: IO[bytes]) -> None:
@@ -96,7 +157,7 @@ def _copy_archive(path: Path, target: IO[bytes]) -> None:
                 shutil.copyfileobj(source, part)
 
 
-def _read_table(table: Table) -> Iterator[str]:
+def _read_table(table: Table, number: int) -> Iterator[Block]:
     """Return a cell merged over columns once, and a cell merged over rows on each row.
 
     python-docx repeats a cell for every column it covers, and a file can claim billions.
@@ -104,16 +165,27 @@ def _read_table(table: Table) -> Iterator[str]:
     above: dict[int, str] = {}
     for row in table.rows:
         column = 0
+        cells = []
         for cell in row._tr.tc_lst:
             continues = cell.vMerge == "continue"
             text = above.get(column, "") if continues else _Cell(cell, table).text
             above[column] = text
-            yield "\t" + text if column else text
+            cells.append((column, text))
             column += cell.grid_span
-        yield "\n"
+        yield _row(cells, number)
 
 
-def _read_txt(path: Path) -> Iterator[str]:
+def _read_txt(path: Path) -> Iterator[Block]:
+    """Return each line, with the level of headings in Markdown."""
+    in_code = False
+    for line in _decoded(path).splitlines(keepends=True):
+        if line.lstrip().startswith("```"):
+            in_code = not in_code
+        found = None if in_code else re.match(r"(#{1,6})\s+\S", line)
+        yield Block(line, heading=found is not None, level=len(found[1]) if found else 0)
+
+
+def _decoded(path: Path) -> str:
     data = path.read_bytes()
     if data.startswith((b"\xff\xfe", b"\xfe\xff")):
         encoding = "utf-16"
@@ -122,20 +194,20 @@ def _read_txt(path: Path) -> Iterator[str]:
     else:
         encoding = "utf-8-sig"
     try:
-        yield data.decode(encoding)
+        return data.decode(encoding)
     except UnicodeDecodeError:
-        yield data.decode("cp1252", errors="replace")
+        return data.decode("cp1252", errors="replace")
 
 
-def _read_csv(path: Path) -> Iterator[str]:
+def _read_csv(path: Path) -> Iterator[Block]:
     """Return one line per row, with tabs between the cells, like a table in a Word file."""
-    text = "".join(_read_txt(path))
+    text = _decoded(path)
     # Excel separates cells with semicolons in many countries.
     header = re.sub(r'"[^"]*"', "", text.split("\n", 1)[0])
     delimiter = max(",;\t", key=header.count)
     try:
         for row in csv.reader(io.StringIO(text, newline=""), delimiter=delimiter):
             if any(cell.strip() for cell in row):
-                yield "\t".join(" ".join(cell.split()) for cell in row) + "\n"
+                yield _row([(n, " ".join(cell.split())) for n, cell in enumerate(row)], 1)
     except csv.Error as error:
         raise UnreadableFile("This CSV file is damaged. Save it as CSV again.") from error

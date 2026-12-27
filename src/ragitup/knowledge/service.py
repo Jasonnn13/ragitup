@@ -15,7 +15,7 @@ from ragitup.files import Files, FilesUnavailable
 from ragitup.forms import FormError, valid_name, whole_number
 from ragitup.jobs import store as jobs
 from ragitup.jobs.worker import JobFailed
-from ragitup.knowledge import chunking, parsing, store
+from ragitup.knowledge import chunking, headings, parsing, store
 from ragitup.providers import service as providers
 from ragitup.providers.client import ProviderError
 from ragitup.providers.store import get_default_models
@@ -26,7 +26,18 @@ logger = logging.getLogger(__name__)
 
 MAX_FILE_BYTES = 50 * 1024 * 1024
 MAX_CHUNK_CHARACTERS = 20_000
-PARSERS = {"general": "General", "qa": "Questions and answers"}
+PARSERS = {
+    "general": "General",
+    "qa": "Questions and answers",
+    "manual": "Manual or guide, by section",
+    "paper": "Paper or report, by section",
+    "book": "Book, by chapter",
+    "laws": "Laws and contracts, by article",
+    "table": "Table, one passage for each row",
+    "slides": "Slides, one passage for each page",
+    "whole": "Whole file as one passage",
+}
+PDF_READERS = {"thorough": "Thorough", "fast": "Fast"}
 
 
 @dataclass(frozen=True)
@@ -61,7 +72,9 @@ def create_knowledge_base(db: Connection, name: str, parser: str) -> int:
     if embedding_model is None:
         raise FormError("Choose the default models first, on the Models page.")
     try:
-        return store.add_knowledge_base(db, valid_name(name), embedding_model, parser)
+        # Each article of a law stands on its own. Short sections of other texts belong together.
+        combine = parser != "laws"
+        return store.add_knowledge_base(db, valid_name(name), embedding_model, parser, combine)
     except psycopg.IntegrityError as error:
         raise FormError("There is already a knowledge base with this name.") from error
 
@@ -74,9 +87,14 @@ def save_settings(
     chunk_size: str,
     overlap: str,
     delimiters: str,
+    pdf_reader: str,
+    heading_level: str,
+    combine_sections: str,
 ) -> None:
     if parser not in PARSERS:
         raise FormError("Choose how files are split.")
+    if pdf_reader not in PDF_READERS:
+        raise FormError("Choose how PDFs are read.")
     ends = delimiters.split()
     if not ends or len(ends) > 20:
         raise FormError("Enter 1 to 20 places to split at, separated by spaces.")
@@ -86,6 +104,9 @@ def save_settings(
         "chunk_size": whole_number("Passage size", chunk_size, 50, 2048),
         "overlap": whole_number("Overlap", overlap, 0, 50),
         "delimiters": " ".join(ends),
+        "pdf_reader": pdf_reader,
+        "heading_level": whole_number("Lowest heading", heading_level, 0, 6),
+        "combine_sections": bool(combine_sections),
     }
     try:
         store.update_knowledge_base(db, knowledge_base_id, settings)
@@ -203,11 +224,13 @@ def process_document(db: Connection, tools: Tools, document_id: int) -> None:
     model = document["embedding_model"]
     try:
         with tools.files.open(document_id) as path:
-            text = parsing.read_text(path, document["kind"])
-        entries = _entries(db, tools, model, document_id, _split(document, text))
+            thorough = document["pdf_reader"] == "thorough"
+            blocks = parsing.read_blocks(path, document["kind"], thorough)
+        texts, note = _split(document, blocks)
+        entries = _entries(db, tools, model, document_id, texts)
         tools.index.add(model, document["knowledge_base_id"], entries)
         chunks = [(entry.point_id, entry.text) for entry in entries]
-        saved = store.replace_chunks(db, document_id, chunks)
+        saved = store.replace_chunks(db, document_id, chunks, note)
     except parsing.UnreadableFile as error:
         raise JobFailed(str(error), temporary=False) from error
     except ProviderError as error:
@@ -248,17 +271,53 @@ def delete_chunk(db: Connection, tools: Tools, chunk: Row) -> None:
     store.delete_chunk(db, chunk["id"])
 
 
-def _split(document: Row, text: str) -> list[str]:
-    if document["parser"] == "qa":
-        chunks = chunking.split_questions(text)
+def _split(document: Row, blocks: list[parsing.Block]) -> tuple[list[str], str | None]:
+    """Return the passages, and a note if the file was split in another way than chosen."""
+    parser = document["parser"]
+    size, overlap = document["chunk_size"], document["overlap"]
+    delimiters = [end.replace("\\n", "\n") for end in document["delimiters"].split()]
+    note = None
+    if parser == "qa":
+        chunks = chunking.split_questions(parsing.read_text(blocks))
         if not chunks:
             raise parsing.UnreadableFile(
                 "No questions were found. Write them as “Q: ...” and “A: ...”, or use a table"
                 " with two columns."
             )
-        return chunks
-    delimiters = [end.replace("\\n", "\n") for end in document["delimiters"].split()]
-    return chunking.split_general(text, document["chunk_size"], document["overlap"], delimiters)
+        return chunks, None
+    if parser == "slides":
+        if not blocks[0].page:
+            raise parsing.UnreadableFile("Only PDFs have pages. Save the slides as a PDF.")
+        return _limited(chunking.split_pages(blocks)), None
+    if parser == "whole":
+        text = parsing.read_text(blocks).strip()
+        if len(text) > MAX_CHUNK_CHARACTERS:
+            raise parsing.UnreadableFile(
+                f"This file has more than {MAX_CHUNK_CHARACTERS:,} characters, which is too long"
+                " for one passage. Choose another way to split it."
+            )
+        return [text], None
+    if parser == "table":
+        if rows := chunking.split_rows(blocks, size, overlap, delimiters):
+            return _limited(rows), None
+        note = "No table was found, so this file was split like General."
+    if parser in headings.KINDS:
+        level, combine = document["heading_level"], document["combine_sections"]
+        found = headings.split_by_heading(blocks, parser, level, combine, size, overlap, delimiters)
+        if found:
+            return found, None
+        note = "No headings were found, so this file was split like General."
+    text = parsing.read_text(blocks)
+    return chunking.split_general(text, size, overlap, delimiters), note
+
+
+def _limited(texts: list[str]) -> list[str]:
+    """Split only passages that would be too long to edit."""
+    return [
+        text[start : start + MAX_CHUNK_CHARACTERS]
+        for text in texts
+        for start in range(0, len(text), MAX_CHUNK_CHARACTERS)
+    ]
 
 
 def _entries(

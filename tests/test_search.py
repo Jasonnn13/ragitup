@@ -1,5 +1,7 @@
 import os
+import re
 import uuid
+from collections.abc import Iterator
 
 import httpx
 import pytest
@@ -17,7 +19,9 @@ from tests.conftest import (
     ask,
     passages,
     upload,
+    wait_for_files,
 )
+from tests.test_knowledge import SETTINGS
 
 HANDBOOK = {
     "How many vacation days do I get?": "Every employee has 25 paid vacation days a year.",
@@ -45,6 +49,28 @@ HANDBOOK = {
 }
 
 
+OFFICES = ("Bonn", "Oslo", "Paris", "Madrid")
+TOPICS = {
+    "Hotel": "Book at least a week ahead and pay with the company card. Breakfast is included."
+    " The limit is {} euros per night. Ask the travel desk if every room costs more than that.",
+    "Parking": "Get a card at the reception on your first day and return it on your last."
+    " There are {} places behind the building. Visitors use the street in front of it.",
+    "Lunch": "The canteen opens at noon and closes at two. Vegetarian meals are always there."
+    " A meal costs {} cents. Guests pay the full price at the till near the door.",
+    "Heating": "The rooms warm up before the first people arrive. Close the windows at night."
+    " The system is set to {} units. Call the caretaker if a radiator stays cold.",
+    "Alarm": "Leave the building by the stairs and wait at the meeting point outside."
+    " The internal emergency number is {}. Never go back in before you are told to.",
+}
+# The text of a section does not say which office it is about. Only the headings do.
+GUIDE = {
+    (office, topic): text.format(100 + 7 * n)
+    for n, (office, topic, text) in enumerate(
+        (office, topic, text) for office in OFFICES for topic, text in TOPICS.items()
+    )
+}
+
+
 def test_keyword_score_ignores_common_words_and_endings() -> None:
     words = important_words("What are the policies for a refund?")
     assert keyword_score(words, "Our refunds policy") == 1
@@ -52,7 +78,8 @@ def test_keyword_score_ignores_common_words_and_endings() -> None:
     assert keyword_score(words, "What are the rules for a card?") == 0
 
 
-def test_right_passage_is_in_the_top_five(config: Config, outside: Outside, index: Index) -> None:
+@pytest.fixture
+def search_client(config: Config, outside: Outside, index: Index) -> Iterator[TestClient]:
     """Uses the real OpenRouter when RAGITUP_TEST_OPENROUTER_KEY is set."""
     key = os.environ.get("RAGITUP_TEST_OPENROUTER_KEY")
     embedding = os.environ.get("RAGITUP_TEST_EMBEDDING", "nvidia/nemotron-3.5-embed-8b:free")
@@ -67,25 +94,43 @@ def test_right_passage_is_in_the_top_five(config: Config, outside: Outside, inde
         saved = client.post("/models/defaults", data=defaults)
         assert saved.status_code == 303, saved.text
         client.post("/knowledge", data={"name": "Handbook"})
-        client.post(
-            "/knowledge/1/settings",
-            data={
-                "name": "Handbook",
-                "parser": "general",
-                "chunk_size": "50",
-                "overlap": "0",
-                "delimiters": r"\n",
-            },
-        )
-        # Each line fills one passage of 50 tokens (200 characters).
-        text = "\n".join(answer.ljust(199) for answer in HANDBOOK.values())
-        assert "Ready" in upload(client, "handbook.txt", text.encode())
-        found = {
-            question: answer in "".join(passages(ask(client, question, top_n="5")))
-            for question, answer in HANDBOOK.items()
-        }
+        yield client
+
+
+def test_right_passage_is_in_the_top_five(search_client: TestClient) -> None:
+    form = {**SETTINGS, "chunk_size": "50", "delimiters": r"\n"}
+    search_client.post("/knowledge/1/settings", data=form)
+    # Each line fills one passage of 50 tokens (200 characters).
+    text = "\n".join(answer.ljust(199) for answer in HANDBOOK.values())
+    assert "Ready" in upload(search_client, "handbook.txt", text.encode())
+    found = {
+        question: answer in "".join(passages(ask(search_client, question, top_n="5")))
+        for question, answer in HANDBOOK.items()
+    }
     missed = [question for question, hit in found.items() if not hit]
     assert len(missed) <= len(HANDBOOK) * 0.2, missed
+
+
+def test_splitting_by_section_finds_more_than_general(search_client: TestClient) -> None:
+    text = "".join(
+        f"# {office} office\n" + "".join(f"## {t}\n{GUIDE[office, t]}\n" for t in TOPICS)
+        for office in OFFICES
+    )
+    upload(search_client, "guide.md", text.encode())
+    hits = {}
+    for parser in ("general", "manual"):
+        form = {**SETTINGS, "parser": parser, "chunk_size": "75"}
+        search_client.post("/knowledge/1/settings", data=form)
+        search_client.post("/knowledge/1/process")
+        wait_for_files(search_client)
+        hits[parser] = 0
+        for (office, topic), answer in GUIDE.items():
+            question = f"What are the rules for {topic.lower()} in the {office} office?"
+            [fact] = re.findall(r"[^.]*\d+[^.]*\.", answer)
+            found = passages(ask(search_client, question, top_n="5"))
+            hits[parser] += any(fact.strip() in passage for passage in found)
+    assert hits["manual"] >= len(GUIDE) * 0.8, hits
+    assert hits["manual"] >= hits["general"], hits
 
 
 @pytest.fixture

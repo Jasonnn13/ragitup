@@ -1,5 +1,6 @@
 import io
 import time
+import tracemalloc
 from pathlib import Path
 
 import docx
@@ -90,6 +91,16 @@ def test_table_of_contents_is_left_out(contents: str) -> None:
 )
 def test_other_lists_stay(text: str) -> None:
     assert without_contents(pages(text)) == pages(text)
+
+
+def test_lines_full_of_numbers_use_little_memory() -> None:
+    line = "1 " * 100 + "\n"
+    blocks = [Block(line, page) for page in range(1, 1001) for _ in range(6)]
+    tracemalloc.start()
+    without_page_edges(blocks)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert peak < 30 * 1024 * 1024
 
 
 def test_many_empty_lines_take_little_time() -> None:

@@ -115,6 +115,14 @@ def test_column_names_cannot_multiply_the_text(monkeypatch: pytest.MonkeyPatch) 
             split_rows(table, Rules(50, 0, ENDS))
 
 
+def test_text_around_tables_cannot_multiply_the_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(parsing, "MAX_CHARACTERS", 5_000)
+    tables = [Block("x\n", table=number) for number in range(1, 200)]
+    blocks = [Block("Rules for everyone. " * 20 + "\n"), *tables]
+    with pytest.raises(UnreadableFile, match="too long"):
+        split_text(blocks, Rules(100, 0, ENDS, True, 50))
+
+
 def test_wide_and_long_table_is_split_quickly() -> None:
     names = row(*["N"] * 20_000)
     started = time.monotonic()

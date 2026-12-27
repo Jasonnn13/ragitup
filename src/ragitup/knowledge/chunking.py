@@ -39,10 +39,10 @@ def split_text(blocks: list[Block], rules: Rules) -> list[str]:
     # A table that fits into one chunk with its text needs nothing else.
     if not rules.tables_apart or not has_table or len(text.strip()) <= limit:
         return split_general(text, rules.size, rules.overlap, rules.delimiters)
-    return _split_with_tables(blocks, rules)
+    return within_limit(_split_with_tables(blocks, rules))
 
 
-def _split_with_tables(blocks: list[Block], rules: Rules) -> list[str]:
+def _split_with_tables(blocks: list[Block], rules: Rules) -> Iterator[str]:
     parts: list[str] = []
     # Each with its place in the text, and where the text before it ends without white space.
     tables: deque[tuple[int, int, list[Block]]] = deque()
@@ -60,29 +60,25 @@ def _split_with_tables(blocks: list[Block], rules: Rules) -> list[str]:
     limit = rules.size * CHARACTERS_PER_TOKEN
     # So the table itself always gets at least half of the chunk.
     context = min(rules.table_context * CHARACTERS_PER_TOKEN, limit // 4)
-    chunks: list[str] = []
 
-    def add_tables(done: int) -> None:
-        """Add the tables that are above this place in the text."""
+    def tables_until(done: int) -> Iterator[str]:
+        """Split the tables that are above this place in the text."""
         while tables and tables[0][1] <= done:
             place, _, rows = tables.popleft()
             before = _last_words(text[max(place - context - 1, 0) : place], context).strip()
             after = _first_words(text[place : place + context + 1], context).strip()
             room = limit - len(before) - len(after) - 2
-            chunks.extend(
-                "\n".join(filter(None, (before, part, after)))
-                for part in _split_table(rows, room, rules.delimiters)
-            )
+            for part in _split_table(rows, room, rules.delimiters):
+                yield "\n".join(filter(None, (before, part, after)))
 
-    add_tables(0)
+    yield from tables_until(0)
     start = -1
     for chunk in split_general(text, rules.size, rules.overlap, rules.delimiters):
         start = text.find(chunk, start + 1)
-        chunks.append(chunk)
-        add_tables(start + len(chunk))
+        yield chunk
+        yield from tables_until(start + len(chunk))
     # Text that repeats itself can be found too early, so some tables can be left.
-    add_tables(len(text))
-    return chunks
+    yield from tables_until(len(text))
 
 
 def _split_table(rows: list[Block], room: int, delimiters: list[str]) -> Iterator[str]:

@@ -57,9 +57,10 @@ def _keys(text: str, page: int, top: bool) -> list[_Key]:
     """
     if len(text) > MAX_LINE:
         return [(top, f"{page}", None)]
+    numbers = list(re.finditer(r"[0-9]{1,5}", text))
     counted: list[_Key] = [
         (top, f"{text[: found.start()]}\0{text[found.end() :]}", int(found[0]) - page)
-        for found in re.finditer(r"[0-9]{1,5}", text)
+        for found in numbers[:3] + numbers[3:][-3:]  # Each needs a copy of the line.
     ]
     return [(top, text, None), *counted]
 

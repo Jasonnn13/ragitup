@@ -108,6 +108,9 @@ def save_settings(
     ends = delimiters.split()
     if not ends or len(ends) > 20:
         raise FormError("Enter 1 to 20 places to split at, separated by spaces.")
+    small = whole_number("Small passages", part_size, 0, 1024)
+    if 0 < small < 20:  # Else one large file becomes millions of texts for the search model.
+        raise FormError("Small passages need at least 20 tokens. Enter 0 to turn them off.")
     settings: dict[str, str | int] = {
         "name": valid_name(name),
         "parser": parser,
@@ -121,7 +124,7 @@ def save_settings(
         "skip_contents": bool(skip_contents),
         "tables_apart": bool(tables_apart),
         "table_context": whole_number("Text around tables", table_context, 0, 500),
-        "part_size": whole_number("Small passages", part_size, 0, 1024),
+        "part_size": small,
         "name_weight": whole_number("File name weight", name_weight, 0, 50),
         "priority": whole_number("Priority", priority, 0, 100),
     }

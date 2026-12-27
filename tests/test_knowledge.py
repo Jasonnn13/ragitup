@@ -93,6 +93,7 @@ def test_rename(builder: TestClient) -> None:
         {"heading_level": "7"},
         {"table_context": "501"},
         {"part_size": "1025"},
+        {"part_size": "19"},
         {"name_weight": "51"},
         {"priority": "101"},
         {"name": ""},

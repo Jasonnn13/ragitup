@@ -3,6 +3,7 @@ import tracemalloc
 import zipfile
 import zlib
 from pathlib import Path
+from typing import Any
 
 import docx
 import pytest
@@ -77,6 +78,23 @@ def test_pdf(tmp_path: Path) -> None:
     assert "Refunds take 14 days" in read(tmp_path, "pdf", pdf_with_text("Refunds take 14 days"))
 
 
+def test_time_to_wait_for_docling_depends_on_the_pages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = []
+
+    def read_layout(path: Path, pages: int) -> list[dict[str, Any]]:
+        seen.append(pages)
+        return [{"text": "Text", "heading": False, "page": 1}]
+
+    monkeypatch.setattr(parsing, "read_layout", read_layout)
+    path = tmp_path / "file"
+    many_lines = "BT /F1 9 Tf 10 TL 72 720 Td " + "(line) Tj T* " * 50 + "ET"
+    path.write_bytes(pdf(many_lines, many_lines))
+    read_blocks(path, "pdf", thorough=True)
+    assert seen == [2]
+
+
 def test_word_keeps_text_and_tables_in_order(tmp_path: Path) -> None:
     assert read(tmp_path, "docx", word_file()) == "Before the table.\nLunch\tNoon\nAfter the table."
 
@@ -130,6 +148,15 @@ def test_pdf_with_too_much_content_is_refused(
     monkeypatch.setattr(parsing, limit, 0)
     with pytest.raises(UnreadableFile, match="too long"):
         read(tmp_path, "pdf", pdf_with_text("Refunds take 14 days"))
+
+
+def test_file_with_too_many_lines_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(parsing, "MAX_BLOCKS", 3)
+    assert read(tmp_path, "txt", b"a\nb\nc") == "a\nb\nc"
+    with pytest.raises(UnreadableFile, match="too long"):
+        read(tmp_path, "txt", b"a\nb\nc\nd")
 
 
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16", "cp1252"])

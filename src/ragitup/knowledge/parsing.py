@@ -9,7 +9,7 @@ import re
 import shutil
 import tempfile
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
@@ -25,6 +25,8 @@ KINDS = {".pdf": "pdf", ".docx": "docx", ".txt": "txt", ".md": "txt", ".csv": "c
 MAX_UNPACKED_BYTES = 100 * 1024 * 1024
 MAX_PAGES = 10_000
 MAX_CHARACTERS = 50_000_000
+# Lines, paragraphs and table rows. Each needs about 100 bytes of memory besides its text.
+MAX_BLOCKS = 2_000_000
 TOO_LONG = "This file is too long. Split it into smaller files."
 
 
@@ -32,7 +34,7 @@ class UnreadableFile(Exception):
     """The file cannot be used. The message is shown to the person who uploaded it."""
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Block:
     """A paragraph, line, heading or table row. All texts together are the text of the file."""
 
@@ -42,13 +44,32 @@ class Block:
     heading: bool = False
     # 1 is the highest. 0 means that the file does not say it.
     level: int = 0
-    # The column and text of each cell in a table row, and which table of the file it is.
-    cells: tuple[tuple[int, str], ...] = ()
+    # Which table of the file this is a row of.
     table: int = 0
+    # The column and text of each cell, unless they are the parts of the text between tabs.
+    row: tuple[tuple[int, str], ...] = ()
+
+    @property
+    def cells(self) -> tuple[tuple[int, str], ...]:
+        if self.row or not self.table:
+            return self.row
+        return tuple(enumerate(self.text.rstrip("\n").split("\t")))
 
 
 def read_text(blocks: list[Block]) -> str:
     return "".join(block.text for block in blocks).rstrip("\n")
+
+
+def within_limit(texts: Iterable[str]) -> list[str]:
+    """Return the texts, but stop early if names repeated in each of them add up to too much."""
+    kept = []
+    length = 0
+    for text in texts:
+        length += len(text)
+        if length > MAX_CHARACTERS:
+            raise UnreadableFile(TOO_LONG)
+        kept.append(text)
+    return kept
 
 
 def read_blocks(path: Path, kind: str, thorough: bool = False) -> list[Block]:
@@ -58,11 +79,11 @@ def read_blocks(path: Path, kind: str, thorough: bool = False) -> list[Block]:
     readers = {"pdf": _read_pdf, "docx": _read_docx, "txt": _read_txt, "csv": _read_csv}
     if thorough:
         readers["pdf"] = _read_pdf_thoroughly
-    blocks = []
+    blocks: list[Block] = []
     length = 0
     for block in readers[kind](path):
         length += len(block.text)
-        if length > MAX_CHARACTERS:
+        if length > MAX_CHARACTERS or len(blocks) == MAX_BLOCKS:
             raise UnreadableFile(TOO_LONG)
         blocks.append(block)
     if not any(block.text.strip() for block in blocks):
@@ -75,7 +96,7 @@ def read_blocks(path: Path, kind: str, thorough: bool = False) -> list[Block]:
 
 def _read_pdf_thoroughly(path: Path) -> Iterator[Block]:
     # The fast reader refuses unusable files with a clear reason, and knows how long to wait.
-    pages = sum(1 for _ in _read_pdf(path))
+    pages = max((block.page for block in _read_pdf(path)), default=0)
     try:
         found = read_layout(path, pages)
     except LayoutError as error:
@@ -90,7 +111,7 @@ def _read_pdf_thoroughly(path: Path) -> Iterator[Block]:
 
 def _row(cells: list[tuple[int, str]], table: int, page: int = 0) -> Block:
     text = "\t".join(text for _, text in cells) + "\n"
-    return Block(text, page, cells=tuple(cells), table=table)
+    return Block(text, page, table=table, row=tuple(cells))
 
 
 def _read_pdf(path: Path) -> Iterator[Block]:
@@ -178,7 +199,7 @@ def _read_table(table: Table, number: int) -> Iterator[Block]:
 def _read_txt(path: Path) -> Iterator[Block]:
     """Return each line, with the level of headings in Markdown."""
     in_code = False
-    for line in _decoded(path).splitlines(keepends=True):
+    for line in io.StringIO(_decoded(path), newline=""):
         if line.lstrip().startswith("```"):
             in_code = not in_code
         found = None if in_code else re.match(r"(#{1,6})\s+\S", line)
@@ -208,6 +229,6 @@ def _read_csv(path: Path) -> Iterator[Block]:
     try:
         for row in csv.reader(io.StringIO(text, newline=""), delimiter=delimiter):
             if any(cell.strip() for cell in row):
-                yield _row([(n, " ".join(cell.split())) for n, cell in enumerate(row)], 1)
+                yield Block("\t".join(" ".join(cell.split()) for cell in row) + "\n", table=1)
     except csv.Error as error:
         raise UnreadableFile("This CSV file is damaged. Save it as CSV again.") from error

@@ -1,12 +1,16 @@
 """Splits text into chunks, the passages that search finds."""
 
 import re
+from bisect import bisect_right
+from collections.abc import Iterator
 from itertools import groupby
 
-from ragitup.knowledge.parsing import Block
+from ragitup.knowledge.parsing import Block, within_limit
 
 # shortcut: estimates tokens from length, which fits English; use a tokenizer for other languages
 CHARACTERS_PER_TOKEN = 4
+# Column names are repeated in each passage of a table.
+MAX_NAME = 120
 
 _QUESTION = re.compile(r"\s*(?:q|question)\s*:\s*(.*)", re.IGNORECASE)
 _ANSWER = re.compile(r"\s*(?:a|answer)\s*:\s*(.*)", re.IGNORECASE)
@@ -88,27 +92,32 @@ def split_rows(
     """
     if not any(block.table for block in blocks):
         return None
-    chunks: list[str] = []
-    for table, group in groupby(blocks, key=lambda block: block.table):
-        rows = list(group)
-        if table:
-            # A table with only one row has no column names.
-            chunks += [_named(row, rows[0]) for row in rows[1:]] or [rows[0].text.strip()]
-        else:
-            text = "".join(block.text for block in rows)
-            chunks += split_general(text, size, overlap, delimiters)
-    return [chunk for chunk in chunks if chunk]
+
+    def split() -> Iterator[str]:
+        for table, group in groupby(blocks, key=lambda block: block.table):
+            if not table:
+                text = "".join(block.text for block in group)
+                yield from split_general(text, size, overlap, delimiters)
+                continue
+            first, *rows = group
+            starts = [column for column, _ in first.cells]
+            names = [text[:MAX_NAME] for _, text in first.cells]
+            for row in rows:
+                yield "\n".join(within_limit(_named(row, starts, names)))
+            if not rows:  # A table with only one row has no column names.
+                yield first.text.strip()
+
+    return [chunk for chunk in within_limit(split()) if chunk]
 
 
-def _named(row: Block, names: Block) -> str:
-    """Write a row as one "name: value" for each line."""
-    lines = []
+def _named(row: Block, starts: list[int], names: list[str]) -> Iterator[str]:
+    """Return "name: value" for each cell."""
     for column, value in row.cells:
-        # The name of a merged cell covers the columns after it.
-        name = next((text for start, text in reversed(names.cells) if start <= column), "")
         if value:
-            lines.append(f"{name}: {value}" if name else value)
-    return "\n".join(lines)
+            # The name of a merged cell covers the columns after it.
+            position = bisect_right(starts, column)
+            name = names[position - 1] if position else ""
+            yield f"{name}: {value}" if name else value
 
 
 def split_pages(blocks: list[Block]) -> list[str]:

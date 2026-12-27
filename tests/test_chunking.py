@@ -1,7 +1,10 @@
+import time
+
 import pytest
 
+from ragitup.knowledge import parsing
 from ragitup.knowledge.chunking import split_general, split_pages, split_questions, split_rows
-from ragitup.knowledge.parsing import Block
+from ragitup.knowledge.parsing import Block, UnreadableFile
 
 ENDS = ["\n", ".", "?", "!", ";"]
 
@@ -66,7 +69,7 @@ def test_question_without_an_answer_is_left_out() -> None:
 
 
 def row(*cells: str, table: int = 1) -> Block:
-    return Block("\t".join(cells) + "\n", cells=tuple(enumerate(cells)), table=table)
+    return Block("\t".join(cells) + "\n", table=table)
 
 
 def test_each_table_row_keeps_the_column_names() -> None:
@@ -87,9 +90,27 @@ def test_each_table_row_keeps_the_column_names() -> None:
 
 
 def test_name_of_a_merged_cell_covers_its_columns() -> None:
-    names = Block("", cells=((0, "City"), (1, "Limits")), table=1)
-    values = Block("", cells=((0, "Bonn"), (1, "120"), (2, "30")), table=1)
+    names = Block("", table=1, row=((0, "City"), (1, "Limits")))
+    values = Block("", table=1, row=((0, "Bonn"), (1, "120"), (2, "30")))
     assert split_rows([names, values], 50, 0, ENDS) == ["City: Bonn\nLimits: 120\nLimits: 30"]
+
+
+def test_column_names_cannot_multiply_the_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    [named] = split_rows([row("N" * 1000), row("x")], 50, 0, ENDS) or []
+    assert len(named) < 150
+    monkeypatch.setattr(parsing, "MAX_CHARACTERS", 5_000)
+    many_rows = [row("N" * 100)] + [row("x")] * 100
+    one_wide_row = [row(*["N" * 100] * 100), row(*["x"] * 100)]
+    for table in (many_rows, one_wide_row):
+        with pytest.raises(UnreadableFile, match="too long"):
+            split_rows(table, 50, 0, ENDS)
+
+
+def test_wide_and_long_table_is_split_quickly() -> None:
+    names = row(*["N"] * 20_000)
+    started = time.monotonic()
+    split_rows([names, row(*["x"] * 20_000)] + [row("x")] * 20_000, 50, 0, ENDS)
+    assert time.monotonic() - started < 2
 
 
 def test_each_page_with_text_is_one_passage() -> None:

@@ -5,8 +5,9 @@ import docx
 import pytest
 from docx.enum.style import WD_STYLE_TYPE
 
+from ragitup.knowledge import parsing
 from ragitup.knowledge.headings import split_by_heading
-from ragitup.knowledge.parsing import Block, read_blocks
+from ragitup.knowledge.parsing import Block, UnreadableFile, read_blocks
 
 ENDS = ["\n", ".", "?", "!", ";"]
 
@@ -128,6 +129,13 @@ def test_article_joined_with_its_text() -> None:
     ]
     # A short line can be the middle of a sentence.
     assert split(lines("As the rules in\nArticle 6 GDPR say, wait.\n"), "laws") is None
+
+
+def test_headings_cannot_multiply_the_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(parsing, "MAX_CHARACTERS", 5_000)
+    blocks = looks(f"*1 {'A' * 100}\n" + "*1.1 B\nx\n" * 100)
+    with pytest.raises(UnreadableFile, match="too long"):
+        split(blocks, "manual")
 
 
 def test_contents_and_steps_are_not_headings() -> None:

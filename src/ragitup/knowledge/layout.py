@@ -25,6 +25,8 @@ THREADS = 4
 START_SECONDS = 120
 # Usually 1 to 5. More for slow computers and full pages.
 SECONDS_PER_PAGE = 20
+# Files are read one at a time, so a very long one must not block the others for days.
+MAX_SECONDS = 2 * 60 * 60
 # The program gets no other variables, so it never sees a password or key.
 _VARIABLES = {
     *("PATH", "HOME", "TMPDIR", "SYSTEMROOT", "USERPROFILE", "LOCALAPPDATA", "TEMP", "TMP"),
@@ -46,7 +48,7 @@ def read_layout(path: Path, pages: int) -> list[dict[str, Any]]:
                 env={name: value for name, value in os.environ.items() if name in _VARIABLES},
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
-                timeout=START_SECONDS + SECONDS_PER_PAGE * pages,
+                timeout=min(START_SECONDS + SECONDS_PER_PAGE * pages, MAX_SECONDS),
             )
         except subprocess.TimeoutExpired as error:
             raise LayoutError(

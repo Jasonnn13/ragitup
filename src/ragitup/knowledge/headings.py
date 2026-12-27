@@ -1,10 +1,11 @@
 """Splits a document at its headings, and puts the headings above each passage."""
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from ragitup.knowledge.chunking import CHARACTERS_PER_TOKEN, split_general
-from ragitup.knowledge.parsing import Block
+from ragitup.knowledge.parsing import Block, within_limit
 
 MAX_HEADING = 120
 # A longer line of plain text is not taken for a heading.
@@ -47,7 +48,7 @@ _NUMBERED_BELOW = {"manual": 1, "paper": 0, "book": 2, "laws": 3}
 KINDS = tuple(_WORDS)
 
 
-@dataclass
+@dataclass(slots=True)
 class _Section:
     path: tuple[str, ...]
     lines: list[str] = field(default_factory=list)
@@ -75,18 +76,19 @@ def split_by_heading(
     if not any(section.path for section in sections):
         return None
     limit = size * CHARACTERS_PER_TOKEN
-    passages = []
-    for group in _groups(sections, limit if combine else 0):
-        above = group[0].path if len(group) == 1 else _shared([item.path for item in group])
-        head = " > ".join(above)
-        body = group[0].text if len(group) == 1 else "\n\n".join(_part(s, above) for s in group)
-        if len(head) + len(body) <= limit or not body:
-            passages.append(f"{head}\n{body}".strip())
-            continue
-        room = max(size - len(head) // CHARACTERS_PER_TOKEN - 1, MIN_TOKENS)
-        parts = split_general(body, room, overlap, delimiters)
-        passages += [f"{head}\n{part}".strip() for part in parts]
-    return passages
+
+    def split() -> Iterator[str]:
+        for group in _groups(sections, limit if combine else 0):
+            above = group[0].path if len(group) == 1 else _shared([item.path for item in group])
+            head = " > ".join(above)
+            body = group[0].text if len(group) == 1 else "\n\n".join(_part(s, above) for s in group)
+            parts = [body]
+            if body and len(head) + len(body) > limit:
+                room = max(size - len(head) // CHARACTERS_PER_TOKEN - 1, MIN_TOKENS)
+                parts = split_general(body, room, overlap, delimiters)
+            yield from (f"{head}\n{part}".strip() for part in parts)
+
+    return within_limit(split())
 
 
 def _sections(blocks: list[Block], kind: str, deepest: int) -> list[_Section]:
@@ -104,7 +106,7 @@ def _sections(blocks: list[Block], kind: str, deepest: int) -> list[_Section]:
         elif block.heading:
             # One without a number is most likely a part of the last one that has it.
             level = _known_level(text, kind) or known + 1
-        elif not block.cells and (kind == "laws" or not marked):
+        elif not block.table and (kind == "laws" or not marked):
             level, label = _written_heading(text, kind, has_levels)
         # Papers name only the usual sections, so others can follow on the same level.
         if level and (label[0].isdigit() or (kind != "paper" and _known_level(label, kind))):

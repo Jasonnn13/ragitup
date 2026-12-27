@@ -207,11 +207,11 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Split by structure**
 
-- [ ] Thorough PDF reader that recognizes headings, columns and tables, next to the fast one
-- [ ] Split by heading, for manuals, papers, books and laws, with the headings above each passage
-- [ ] One passage for each table row, with the column names
-- [ ] One passage for each PDF page, for slides
-- [ ] The whole file as one passage
+- [x] Thorough PDF reader that recognizes headings, columns and tables, next to the fast one
+- [x] Split by heading, for manuals, papers, books and laws, with the headings above each passage
+- [x] One passage for each table row, with the column names
+- [x] One passage for each PDF page, for slides
+- [x] The whole file as one passage
 
 **Read files better**
 

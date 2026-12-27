@@ -139,6 +139,7 @@ def save_settings(
     skip_contents: Text = "",
     tables_apart: Text = "",
     table_context: Text = "",
+    part_size: Text = "",
     name_weight: Text = "",
     priority: Text = "",
 ) -> Response:
@@ -155,6 +156,7 @@ def save_settings(
         "skip_contents": skip_contents,
         "tables_apart": tables_apart,
         "table_context": table_context,
+        "part_size": part_size,
         "name_weight": name_weight,
         "priority": priority,
     }

@@ -73,9 +73,14 @@ def search(
     """Find the passages that best match a question."""
     newest = single(db, "SELECT coalesce(max(revision), 0) AS revision FROM chunk")["revision"]
     vector_scores: dict[str, float] = {}
+    with_parts = _with_parts(db, knowledge_base_ids)
     for model, ids in _by_embedding_model(db, knowledge_base_ids).items():
         vector = models.embed(model, [question], "query")[0]
         vector_scores |= index.find(model, ids, question, vector, settings.candidates)
+        if divided := [item for item in ids if item in with_parts]:
+            vector_scores |= index.find(
+                model, divided, question, vector, settings.candidates, parts=True
+            )
 
     words = important_words(question)
     # A question like "what is it?" has no important words, so only its meaning counts.
@@ -96,7 +101,10 @@ def search(
         )
 
     rows = _current_chunks(db, knowledge_base_ids, list(vector_scores))
-    best = _in_order([(row, passage(row, vector_scores[row["point_id"]])) for row in rows])
+    # A passage is as close to the question as its closest part.
+    best = _in_order(
+        [(row, passage(row, max(vector_scores[found] for found in row["found"]))) for row in rows]
+    )
     best = best[: settings.candidates]
     if settings.rerank_model and best:
         texts = [item.text for _, item in best]
@@ -123,14 +131,33 @@ def _by_embedding_model(db: Connection, ids: list[int]) -> dict[str, list[int]]:
     return groups
 
 
+def _with_parts(db: Connection, ids: list[int]) -> set[int]:
+    """Return the knowledge bases with passages that are also searched in parts."""
+    rows = db.execute(
+        "SELECT id FROM knowledge_base WHERE id = ANY(%s) AND EXISTS (SELECT 1 FROM chunk_part"
+        " JOIN chunk ON chunk.id = chunk_id JOIN document ON document.id = document_id"
+        " WHERE knowledge_base_id = knowledge_base.id)",
+        (ids,),
+    )
+    return {row["id"] for row in rows}
+
+
 def _current_chunks(
     db: Connection, knowledge_base_ids: list[int], point_ids: list[str]
 ) -> list[Row]:
-    """Keep only entries that the database still knows, so outdated ones are never shown."""
+    """Return the passages of the entries, each with the entries that were found.
+
+    Only those that the database still knows count, so outdated ones are never shown.
+    """
     return db.execute(
-        "SELECT chunk.id, chunk.point_id, chunk.text, document_id, document.name, priority"
-        " FROM chunk JOIN document ON document.id = document_id"
+        "WITH entry AS (SELECT id AS chunk_id, point_id FROM chunk"
+        " UNION ALL SELECT chunk_id, point_id FROM chunk_part)"
+        " SELECT chunk.id, chunk.point_id, chunk.text, document_id, document.name, priority,"
+        " array_agg(entry.point_id) AS found"
+        " FROM entry JOIN chunk ON chunk.id = chunk_id"
+        " JOIN document ON document.id = document_id"
         " JOIN knowledge_base ON knowledge_base.id = knowledge_base_id"
-        " WHERE enabled AND knowledge_base_id = ANY(%s) AND point_id = ANY(%s)",
+        " WHERE enabled AND knowledge_base_id = ANY(%s) AND entry.point_id = ANY(%s)"
+        " GROUP BY chunk.id, document.id, knowledge_base.id",
         (knowledge_base_ids, point_ids),
     ).fetchall()

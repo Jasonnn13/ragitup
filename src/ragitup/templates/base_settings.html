@@ -47,6 +47,10 @@
         <small id="level-help">For splitting by section. In “2.1.3 Refunds”, the level is 3.</small>
       </label>
       <label class="check"><input type="checkbox" name="combine_sections" {% if form.combine_sections %}checked{% endif %}> Join short neighboring sections into one passage</label>
+      <label>Small passages
+        <input name="part_size" type="number" min="0" max="1024" value="{{ form.part_size }}" aria-describedby="part-help" required>
+        <small id="part-help">In tokens. Also searches parts of this size, such as 100, and gives the answer model the whole passage around them. Finds details in long passages, and roughly doubles the text sent to the search model. 0 turns it off.</small>
+      </label>
       <label>File name weight (%)
         <input name="name_weight" type="number" min="0" max="50" value="{{ form.name_weight }}" aria-describedby="name-help" required>
         <small id="name-help">How much the name of a file counts when its passages are searched. Use 0 if the names say nothing, such as scan0012.</small>

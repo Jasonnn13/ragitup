@@ -24,6 +24,8 @@ class Entry:
     document_id: int
     text: str
     vector: list[float]
+    # A small part of a passage, which only helps to find that passage.
+    is_part: bool = False
 
 
 @contextmanager
@@ -64,7 +66,8 @@ class Index:
                     "document_id": entry.document_id,
                     "enabled": True,
                     "text": entry.text,
-                },
+                }
+                | ({"part": True} if entry.is_part else {}),
             )
             for entry in entries
         ]
@@ -84,10 +87,10 @@ class Index:
             )
         return {str(point.id): cast(list[float], point.vector) for point in points}
 
-    def set_enabled(self, model: str, point_id: str, enabled: bool) -> None:
+    def set_enabled(self, model: str, point_ids: list[str], enabled: bool) -> None:
         with _reported():
             self._client.set_payload(
-                self._collection(model), {"enabled": enabled}, points=[point_id], wait=True
+                self._collection(model), {"enabled": enabled}, points=list(point_ids), wait=True
             )
 
     def remove_points(self, model: str, point_ids: list[str]) -> None:
@@ -116,15 +119,22 @@ class Index:
         question: str,
         vector: list[float],
         limit: int,
+        parts: bool = False,
     ) -> dict[str, float]:
-        """Return entries found by meaning or by keyword, with their vector similarity."""
+        """Return entries found by meaning or by keyword, with their vector similarity.
+
+        They are either whole passages or parts, so many parts of one passage leave enough room.
+        """
+        is_part = models.FieldCondition(key="part", match=models.MatchValue(value=True))
         allowed = models.Filter(
             must=[
                 models.FieldCondition(
                     key="knowledge_base_id", match=models.MatchAny(any=knowledge_base_ids)
                 ),
                 models.FieldCondition(key="enabled", match=models.MatchValue(value=True)),
-            ]
+                *([is_part] if parts else []),
+            ],
+            must_not=[] if parts else [is_part],
         )
         name = self._collection(model)
         with _reported():

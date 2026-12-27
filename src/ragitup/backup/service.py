@@ -26,7 +26,7 @@ from psycopg.sql import SQL, Identifier
 
 from ragitup.backup.database import BackupError, load_tables, save_tables
 from ragitup.crypto import Vault
-from ragitup.db import Connection, Row, newest_version, schema_version
+from ragitup.db import Connection, Row, newest_version, schema_version, single
 from ragitup.files import FilesUnavailable
 from ragitup.knowledge.service import MAX_FILE_BYTES, Tools, remove_files
 from ragitup.retrieval.index import Entry, IndexUnavailable
@@ -44,6 +44,12 @@ _CREDENTIALS = (
     ("discord_bot", "token_encrypted"),
 )
 _BATCH = 128
+# Every entry of the search index: the passages and their parts.
+_ENTRIES = (
+    "(SELECT id AS chunk_id, point_id, document_id, text, enabled, FALSE AS is_part FROM chunk"
+    " UNION ALL SELECT chunk_id, chunk_part.point_id, document_id, chunk_part.text, enabled, TRUE"
+    " FROM chunk_part JOIN chunk ON chunk.id = chunk_id) AS entry"
+)
 _BEFORE_UPDATE = "before-update-from-version-"
 
 
@@ -128,7 +134,7 @@ def restore(db: Connection, tools: Tools, source: IO[bytes]) -> Restored:
         if not manifest["complete"]:
             return Restored(0, locked)
         _remove_leftovers(db, tools, old_points, old_documents)
-        passages = sum(len(points) for points in _points_by_model(db).values())
+        passages = single(db, "SELECT count(*) AS count FROM chunk")["count"]
         return Restored(passages - vectors, locked)
 
 
@@ -181,8 +187,8 @@ def _lock_credentials(db: Connection) -> bool:
 def _save_vectors(db: Connection, tools: Tools, archive: ZipFile, base: Row) -> int:
     """Write the vectors of a knowledge base. Return how many numbers each one has."""
     rows = db.execute(
-        "SELECT point_id FROM chunk JOIN document ON document.id = document_id"
-        " WHERE knowledge_base_id = %s ORDER BY chunk.id",
+        f"SELECT point_id FROM {_ENTRIES} JOIN document ON document.id = document_id"  # noqa: S608
+        " WHERE knowledge_base_id = %s ORDER BY chunk_id",
         (base["id"],),
     ).fetchall()
     size = 0
@@ -204,7 +210,7 @@ def _load_files(db: Connection, tools: Tools, archive: ZipFile) -> None:
 
 
 def _load_vectors(db: Connection, tools: Tools, archive: ZipFile, sizes: dict[str, int]) -> int:
-    """Add the vectors to the index with the passages from the database. Return how many."""
+    """Add the vectors to the index with the texts from the database. Return how many passages."""
     added = 0
     for base in db.execute("SELECT id, embedding_model FROM knowledge_base").fetchall():
         # JSON has only text as names.
@@ -213,19 +219,25 @@ def _load_vectors(db: Connection, tools: Tools, archive: ZipFile, sizes: dict[st
             while data := file.read(_BATCH * (_ID_BYTES + 4 * size)):
                 batch = _unpacked(data, size)
                 rows = db.execute(
-                    "SELECT point_id, document_id, text, enabled FROM chunk"
+                    "SELECT point_id, document_id, text, enabled, is_part"  # noqa: S608
+                    f" FROM {_ENTRIES}"
                     " WHERE point_id = ANY(%s)",
                     (list(batch),),
                 ).fetchall()
                 entries = [
-                    Entry(row["point_id"], row["document_id"], row["text"], batch[row["point_id"]])
+                    Entry(
+                        row["point_id"],
+                        row["document_id"],
+                        row["text"],
+                        batch[row["point_id"]],
+                        row["is_part"],
+                    )
                     for row in rows
                 ]
                 tools.index.add(base["embedding_model"], base["id"], entries)
-                for row in rows:
-                    if not row["enabled"]:
-                        tools.index.set_enabled(base["embedding_model"], row["point_id"], False)
-                added += len(rows)
+                if off := [row["point_id"] for row in rows if not row["enabled"]]:
+                    tools.index.set_enabled(base["embedding_model"], off, False)
+                added += sum(not row["is_part"] for row in rows)
     return added
 
 
@@ -256,7 +268,7 @@ def _remove_leftovers(
 
 def _points_by_model(db: Connection) -> dict[str, set[str]]:
     rows = db.execute(
-        "SELECT embedding_model, array_agg(point_id) AS points FROM chunk"
+        f"SELECT embedding_model, array_agg(point_id) AS points FROM {_ENTRIES}"  # noqa: S608
         " JOIN document ON document.id = document_id"
         " JOIN knowledge_base ON knowledge_base.id = knowledge_base_id GROUP BY embedding_model"
     )

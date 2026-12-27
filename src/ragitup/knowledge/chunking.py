@@ -32,6 +32,17 @@ class Rules:
     table_context: int = 0
 
 
+def read_delimiters(text: str) -> list[str]:
+    return [end.replace("\\n", "\n") for end in text.split()]
+
+
+def split_small(text: str, size: int, delimiters: str) -> list[str]:
+    """Return the small parts of a passage that are searched next to it. None if it is short."""
+    if not size or len(text) <= size * CHARACTERS_PER_TOKEN:
+        return []
+    return split_general(text, size, 0, read_delimiters(delimiters))
+
+
 def split_text(blocks: list[Block], rules: Rules) -> list[str]:
     text = read_text(blocks)
     limit = rules.size * CHARACTERS_PER_TOKEN

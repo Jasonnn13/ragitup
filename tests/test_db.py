@@ -59,7 +59,7 @@ def test_character_that_postgresql_refuses_is_left_out(db: Connection) -> None:
     migrate(db)
     knowledge.add_knowledge_base(db, "Hand\0book", "1:acme/embed")
     knowledge.add_document(db, 1, "a.txt", "txt", 1)
-    assert knowledge.replace_chunks(db, 1, [("point", "Vacation\0 days")])
+    assert knowledge.replace_chunks(db, 1, [knowledge.NewChunk("point", "Vacation\0 days", [])])
     assert knowledge.list_knowledge_bases(db)[0]["name"] == "Handbook"
     assert knowledge.list_chunks(db, 1, "", 10, 0)[0][0]["text"] == "Vacation days"
 

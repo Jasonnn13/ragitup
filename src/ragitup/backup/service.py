@@ -72,6 +72,9 @@ def save_before_update(db: Connection, folder: Path) -> None:
         return
     folder.mkdir(exist_ok=True)
     unfinished = folder / "unfinished.zip"
+    # Only the app may read it, because it holds conversations and the hash of the password.
+    unfinished.unlink(missing_ok=True)
+    unfinished.touch(mode=0o600, exist_ok=False)
     with ZipFile(unfinished, "w") as archive, db.transaction():
         db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         manifest = save_tables(db, archive) | {"app": "ragitup", "complete": False}

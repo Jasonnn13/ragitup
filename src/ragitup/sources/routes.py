@@ -6,6 +6,7 @@ from fastapi.responses import RedirectResponse, Response
 
 from ragitup.accounts.routes import require_account
 from ragitup.db import Connection, Row
+from ragitup.files import FilesUnavailable
 from ragitup.forms import FormError
 from ragitup.knowledge import service as knowledge
 from ragitup.knowledge import store as documents
@@ -117,7 +118,7 @@ def process_changed(request: Request, db: Db, source: Source) -> Response:
 def delete_source(request: Request, db: Db, tools: ToolsDep, source: Source) -> Response:
     try:
         service.delete_source(db, tools, source)
-    except IndexUnavailable as error:
+    except (IndexUnavailable, FilesUnavailable) as error:
         form = service.form_of(source)
         return _source_page(request, db, source, form, error=f"{error} Nothing was deleted.")
     return _go(f"/knowledge/{source['knowledge_base_id']}/sources")

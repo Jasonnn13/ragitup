@@ -16,6 +16,7 @@ from tests.conftest import (
     ask,
     openrouter,
     passages,
+    saved_files,
     upload,
     wait_for_files,
 )
@@ -211,7 +212,7 @@ def test_deleting_a_file_removes_everything(builder: TestClient, config: Config)
     assert builder.post("/documents/1/delete").headers["location"] == "/knowledge/1"
     assert builder.get("/documents/1").status_code == 404
     assert passages(ask(builder, "refunds")) == []
-    assert list((config.data_dir / "files").iterdir()) == []
+    assert saved_files(config) == []
 
 
 def test_deleting_a_knowledge_base_removes_everything(
@@ -220,7 +221,7 @@ def test_deleting_a_knowledge_base_removes_everything(
     upload(builder, "rules.txt", RULES)
     assert builder.post("/knowledge/1/delete").headers["location"] == "/knowledge"
     assert builder.get("/knowledge/1").status_code == 404
-    assert list((config.data_dir / "files").iterdir()) == []
+    assert saved_files(config) == []
     assert index.find("1:acme/embed", [1], "refunds", [0.1] * 256, 10) == {}
 
 

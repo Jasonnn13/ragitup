@@ -101,7 +101,8 @@ def save_source(
 
 
 def delete_source(db: Connection, tools: Tools, source: Row) -> None:
-    # Qdrant goes first: if it is down, nothing is deleted and the builder can try again.
+    # The database goes last: if a service is down, the builder can try again.
+    tools.files.check()
     document_ids = [page["id"] for page in knowledge.list_pages(db, source["id"])]
     tools.index.remove_documents(source["embedding_model"], document_ids)
     remove_files(tools, store.delete_source(db, source["id"]))

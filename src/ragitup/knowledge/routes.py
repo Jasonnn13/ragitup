@@ -8,6 +8,7 @@ from starlette.datastructures import UploadFile
 
 from ragitup.accounts.routes import require_account
 from ragitup.db import Connection, Row
+from ragitup.files import FilesUnavailable
 from ragitup.forms import FormError
 from ragitup.knowledge import parsing, service, store
 from ragitup.knowledge.service import Tools
@@ -101,6 +102,8 @@ def add_files(request: Request, db: Db, tools: ToolsDep, base: Base, files: Uplo
             service.add_file(db, tools, base["id"], file.filename or "", file.file)
         except FormError as error:
             problems.append(str(error))
+        except FilesUnavailable as error:
+            problems.append(f"{file.filename}: not added. {error}")
     request.app.state.worker.wake()
     if problems or not files:
         return _files_page(request, db, base, problems=problems or ["Choose at least one file."])
@@ -160,7 +163,7 @@ def change_model(
 def delete_base(request: Request, db: Db, tools: ToolsDep, base: Base) -> Response:
     try:
         service.delete_knowledge_base(db, tools, base)
-    except IndexUnavailable as error:
+    except (IndexUnavailable, FilesUnavailable) as error:
         problem = f"{error} Nothing was deleted."
         return _settings_page(request, db, base, form=dict(base), error=problem)
     return _go("/knowledge")
@@ -236,7 +239,7 @@ def process_document_again(request: Request, db: Db, document: Document) -> Resp
 def delete_document(request: Request, db: Db, tools: ToolsDep, document: Document) -> Response:
     try:
         service.delete_document(db, tools, document)
-    except IndexUnavailable as error:
+    except (IndexUnavailable, FilesUnavailable) as error:
         return _document_page(request, db, document, error=f"{error} Nothing was deleted.")
     return _go(f"/knowledge/{document['knowledge_base_id']}")
 

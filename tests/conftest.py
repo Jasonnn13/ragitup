@@ -5,8 +5,12 @@ import time
 import uuid
 import zlib
 from collections.abc import Callable, Iterator
+from contextlib import suppress
+from functools import cache
 from pathlib import Path
+from typing import Any
 
+import boto3
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -16,11 +20,13 @@ from qdrant_client import QdrantClient
 from ragitup.assistants.service import NEW
 from ragitup.config import Config
 from ragitup.db import Connection, Database, open_database
+from ragitup.files import BUCKET, USER
 from ragitup.main import create_app
 from ragitup.retrieval.index import Index
 
 QDRANT = "http://127.0.0.1:6333"
 POSTGRES = "postgresql://ragitup:ragitup@127.0.0.1:5432/ragitup"
+STORAGE = "http://127.0.0.1:8333"
 ADMIN = {"username": "ada", "password": "correct horse battery"}
 KEY = "sk-or-v1-valid"
 OPENROUTER = "https://openrouter.ai/api/v1"
@@ -112,13 +118,38 @@ def db(database: Database) -> Iterator[Connection]:
 
 
 @pytest.fixture
-def config(tmp_path: Path, database_url: str) -> Config:
-    return Config(
+def config(tmp_path: Path, database_url: str) -> Iterator[Config]:
+    config = Config(
         data_dir=tmp_path / "data",
         database_url=database_url,
         qdrant_url=QDRANT,
+        files_url=STORAGE,
+        files_password="ragitup",
+        files_prefix=f"test-{uuid.uuid4().hex[:12]}/",
         allowed_hosts=("testserver",),
     )
+    yield config
+    for key in saved_files(config):
+        storage().delete_object(Bucket=BUCKET, Key=key)
+
+
+@cache
+def storage() -> Any:
+    """A client of a real SeaweedFS server, which is not the one that the app uses."""
+    return boto3.client(
+        "s3",
+        endpoint_url=STORAGE,
+        aws_access_key_id=USER,
+        aws_secret_access_key="ragitup",
+        region_name="us-east-1",
+    )
+
+
+def saved_files(config: Config) -> list[str]:
+    with suppress(storage().exceptions.NoSuchBucket):
+        listing = storage().list_objects_v2(Bucket=BUCKET, Prefix=config.files_prefix)
+        return [item["Key"] for item in listing.get("Contents", [])]
+    return []
 
 
 @pytest.fixture(scope="session")

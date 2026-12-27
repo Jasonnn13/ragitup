@@ -7,6 +7,8 @@ services:
         condition: service_healthy
       qdrant:
         condition: service_started
+      seaweedfs:
+        condition: service_healthy
     ports:
       # By default only this machine can open the app, because the first visitor creates the
       # admin account.
@@ -15,6 +17,8 @@ services:
       RAGITUP_DATABASE_URL: postgresql://ragitup@postgres/ragitup
       PGPASSWORD: ${RAGITUP_DATABASE_PASSWORD:-ragitup}
       RAGITUP_QDRANT_URL: http://qdrant:6333
+      RAGITUP_FILES_URL: http://seaweedfs:8333
+      RAGITUP_FILES_PASSWORD: ${RAGITUP_FILES_PASSWORD:-ragitup}
       RAGITUP_SECRET_KEY: ${RAGITUP_SECRET_KEY:-}
       RAGITUP_ALLOWED_HOSTS: ${RAGITUP_ALLOWED_HOSTS:-}
       RAGITUP_PRIVATE_SITES: ${RAGITUP_PRIVATE_SITES:-}
@@ -28,7 +32,7 @@ services:
     volumes:
       - app-data:/data
 
-  # No ports here or below: only the app can reach the database and the search index.
+  # No ports here or below: only the app can reach these services.
   postgres:
     image: postgres:17-alpine
     restart: unless-stopped
@@ -50,7 +54,34 @@ services:
     volumes:
       - qdrant-data:/qdrant/storage
 
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.59
+    restart: unless-stopped
+    # Only the S3 service listens outside this container. The other parts have no password.
+    command:
+      - server
+      - -s3
+      - -ip=127.0.0.1
+      - -ip.bind=127.0.0.1
+      - -s3.ip.bind=0.0.0.0
+      - -s3.iam=false
+      - -s3.port.iceberg=0
+      - -s3.port.lance=0
+      - -volume.max=0
+      - -master.telemetry=false
+    environment:
+      AWS_ACCESS_KEY_ID: ragitup
+      AWS_SECRET_ACCESS_KEY: ${RAGITUP_FILES_PASSWORD:-ragitup}
+    healthcheck:
+      test: wget --quiet --spider http://127.0.0.1:8333/healthz
+      interval: 5s
+      start_period: 60s
+      start_interval: 1s
+    volumes:
+      - seaweedfs-data:/data
+
 volumes:
   app-data:
   postgres-data:
   qdrant-data:
+  seaweedfs-data:

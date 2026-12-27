@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass
 from typing import Any
 
 from ragitup.db import Connection, Row, single
@@ -54,7 +54,8 @@ def update_knowledge_base(
             " skip_contents = %(skip_contents)s, tables_apart = %(tables_apart)s,"
             " table_context = %(table_context)s, part_size = %(part_size)s,"
             " name_weight = %(name_weight)s,"
-            " priority = %(priority)s"
+            " priority = %(priority)s, write_keywords = %(write_keywords)s,"
+            " write_questions = %(write_questions)s, write_summary = %(write_summary)s"
             " WHERE id = %(id)s",
             {**settings, "id": knowledge_base_id},
         )
@@ -120,6 +121,7 @@ def get_document(db: Connection, document_id: int) -> Row | None:
         "SELECT document.*, embedding_model, parser, chunk_size, overlap, delimiters,"
         " pdf_reader, heading_level, combine_sections, skip_page_edges, skip_contents,"
         " tables_apart, table_context, part_size, name_weight,"
+        " write_keywords, write_questions, write_summary,"
         " knowledge_base.name AS knowledge_base_name"
         " FROM document JOIN knowledge_base ON knowledge_base.id = knowledge_base_id"
         " WHERE document.id = %s",
@@ -187,12 +189,23 @@ def delete_document(db: Connection, document_id: int) -> None:
 
 
 @dataclass(frozen=True)
+class Extras:
+    """What the answer model wrote for a passage, to find it more easily."""
+
+    keywords: str = ""
+    # One on each line.
+    questions: str = ""
+    summary: str = ""
+
+
+@dataclass(frozen=True)
 class NewChunk:
     """A text with its entry in the search index, and the same for each of its parts."""
 
     point_id: str
     text: str
     parts: list[tuple[str, str]]
+    extras: Extras = Extras()
 
 
 def replace_chunks(
@@ -210,8 +223,13 @@ def replace_chunks(
             return False
         db.execute("DELETE FROM chunk WHERE document_id = %s", (document_id,))
         db.cursor().executemany(
-            "INSERT INTO chunk (document_id, position, point_id, text) VALUES (%s, %s, %s, %s)",
-            [(document_id, n, chunk.point_id, chunk.text) for n, chunk in enumerate(chunks, 1)],
+            "INSERT INTO chunk"
+            " (document_id, position, point_id, text, keywords, questions, summary)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            [
+                (document_id, n, chunk.point_id, chunk.text, *astuple(chunk.extras))
+                for n, chunk in enumerate(chunks, 1)
+            ],
         )
         _add_parts(db, chunks)
     return True
@@ -223,6 +241,40 @@ def _add_parts(db: Connection, chunks: list[NewChunk]) -> None:
         " SELECT %s, id, %s FROM chunk WHERE point_id = %s",
         [(point_id, text, chunk.point_id) for chunk in chunks for point_id, text in chunk.parts],
     )
+
+
+def list_extras(db: Connection, document_id: int) -> dict[str, Extras]:
+    rows = db.execute("SELECT * FROM written_extras WHERE document_id = %s", (document_id,))
+    return {row["key"]: Extras(row["keywords"], row["questions"], row["summary"]) for row in rows}
+
+
+def save_extras(db: Connection, document_id: int, key: str, extras: Extras) -> bool:
+    """Return False if the document was deleted in the meantime."""
+    with db.transaction():
+        saved = db.execute(
+            "INSERT INTO written_extras SELECT id, %s, %s, %s, %s FROM document WHERE id = %s",
+            (key, *astuple(extras), document_id),
+        )
+    return saved.rowcount == 1
+
+
+def forget_extras(db: Connection, document_id: int, keep: list[str]) -> None:
+    """Remove what was written for texts that the document does not have any more."""
+    with db.transaction():
+        db.execute(
+            "DELETE FROM written_extras WHERE document_id = %s AND key <> ALL(%s)",
+            (document_id, keep),
+        )
+
+
+def count_chunks(db: Connection, knowledge_base_id: int) -> int:
+    count: int = single(
+        db,
+        "SELECT count(*) AS count FROM chunk JOIN document ON document.id = document_id"
+        " WHERE knowledge_base_id = %s",
+        (knowledge_base_id,),
+    )["count"]
+    return count
 
 
 def list_chunks(
@@ -279,8 +331,9 @@ def update_chunk_text(db: Connection, chunk_id: int, chunk: NewChunk) -> None:
     with db.transaction():
         db.execute("DELETE FROM chunk_part WHERE chunk_id = %s", (chunk_id,))
         db.execute(
-            "UPDATE chunk SET point_id = %s, text = %s, revision = DEFAULT WHERE id = %s",
-            (chunk.point_id, chunk.text, chunk_id),
+            "UPDATE chunk SET point_id = %s, text = %s, keywords = %s, questions = %s,"
+            " summary = %s, revision = DEFAULT WHERE id = %s",
+            (chunk.point_id, chunk.text, *astuple(chunk.extras), chunk_id),
         )
         _add_parts(db, [chunk])
 

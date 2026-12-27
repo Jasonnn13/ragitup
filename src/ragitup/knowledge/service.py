@@ -18,7 +18,8 @@ from ragitup.files import Files, FilesUnavailable
 from ragitup.forms import FormError, valid_name, whole_number
 from ragitup.jobs import store as jobs
 from ragitup.jobs.worker import JobFailed
-from ragitup.knowledge import chunking, cleaning, headings, parsing, store
+from ragitup.knowledge import chunking, cleaning, enriching, headings, parsing, store
+from ragitup.knowledge.store import Extras
 from ragitup.providers import service as providers
 from ragitup.providers.client import ProviderError
 from ragitup.providers.store import get_default_models
@@ -100,6 +101,9 @@ def save_settings(
     part_size: str,
     name_weight: str,
     priority: str,
+    write_keywords: str,
+    write_questions: str,
+    write_summary: str,
 ) -> None:
     if parser not in PARSERS:
         raise FormError("Choose how files are split.")
@@ -127,6 +131,9 @@ def save_settings(
         "part_size": small,
         "name_weight": whole_number("File name weight", name_weight, 0, 50),
         "priority": whole_number("Priority", priority, 0, 100),
+        "write_keywords": whole_number("Keywords for each passage", write_keywords, 0, 20),
+        "write_questions": whole_number("Questions for each passage", write_questions, 0, 10),
+        "write_summary": bool(write_summary),
     }
     try:
         store.update_knowledge_base(db, knowledge_base_id, settings)
@@ -268,7 +275,11 @@ def process_document(db: Connection, tools: Tools, document_id: int) -> None:
         if document["skip_contents"]:
             blocks = cleaning.without_contents(blocks)
         texts, note = _split(document, blocks)
-        chunks, entries = _embedded(db, tools, document, document_id, texts)
+        extras, missing = enriching.write_extras(
+            db, lambda: providers.open_saved(db, tools.vault, tools.http), document, texts
+        )
+        note = " ".join(filter(None, (note, missing))) or None
+        chunks, entries = _embedded(db, tools, document, document_id, texts, extras)
         tools.index.add(model, document["knowledge_base_id"], entries)
         saved = store.replace_chunks(db, document_id, chunks, note)
     except parsing.UnreadableFile as error:
@@ -286,14 +297,17 @@ def process_document(db: Connection, tools: Tools, document_id: int) -> None:
 
 def add_chunk(db: Connection, tools: Tools, document: Row, text: str) -> None:
     model = document["embedding_model"]
-    [new], entries = _embedded(db, tools, document, document["id"], [_valid_chunk(text)])
+    [new], entries = _embedded(
+        db, tools, document, document["id"], [_valid_chunk(text)], [Extras()]
+    )
     tools.index.add(model, document["knowledge_base_id"], entries)
     store.add_chunk(db, document["id"], new)
 
 
-def edit_chunk(db: Connection, tools: Tools, chunk: Row, text: str) -> None:
+def edit_chunk(db: Connection, tools: Tools, chunk: Row, text: str, extras: Extras) -> None:
     model = chunk["embedding_model"]
-    [new], entries = _embedded(db, tools, chunk, chunk["document_id"], [_valid_chunk(text)])
+    texts, extras = [_valid_chunk(text)], _valid_extras(extras)
+    [new], entries = _embedded(db, tools, chunk, chunk["document_id"], texts, [extras])
     tools.index.add(model, chunk["knowledge_base_id"], entries)
     if not chunk["enabled"]:
         tools.index.set_enabled(model, [entry.point_id for entry in entries], False)
@@ -370,11 +384,23 @@ def _limited(texts: list[str]) -> list[str]:
 
 
 def _embedded(
-    db: Connection, tools: Tools, settings: Row, document_id: int, texts: list[str]
+    db: Connection,
+    tools: Tools,
+    settings: Row,
+    document_id: int,
+    texts: list[str],
+    extras: list[Extras],
 ) -> tuple[list[store.NewChunk], list[Entry]]:
-    """Embed passages and their parts. The settings also have the name and kind of the file."""
+    """Embed passages and their parts. The settings also have the name and kind of the file.
+
+    What was written for a passage is searched like a part of it.
+    """
     parts = [
-        chunking.split_small(text, settings["part_size"], settings["delimiters"]) for text in texts
+        [
+            *chunking.split_small(text, settings["part_size"], settings["delimiters"]),
+            *filter(None, (extra.keywords, *extra.questions.splitlines(), extra.summary)),
+        ]
+        for text, extra in zip(texts, extras, strict=True)
     ]
     every = [*texts, *(part for of_one in parts for part in of_one)]
     vectors = _vectors(db, tools, settings, every)
@@ -388,8 +414,9 @@ def _embedded(
             whole.point_id,
             whole.text,
             [(entry.point_id, entry.text) for entry in islice(small, len(of_one))],
+            extra,
         )
-        for whole, of_one in zip(entries, parts, strict=False)
+        for whole, of_one, extra in zip(entries, parts, extras, strict=False)
     ]
     return chunks, entries
 
@@ -422,6 +449,22 @@ def _clean_up(remove: Callable[[], None]) -> None:
         remove()
     except IndexUnavailable:
         logger.warning("Outdated search entries could not be removed", exc_info=True)
+
+
+def _valid_extras(extras: Extras) -> Extras:
+    keywords, summary = (" ".join(text.split()) for text in (extras.keywords, extras.summary))
+    questions = [" ".join(line.split()) for line in extras.questions.splitlines() if line.strip()]
+    if len(keywords) > enriching.MAX_KEYWORDS or len(summary) > enriching.MAX_SUMMARY:
+        raise FormError(
+            f"Keywords can have at most {enriching.MAX_KEYWORDS:,} characters,"
+            f" and a summary {enriching.MAX_SUMMARY:,}."
+        )
+    if len(questions) > 10 or any(len(text) > enriching.MAX_QUESTION for text in questions):
+        raise FormError(
+            f"Enter up to 10 questions of at most {enriching.MAX_QUESTION} characters,"
+            " each on its own line."
+        )
+    return Extras(keywords, "\n".join(questions), summary)
 
 
 def _valid_chunk(text: str) -> str:

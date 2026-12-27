@@ -226,7 +226,7 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Enrich passages**
 
-- [ ] Keywords, questions and summaries written by the answer model, off by default, with the number of requests shown first
+- [x] Keywords, questions and summaries written by the answer model, off by default, with the number of requests shown first ([0034](decisions/0034-write-extras-in-one-request.md))
 
 **Exit criteria**
 

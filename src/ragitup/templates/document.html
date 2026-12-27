@@ -13,6 +13,10 @@
   <li id="passage-{{ chunk.id }}" {% if not chunk.enabled %}class="off"{% endif %}>
     {% if not chunk.enabled %}<p class="soft">Turned off. Search ignores this passage.</p>{% endif %}
     <p class="passage">{{ chunk.text }}</p>
+    {% if chunk.keywords %}<p class="soft">Keywords: {{ chunk.keywords }}</p>{% endif %}
+    {% if chunk.questions %}<p class="soft lines">Questions: {{ chunk.questions }}</p>{% endif %}
+    {% if chunk.summary %}<p class="soft">Summary: {{ chunk.summary }}</p>{% endif %}
+    {% set shown = edited[chunk.id] if edited and chunk.id in edited else chunk %}
     <form method="post" action="/passages/{{ chunk.id }}">
       <input type="hidden" name="q" value="{{ q }}">
       <input type="hidden" name="page" value="{{ page }}">
@@ -20,10 +24,21 @@
         <summary>Change</summary>
         <div class="stack">
           <label>Text
-            <textarea name="text" rows="8" maxlength="20000">{{ edited[chunk.id] if edited and chunk.id in edited else chunk.text }}</textarea>
+            <textarea name="text" rows="8" maxlength="20000">{{ shown.text }}</textarea>
           </label>
+          {% if writes or shown.keywords or shown.questions or shown.summary %}
+          <label>Keywords
+            <input name="keywords" value="{{ shown.keywords }}" maxlength="1000">
+          </label>
+          <label>Questions, one on each line
+            <textarea name="questions" rows="4" maxlength="3000">{{ shown.questions }}</textarea>
+          </label>
+          <label>Summary
+            <textarea name="summary" rows="3" maxlength="2000">{{ shown.summary }}</textarea>
+          </label>
+          {% endif %}
           <div class="actions">
-            <button name="action" value="save">Save text</button>
+            <button name="action" value="save">Save</button>
             {% if chunk.enabled %}<button class="quiet" name="action" value="disable">Turn off</button>
             {% else %}<button class="quiet" name="action" value="enable">Turn on</button>{% endif %}
             <button class="danger" name="action" value="delete">Delete passage</button>
@@ -64,7 +79,7 @@
 {% endif %}
 <section>
   <h2>This file</h2>
-  <p>Processing it again replaces passages you edited, added or turned off by hand.{% if document.source_id %} The same happens when the page changes at its source.{% endif %}</p>
+  <p>Processing it again replaces passages you edited, added or turned off by hand.{% if document.source_id %} The same happens when the page changes at its source.{% endif %}{% if writes %} The answer model gets one request for each passage that it has not written anything for yet.{% endif %}</p>
   <form method="post" action="/documents/{{ document.id }}/process"><button class="quiet">Process again</button></form>
   {% if document.kind == "pdf" %}
   <form method="post" action="/documents/{{ document.id }}/pages" class="stack">

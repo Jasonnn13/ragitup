@@ -59,6 +59,17 @@
         <input name="priority" type="number" min="0" max="100" value="{{ form.priority }}" aria-describedby="priority-help" required>
         <small id="priority-help">For assistants with several knowledge bases. Puts good passages from here further ahead. Applies at once, also to files you already added.</small>
       </label>
+      <h2>Written by the answer model</h2>
+      <p class="soft">Helps to find passages that use other words than people do. The answer model gets one request for each passage, for all three together. This knowledge base has {{ "{:,}".format(chunks) }} {{ "passage" if chunks == 1 else "passages" }} now.{% if free_model %} Free models often allow only a small number of requests a day, for example 50 at OpenRouter.{% endif %}</p>
+      <label>Keywords for each passage
+        <input name="write_keywords" type="number" min="0" max="20" value="{{ form.write_keywords }}" aria-describedby="write-keywords-help" required>
+        <small id="write-keywords-help">Such as 5. Also other words for the same thing. 0 turns it off.</small>
+      </label>
+      <label>Questions for each passage
+        <input name="write_questions" type="number" min="0" max="10" value="{{ form.write_questions }}" aria-describedby="write-questions-help" required>
+        <small id="write-questions-help">Such as 3. Questions that the passage answers, compared with what people ask. 0 turns it off.</small>
+      </label>
+      <label class="check"><input type="checkbox" name="write_summary" {% if form.write_summary %}checked{% endif %}> Write a summary of each passage</label>
     </div>
   </details>
   <button>Save settings</button>
@@ -83,6 +94,7 @@
 <section>
   <h2>Process all files again</h2>
   <p>Applies the current settings to files you already added. Passages you edited, added or turned off by hand are replaced, and the search model is charged again.</p>
+  {% if writes %}<p>It sends about {{ "{:,}".format(chunks) }} {{ "request" if chunks == 1 else "requests" }} to the answer model. Passages it already wrote something for are not sent again.</p>{% endif %}
   <form method="post" action="/knowledge/{{ base.id }}/process"><button class="quiet">Process all files again</button></form>
 </section>
 <section>

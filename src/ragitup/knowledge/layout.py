@@ -1,7 +1,8 @@
 """Reads PDFs with Docling, which recognizes headings, columns and tables.
 
 Docling needs about 2.5 GB of memory and runs native code on files from anywhere. It therefore
-runs as a program of its own for each file: python -m ragitup.knowledge.layout <PDF> <result>
+runs as a program of its own for each file:
+python -m ragitup.knowledge.layout <PDF> <result> <first page> <last page>
 """
 
 import json
@@ -40,17 +41,18 @@ class LayoutError(Exception):
     """The PDF could not be read this way. The message is shown to the person who uploaded it."""
 
 
-def read_layout(path: Path, pages: int) -> list[dict[str, Any]]:
-    """Return the paragraphs, headings and table rows in reading order."""
+def read_layout(path: Path, first: int, last: int) -> list[dict[str, Any]]:
+    """Return the paragraphs, headings and table rows of some pages in reading order."""
+    seconds = START_SECONDS + SECONDS_PER_PAGE * (last - first + 1)
     with tempfile.TemporaryDirectory() as folder:
         result = Path(folder) / "blocks.json"
         try:
             done = subprocess.run(  # noqa: S603
-                [sys.executable, "-m", __name__, str(path), str(result)],
+                [sys.executable, "-m", __name__, str(path), str(result), str(first), str(last)],
                 env={name: value for name, value in os.environ.items() if name in _VARIABLES},
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
-                timeout=min(START_SECONDS + SECONDS_PER_PAGE * pages, MAX_SECONDS),
+                timeout=min(seconds, MAX_SECONDS),
             )
         except subprocess.TimeoutExpired as error:
             raise LayoutError(
@@ -70,7 +72,7 @@ def read_layout(path: Path, pages: int) -> list[dict[str, Any]]:
         return blocks
 
 
-def _convert(path: Path) -> list[dict[str, Any]]:
+def _convert(path: Path, first: int, last: int) -> list[dict[str, Any]]:
     from docling.datamodel.accelerator_options import AcceleratorDevice, AcceleratorOptions
     from docling.datamodel.base_models import InputFormat
     from docling.datamodel.pipeline_options import PdfPipelineOptions
@@ -78,6 +80,7 @@ def _convert(path: Path) -> list[dict[str, Any]]:
     from docling_core.types.doc.items.node import DocItem
     from docling_core.types.doc.items.table.table import TableItem
     from docling_core.types.doc.items.text import SectionHeaderItem, TextItem
+    from docling_core.types.doc.labels import DocItemLabel
 
     options = PdfPipelineOptions(
         do_ocr=False,
@@ -87,7 +90,7 @@ def _convert(path: Path) -> list[dict[str, Any]]:
         allowed_formats=[InputFormat.PDF],
         format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)},
     )
-    document = converter.convert(path).document
+    document = converter.convert(path, page_range=(first, last)).document
     blocks: list[dict[str, Any]] = []
     tables = 0
     pages: dict[int, list[DocItem]] = {}
@@ -105,7 +108,9 @@ def _convert(path: Path) -> list[dict[str, Any]]:
         if isinstance(item, TableItem):
             tables += 1
             rows = _rows(item.data.grid)
-            blocks += [{"cells": cells, "table": tables, "page": page} for cells in rows]
+            contents = item.label == DocItemLabel.DOCUMENT_INDEX
+            row = {"table": tables, "page": page, "contents": contents}
+            blocks += [{"cells": cells, **row} for cells in rows]
         elif isinstance(item, TextItem) and item.text.strip():
             in_picture = item.parent is not None and item.parent.cref.startswith("#/pictures/")
             heading = isinstance(item, SectionHeaderItem) and not in_picture
@@ -167,11 +172,12 @@ def _rows(grid: "list[list[TableCell]]") -> list[list[tuple[int, str]]]:
 
 
 def main() -> None:
-    source, result = map(Path, sys.argv[1:])
+    source, result = map(Path, sys.argv[1:3])
+    first, last = map(int, sys.argv[3:])
     if sys.platform != "win32":
         os.nice(10)  # The pages of the app come first.
     try:
-        blocks = _convert(source)
+        blocks = _convert(source, first, last)
     except Exception as error:
         sys.exit(type(error).__name__)
     result.write_text(json.dumps(blocks), encoding="utf-8")

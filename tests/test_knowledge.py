@@ -216,7 +216,7 @@ def test_file_that_does_not_fit_the_way_to_split_is_explained(
 def test_only_the_thorough_reader_uses_docling(
     builder: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def stop(path: Path, pages: int) -> list[dict[str, Any]]:
+    def stop(path: Path, first: int, last: int) -> list[dict[str, Any]]:
         raise LayoutError("Choose the fast PDF reader in the settings.")
 
     monkeypatch.setattr(parsing, "read_layout", stop)

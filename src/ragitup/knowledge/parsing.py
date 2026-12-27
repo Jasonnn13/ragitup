@@ -50,6 +50,8 @@ class Block:
     table: int = 0
     # The column and text of each cell, unless they are the parts of the text between tabs.
     row: tuple[tuple[int, str], ...] = ()
+    # Part of a table of contents, according to the file or the layout.
+    contents: bool = False
 
     @property
     def cells(self) -> tuple[tuple[int, str], ...]:
@@ -74,14 +76,32 @@ def within_limit(texts: Iterable[str]) -> list[str]:
     return kept
 
 
-def read_blocks(path: Path, kind: str, thorough: bool = False) -> list[Block]:
-    """Read a file. Thorough finds headings, columns and tables in a PDF, but takes longer."""
+def page_ranges(text: str) -> list[range]:
+    """Understand pages like "1-10, 15". Raise ValueError if that is not possible."""
+    ranges = []
+    for part in text.replace("–", "-").split(","):
+        first, dash, last = part.partition("-")
+        pages = range(int(first), int(last if dash else first) + 1)
+        if not pages or pages[0] < 1 or pages[-1] > MAX_PAGES:
+            raise ValueError
+        ranges.append(pages)
+    return ranges
+
+
+def read_blocks(path: Path, kind: str, thorough: bool = False, pages: str = "") -> list[Block]:
+    """Read a file. Thorough finds headings, columns and tables in a PDF, but takes longer.
+
+    pages chooses pages of a PDF. Empty means all of them.
+    """
     if path.stat().st_size == 0:
         raise UnreadableFile("This file is empty.")
-    readers = {"pdf": _read_pdf, "docx": _read_docx, "txt": _read_txt, "csv": _read_csv}
-    if thorough:
-        readers["pdf"] = _read_pdf_thoroughly
-    blocks = list(_limited(readers[kind](path)))
+    readers = {"docx": _read_docx, "txt": _read_txt, "csv": _read_csv}
+    if kind == "pdf":
+        chosen = page_ranges(pages) if pages else []
+        found = (_read_pdf_thoroughly if thorough else _read_pdf)(path, chosen)
+    else:
+        found = readers[kind](path)
+    blocks = list(_limited(found))
     if not any(block.text.strip() for block in blocks):
         raise UnreadableFile(
             "No text was found. If this is a scan or a photo, convert it to a file with"
@@ -99,34 +119,47 @@ def _limited(blocks: Iterable[Block]) -> Iterator[Block]:
         yield block
 
 
-def _read_pdf_thoroughly(path: Path) -> Iterator[Block]:
-    # The fast reader refuses unusable files with a clear reason, and knows how long to wait.
-    pages = max((block.page for block in _limited(_read_pdf(path))), default=0)
+def _read_pdf_thoroughly(path: Path, chosen: list[range]) -> Iterator[Block]:
+    # The fast reader refuses unusable files with a clear reason, and knows which pages exist.
+    pages = {block.page for block in _limited(_read_pdf(path, chosen))}
+    if not pages:
+        return
     try:
-        found = read_layout(path, pages)
+        found = read_layout(path, min(pages), max(pages))
     except LayoutError as error:
         raise UnreadableFile(str(error)) from error
     for item in found:
+        if item["page"] not in pages:
+            continue
         if "cells" in item:
             cells = [(column, text) for column, text in item["cells"]]
-            yield _row(cells, item["table"], item["page"])
+            yield _row(cells, item["table"], item["page"], item["contents"])
         else:
             yield Block(item["text"] + "\n", item["page"], item["heading"])
 
 
-def _row(cells: list[tuple[int, str]], table: int, page: int = 0) -> Block:
+def _row(cells: list[tuple[int, str]], table: int, page: int = 0, contents: bool = False) -> Block:
     text = "\t".join(text for _, text in cells) + "\n"
-    return Block(text, page, table=table, row=tuple(cells))
+    return Block(text, page, table=table, row=tuple(cells), contents=contents)
 
 
-def _read_pdf(path: Path) -> Iterator[Block]:
+def _read_pdf(path: Path, chosen: list[range]) -> Iterator[Block]:
     try:
         reader = PdfReader(path)
         if reader.is_encrypted and not reader.decrypt(""):
             raise UnreadableFile("This PDF is protected with a password. Remove it and try again.")
         if len(reader.pages) > MAX_PAGES:
             raise UnreadableFile(TOO_LONG)
-        for number, page in enumerate(reader.pages, 1):
+        numbers = list(range(1, len(reader.pages) + 1))
+        if chosen:
+            wanted = {number for pages in chosen for number in pages}
+            numbers = [number for number in numbers if number in wanted]
+        if chosen and not numbers:
+            raise UnreadableFile(
+                f"This PDF has only {len(reader.pages)} pages. Change the pages to read."
+            )
+        for number in numbers:
+            page = reader.pages[number - 1]
             for line in (page.extract_text() + "\n").splitlines(keepends=True):
                 yield Block(line, number)
     except UnreadableFile:
@@ -147,7 +180,10 @@ def _read_docx(path: Path) -> Iterator[Block]:
                 yield from _read_table(block, tables)
             else:
                 level = _heading_level(block)
-                yield Block(block.text + "\n", heading=level > 0, level=level)
+                contents = (
+                    block.style is not None and "toc" in (block.style.name or "").lower().split()
+                )
+                yield Block(block.text + "\n", heading=level > 0, level=level, contents=contents)
     except UnreadableFile:
         raise
     except Exception as error:  # python-docx raises many different types for damaged files

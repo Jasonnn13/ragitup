@@ -87,11 +87,12 @@ class Outside:
         return self.reply(request)
 
 
-def plain_layout(path: Path, pages: int) -> list[dict[str, Any]]:
+def plain_layout(path: Path, first: int, last: int) -> list[dict[str, Any]]:
     """Stands in for Docling, which needs seconds and 2.5 GB. test_layout.py uses the real one."""
     lines = [
         (number, line)
         for number, page in enumerate(PdfReader(path).pages, 1)
+        if first <= number <= last
         for line in page.extract_text().splitlines()
     ]
     return [{"text": line, "heading": False, "page": number} for number, line in lines]

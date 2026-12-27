@@ -56,7 +56,7 @@ def handbook() -> str:
 def test_headings_columns_and_tables_are_recognized(tmp_path: Path) -> None:
     path = tmp_path / "file"
     path.write_bytes(pdf(handbook()))
-    blocks = read_layout(path, 1)
+    blocks = read_layout(path, 1, 1)
     headings = [block["text"] for block in blocks if block.get("heading")]
     assert headings == ["Staff Handbook", "1 Travel costs", "2 Vacation", "3 Sick days"]
     text = " ".join(block.get("text", "") for block in blocks)
@@ -88,7 +88,7 @@ def test_a_crash_is_explained(tmp_path: Path) -> None:
     path = tmp_path / "file"
     path.write_bytes(b"not a pdf")
     with pytest.raises(LayoutError, match="3 GB of free memory"):
-        read_layout(path, 1)
+        read_layout(path, 1, 1)
 
 
 def test_a_slow_file_is_stopped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -97,20 +97,20 @@ def test_a_slow_file_is_stopped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     path = tmp_path / "file"
     path.write_bytes(pdf_with_text("Refunds take 14 days"))
     with pytest.raises(LayoutError, match="took too long"):
-        read_layout(path, 1)
+        read_layout(path, 1, 1)
 
 
 def test_a_result_that_is_too_large_is_not_loaded(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def run(command: list[str], **_: Any) -> subprocess.CompletedProcess[bytes]:
-        Path(command[-1]).write_text(json.dumps([{"text": "long"}]))
+        Path(command[-3]).write_text(json.dumps([{"text": "long"}]))
         return subprocess.CompletedProcess(command, 0)
 
     monkeypatch.setattr(subprocess, "run", run)
     monkeypatch.setattr(layout, "MAX_RESULT_BYTES", 10)
     with pytest.raises(LayoutError, match="too long"):
-        read_layout(tmp_path / "file", 1)
+        read_layout(tmp_path / "file", 1, 1)
 
 
 def test_the_program_does_not_get_secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -120,12 +120,12 @@ def test_the_program_does_not_get_secrets(tmp_path: Path, monkeypatch: pytest.Mo
         command: list[str], env: dict[str, str], **_: Any
     ) -> subprocess.CompletedProcess[bytes]:
         seen.update(env)
-        Path(command[-1]).write_text(json.dumps([]))
+        Path(command[-3]).write_text(json.dumps([]))
         return subprocess.CompletedProcess(command, 0)
 
     monkeypatch.setattr(subprocess, "run", run)
     monkeypatch.setenv("RAGITUP_SECRET_KEY", "secret")
     monkeypatch.setenv("PGPASSWORD", "secret")
-    assert read_layout(tmp_path / "file", 1) == []
+    assert read_layout(tmp_path / "file", 1, 1) == []
     assert "PATH" in seen
     assert "secret" not in seen.values()

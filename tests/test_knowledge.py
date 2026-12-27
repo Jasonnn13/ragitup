@@ -25,7 +25,7 @@ from tests.conftest import (
     upload,
     wait_for_files,
 )
-from tests.test_parsing import pdf_with_text, pdf_without_text, word_file
+from tests.test_parsing import pdf, pdf_with_text, pdf_without_text, word_file
 
 SETTINGS = {
     "name": "Handbook",
@@ -36,6 +36,7 @@ SETTINGS = {
     "pdf_reader": "fast",
     "heading_level": "0",
     "combine_sections": "on",
+    "table_context": "0",
 }
 RULES = b"Refunds are paid within 14 days.\nThe office opens at nine."
 
@@ -87,6 +88,7 @@ def test_rename(builder: TestClient) -> None:
         {"parser": "magic"},
         {"pdf_reader": "magic"},
         {"heading_level": "7"},
+        {"table_context": "501"},
         {"name": ""},
     ],
 )
@@ -216,7 +218,7 @@ def test_file_that_does_not_fit_the_way_to_split_is_explained(
 def test_only_the_thorough_reader_uses_docling(
     builder: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def stop(path: Path, pages: int) -> list[dict[str, Any]]:
+    def stop(path: Path, first: int, last: int) -> list[dict[str, Any]]:
         raise LayoutError("Choose the fast PDF reader in the settings.")
 
     monkeypatch.setattr(parsing, "read_layout", stop)
@@ -227,6 +229,52 @@ def test_only_the_thorough_reader_uses_docling(
     builder.post("/knowledge/1/settings", data=SETTINGS)
     builder.post("/knowledge/1/process")
     assert "Failed" not in wait_for_files(builder)
+
+
+def test_new_knowledge_base_cleans_files_and_an_existing_choice_is_kept(
+    builder: TestClient,
+) -> None:
+    contents = "Contents\nLeave ..... 2\nPay ..... 3\nTravel ..... 4\n"
+    text = (contents + "You have 25 vacation days.\n").encode()
+    upload(builder, "rules.txt", text)
+    assert passages(builder.get("/documents/1").text) == ["You have 25 vacation days."]
+    builder.post("/knowledge/1/settings", data=SETTINGS)
+    builder.post("/knowledge/1/process")
+    wait_for_files(builder)
+    assert "Contents" in passages(builder.get("/documents/1").text)[0]
+
+
+def test_repeated_page_headers_are_left_out(builder: TestClient) -> None:
+    lines = "BT /F1 12 Tf 20 TL 72 720 Td (Staff handbook) Tj T* (Rule {}.) Tj ET"
+    file = pdf(*[lines.format(name) for name in ("one", "two", "three")])
+    builder.post("/knowledge/1/settings", data={**SETTINGS, "skip_page_edges": "on"})
+    upload(builder, "rules.pdf", file)
+    [passage] = passages(builder.get("/documents/1").text)
+    assert passage.split("\n") == ["Staff handbook", "Rule one.", "Rule two.", "Rule three."]
+
+
+def test_choosing_the_pages_of_a_pdf(builder: TestClient) -> None:
+    upload(builder, "talk.pdf", pdf_with_text("Cover", "Our plan", "Thanks"))
+    assert "Pages to read" in builder.get("/documents/1").text
+    assert builder.post("/documents/1/pages", data={"pages": "2"}).status_code == 303
+    wait_for_files(builder)
+    page = builder.get("/documents/1").text
+    assert passages(page) == ["Our plan"]
+    assert 'value="2"' in page
+    response = builder.post("/documents/1/pages", data={"pages": "two"})
+    assert response.status_code == 400
+    assert "Enter pages like 1-10, 15" in response.text
+    builder.post("/documents/1/pages", data={"pages": "9"})
+    assert "only 3 pages" in wait_for_files(builder)
+    builder.post("/documents/1/pages", data={"pages": ""})
+    wait_for_files(builder)
+    assert "Cover" in passages(builder.get("/documents/1").text)[0]
+
+
+def test_only_pdfs_have_pages(builder: TestClient) -> None:
+    upload(builder, "rules.txt", RULES)
+    assert "Pages to read" not in builder.get("/documents/1").text
+    assert builder.post("/documents/1/pages", data={"pages": "1"}).status_code == 400
 
 
 def test_processing_again_applies_new_settings(builder: TestClient) -> None:

@@ -2,10 +2,10 @@
 
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
-from ragitup.knowledge.chunking import CHARACTERS_PER_TOKEN, split_general
-from ragitup.knowledge.parsing import Block, within_limit
+from ragitup.knowledge.chunking import CHARACTERS_PER_TOKEN, Rules, split_text
+from ragitup.knowledge.parsing import Block, read_text, within_limit
 
 MAX_HEADING = 120
 # A longer line of plain text is not taken for a heading.
@@ -51,11 +51,11 @@ KINDS = tuple(_WORDS)
 @dataclass(slots=True)
 class _Section:
     path: tuple[str, ...]
-    lines: list[str] = field(default_factory=list)
+    blocks: list[Block] = field(default_factory=list)
 
     @property
     def text(self) -> str:
-        return "".join(self.lines).strip()
+        return read_text(self.blocks).strip()
 
 
 def split_by_heading(
@@ -63,9 +63,7 @@ def split_by_heading(
     kind: str,
     deepest: int,
     combine: bool,
-    size: int,
-    overlap: int,
-    delimiters: list[str],
+    rules: Rules,
 ) -> list[str] | None:
     """Return the passages, or None if the document has no headings.
 
@@ -75,7 +73,7 @@ def split_by_heading(
     sections = _sections(blocks, kind, deepest)
     if not any(section.path for section in sections):
         return None
-    limit = size * CHARACTERS_PER_TOKEN
+    limit = rules.size * CHARACTERS_PER_TOKEN
 
     def split() -> Iterator[str]:
         for group in _groups(sections, limit if combine else 0):
@@ -84,8 +82,9 @@ def split_by_heading(
             body = group[0].text if len(group) == 1 else "\n\n".join(_part(s, above) for s in group)
             parts = [body]
             if body and len(head) + len(body) > limit:
-                room = max(size - len(head) // CHARACTERS_PER_TOKEN - 1, MIN_TOKENS)
-                parts = split_general(body, room, overlap, delimiters)
+                # Only a section that was not joined with others can be too long.
+                room = max(rules.size - len(head) // CHARACTERS_PER_TOKEN - 1, MIN_TOKENS)
+                parts = split_text(group[0].blocks, replace(rules, size=room))
             yield from (f"{head}\n{part}".strip() for part in parts)
 
     return within_limit(split())
@@ -117,9 +116,9 @@ def _sections(blocks: list[Block], kind: str, deepest: int) -> list[_Section]:
             above.append((level, label[:MAX_HEADING]))
             sections.append(_Section(tuple(name for _, name in above)))
             if len(label) > MAX_HEADING or not text.endswith(label):
-                sections[-1].lines.append(block.text)
+                sections[-1].blocks.append(block)
         else:
-            sections[-1].lines.append(block.text)
+            sections[-1].blocks.append(block)
     # A heading directly above a lower one is already part of that one's path.
     return [
         section

@@ -1,0 +1,21 @@
+# 0031: Leave out what belongs to the pages, and keep tables whole
+
+- **Status:** accepted
+- **Context:** Running headers, page numbers and tables of contents end up in the middle of passages. A table of contents also matches almost every question, but answers none. A table that is cut at a length loses its column names.
+- **Decision:**
+  - A line at the edge of PDF pages is left out if it repeats on at least three pages close to each other, or if a number in it rises with the page number. The first copy of a repeated line stays.
+  - Lines that end in page numbers which never go down are a table of contents, if they follow the word "Contents" or have dots before the number. Word and Docling can also mark one.
+  - A table that does not fit into one passage with its text gets passages of its own. Each starts with the column names and has some of the text before and after the table.
+  - The builder can choose the pages of each PDF.
+  - All of this is on in new knowledge bases and off in existing ones.
+- **Why:**
+  - The rules need no model and no extra request, and they only remove lines for which there is evidence.
+  - A small table next to its text already has the best context, so it is not separated.
+- **Rejected alternatives:**
+  - **Leave out the first and last line of each page:** loses text in files without headers.
+  - **Every table in passages of its own:** a small table would be apart from the sentence that explains it.
+  - **Pages for the whole knowledge base:** each file has other pages that matter.
+- **Consequences:**
+  - Repeated headers in files of one or two pages stay.
+  - Tables of contents are found by English words, or by their dots.
+  - A changed page range processes the whole file again, which the search model charges for.

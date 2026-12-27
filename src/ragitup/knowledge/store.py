@@ -33,8 +33,9 @@ def add_knowledge_base(
         knowledge_base_id: int = single(
             db,
             "INSERT INTO knowledge_base"
-            " (name, embedding_model, parser, combine_sections, pdf_reader)"
-            " VALUES (%s, %s, %s, %s, 'thorough') RETURNING id",
+            " (name, embedding_model, parser, combine_sections, pdf_reader, skip_page_edges,"
+            " skip_contents, tables_apart)"
+            " VALUES (%s, %s, %s, %s, 'thorough', TRUE, TRUE, TRUE) RETURNING id",
             (name, embedding_model, parser, combine_sections),
         )["id"]
     return knowledge_base_id
@@ -48,7 +49,9 @@ def update_knowledge_base(
             "UPDATE knowledge_base SET name = %(name)s, parser = %(parser)s,"
             " chunk_size = %(chunk_size)s, overlap = %(overlap)s, delimiters = %(delimiters)s,"
             " pdf_reader = %(pdf_reader)s, heading_level = %(heading_level)s,"
-            " combine_sections = %(combine_sections)s"
+            " combine_sections = %(combine_sections)s, skip_page_edges = %(skip_page_edges)s,"
+            " skip_contents = %(skip_contents)s, tables_apart = %(tables_apart)s,"
+            " table_context = %(table_context)s"
             " WHERE id = %(id)s",
             {**settings, "id": knowledge_base_id},
         )
@@ -112,7 +115,8 @@ def get_document(db: Connection, document_id: int) -> Row | None:
     return _one(
         db,
         "SELECT document.*, embedding_model, parser, chunk_size, overlap, delimiters,"
-        " pdf_reader, heading_level, combine_sections,"
+        " pdf_reader, heading_level, combine_sections, skip_page_edges, skip_contents,"
+        " tables_apart, table_context,"
         " knowledge_base.name AS knowledge_base_name"
         " FROM document JOIN knowledge_base ON knowledge_base.id = knowledge_base_id"
         " WHERE document.id = %s",
@@ -160,6 +164,10 @@ def update_page(db: Connection, document_id: int, page: dict[str, Any]) -> bool:
 
 def mark_outdated(db: Connection, document_id: int) -> None:
     db.execute("UPDATE document SET outdated = true WHERE id = %s", (document_id,))
+
+
+def set_pages(db: Connection, document_id: int, pages: str) -> None:
+    db.execute("UPDATE document SET pages = %s WHERE id = %s", (pages, document_id))
 
 
 def set_status(db: Connection, document_id: int, status: str, error: str | None = None) -> None:

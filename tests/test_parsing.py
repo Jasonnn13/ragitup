@@ -78,21 +78,54 @@ def test_pdf(tmp_path: Path) -> None:
     assert "Refunds take 14 days" in read(tmp_path, "pdf", pdf_with_text("Refunds take 14 days"))
 
 
+def test_thorough_reader_explains_a_pdf_without_pages(tmp_path: Path) -> None:
+    path = tmp_path / "file"
+    path.write_bytes(pdf())
+    with pytest.raises(UnreadableFile, match="No text was found"):
+        read_blocks(path, "pdf", thorough=True)
+
+
 def test_time_to_wait_for_docling_depends_on_the_pages(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seen = []
 
-    def read_layout(path: Path, pages: int) -> list[dict[str, Any]]:
-        seen.append(pages)
-        return [{"text": "Text", "heading": False, "page": 1}]
+    def read_layout(path: Path, first: int, last: int) -> list[dict[str, Any]]:
+        seen.append((first, last))
+        return [{"text": f"Text {n}", "heading": False, "page": n} for n in range(first, last + 1)]
 
     monkeypatch.setattr(parsing, "read_layout", read_layout)
     path = tmp_path / "file"
     many_lines = "BT /F1 9 Tf 10 TL 72 720 Td " + "(line) Tj T* " * 50 + "ET"
-    path.write_bytes(pdf(many_lines, many_lines))
+    path.write_bytes(pdf(*[many_lines] * 5))
     read_blocks(path, "pdf", thorough=True)
-    assert seen == [2]
+    # Docling reads from the first to the last chosen page. The others are left out afterwards.
+    blocks = read_blocks(path, "pdf", thorough=True, pages="2, 4")
+    assert seen == [(1, 5), (2, 4)]
+    assert [block.page for block in blocks] == [2, 4]
+    monkeypatch.setattr(parsing, "MAX_BLOCKS", 100)
+    with pytest.raises(UnreadableFile, match="too long"):
+        read_blocks(path, "pdf", thorough=True)
+    assert len(seen) == 2
+
+
+@pytest.mark.parametrize(
+    ("pages", "found"),
+    [("", [1, 2, 3, 4]), ("2", [2]), ("1-2, 4", [1, 2, 4]), ("3–9", [3, 4]), ("2,1", [1, 2])],
+)
+def test_only_the_chosen_pages_are_read(tmp_path: Path, pages: str, found: list[int]) -> None:
+    path = tmp_path / "file"
+    path.write_bytes(pdf_with_text("One", "Two", "Three", "Four"))
+    blocks = read_blocks(path, "pdf", pages=pages)
+    assert [block.page for block in blocks if block.text.strip()] == found
+    with pytest.raises(UnreadableFile, match="only 4 pages"):
+        read_blocks(path, "pdf", pages="5-6")
+
+
+@pytest.mark.parametrize("pages", ["x", "0", "3-1", "1,,2", "1-", "-3", "1-10001"])
+def test_pages_that_make_no_sense_are_refused(pages: str) -> None:
+    with pytest.raises(ValueError):
+        parsing.page_ranges(pages)
 
 
 def test_word_keeps_text_and_tables_in_order(tmp_path: Path) -> None:

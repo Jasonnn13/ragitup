@@ -215,8 +215,8 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Read files better**
 
-- [ ] Tables as separate passages, with some of the text around them
-- [ ] PDF options: remove repeated headers and footers, remove the table of contents, page range
+- [x] Tables as separate passages, with some of the text around them
+- [x] PDF options: remove repeated headers and footers, remove the table of contents, page range
 
 **Search better**
 

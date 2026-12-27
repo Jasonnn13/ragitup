@@ -67,7 +67,7 @@ src/ragitup/
   addresses.py    checks the address of a service that the admin connects
   accounts/       first-time setup, sign-in, sessions
   providers/      provider connections, default models, one client per API format
-  knowledge/      knowledge bases, files, parsing, PDF layout, splitting, chunk editing
+  knowledge/      knowledge bases, files, parsing, PDF layout, cleaning, splitting, chunk editing
   retrieval/      Qdrant index, keyword scores, hybrid search and reranking
   assistants/     assistant settings, prompts, answers, conversations
   testing/        test questions, runs, judging answers
@@ -118,11 +118,12 @@ Uploaded files and the text of synced pages are stored in one SeaweedFS bucket, 
 
 1. The upload is checked for type and size, saved, and added to the job table.
 2. The worker reads the file as a list of blocks: lines, paragraphs, headings and table rows. A file with no text fails with a reason. With the thorough PDF reader, Docling reads PDFs in a program of its own ([0029](decisions/0029-docling-for-pdfs.md)).
-3. The blocks are split into chunks in the way chosen for the knowledge base: by length, question, heading, table row or page, or not at all ([0030](decisions/0030-split-by-kind-of-document.md)). Chunk size is in tokens, estimated as four characters each. A file without headings or tables is split by length, and the file list says so.
-4. Chunks are sent to the embedding model in batches.
-5. The new entries are written to Qdrant.
-6. One database transaction replaces the document's old chunks with the new ones and marks it "ready".
-7. The old Qdrant entries are deleted.
+3. Repeated page headers and footers and tables of contents are left out, unless that is turned off ([0031](decisions/0031-leave-out-page-text.md)).
+4. The blocks are split into chunks in the way chosen for the knowledge base: by length, question, heading, table row or page, or not at all ([0030](decisions/0030-split-by-kind-of-document.md)). Chunk size is in tokens, estimated as four characters each. A file without headings or tables is split by length, and the file list says so. A long table gets chunks of its own, each with the column names.
+5. Chunks are sent to the embedding model in batches.
+6. The new entries are written to Qdrant.
+7. One database transaction replaces the document's old chunks with the new ones and marks it "ready".
+8. The old Qdrant entries are deleted.
 
 Search ignores any Qdrant entry that no current, enabled chunk in PostgreSQL points to. A failure between these steps therefore never shows half a document or outdated text. Editing a chunk works the same way: it gets a new Qdrant entry, and the old one is removed.
 

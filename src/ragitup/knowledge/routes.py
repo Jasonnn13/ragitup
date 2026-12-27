@@ -1,4 +1,5 @@
 from collections.abc import AsyncIterator
+from dataclasses import asdict
 from typing import Annotated, Any
 from urllib.parse import urlencode
 
@@ -11,7 +12,9 @@ from ragitup.db import Connection, Row
 from ragitup.files import FilesUnavailable
 from ragitup.forms import FormError
 from ragitup.knowledge import parsing, service, store
+from ragitup.knowledge.enriching import writes_extras
 from ragitup.knowledge.service import Tools
+from ragitup.knowledge.store import Extras
 from ragitup.providers import service as providers
 from ragitup.providers.client import ProviderError
 from ragitup.providers.store import get_default_models, model_label
@@ -142,6 +145,9 @@ def save_settings(
     part_size: Text = "",
     name_weight: Text = "",
     priority: Text = "",
+    write_keywords: Text = "",
+    write_questions: Text = "",
+    write_summary: Text = "",
 ) -> Response:
     form = {
         "name": name,
@@ -159,6 +165,9 @@ def save_settings(
         "part_size": part_size,
         "name_weight": name_weight,
         "priority": priority,
+        "write_keywords": write_keywords,
+        "write_questions": write_questions,
+        "write_summary": write_summary,
     }
     try:
         service.save_settings(db, base["id"], **form)
@@ -301,14 +310,18 @@ def change_chunk(
     chunk: Chunk,
     action: Text = "",
     text: Text = "",
+    keywords: Text = "",
+    questions: Text = "",
+    summary: Text = "",
     q: Text = "",
     page: Annotated[int, Form()] = 1,
 ) -> Response:
     edited = {}
     try:
         if action == "save":
-            edited = {chunk["id"]: text}
-            service.edit_chunk(db, tools, chunk, text)
+            extras = Extras(keywords, questions, summary)
+            edited = {chunk["id"]: {"text": text, **asdict(extras)}}
+            service.edit_chunk(db, tools, chunk, text, extras)
         elif action in {"enable", "disable"}:
             service.set_chunk_enabled(db, tools, chunk, action == "enable")
         elif action == "delete":
@@ -370,6 +383,7 @@ def _files_page(
         "assistants": store.list_users(db, base["id"]),
         "parsers": service.PARSERS,
         "search_model": model_label(db, base["embedding_model"]),
+        "writes": writes_extras(base),
         "accept": ",".join(parsing.KINDS),
         "max_megabytes": service.MAX_FILE_BYTES // 1024**2,
         "max_upload_megabytes": MAX_UPLOAD_BYTES // 1024**2,
@@ -384,6 +398,9 @@ def _settings_page(request: Request, db: Connection, base: Row, **context: Any) 
         "base": base,
         "parsers": service.PARSERS,
         "pdf_readers": service.PDF_READERS,
+        "writes": writes_extras(base),
+        "chunks": store.count_chunks(db, base["id"]),
+        "free_model": "free" in get_default_models(db).get("llm", ""),
         "search_model": search_model,
     }
     if store.can_change_model(db, base["id"]):
@@ -413,6 +430,7 @@ def _document_page(
     )
     context |= {
         "document": document,
+        "writes": writes_extras(document),
         "chunks": chunks,
         "total": total,
         "q": q.strip(),

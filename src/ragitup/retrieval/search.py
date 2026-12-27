@@ -99,7 +99,7 @@ def search(
 
     def passage(row: Row, meaning: float) -> Passage:
         meaning = min(max(meaning, 0.0), 1.0)
-        keyword = max((keyword_score(words, row["text"]) for words in word_sets), default=0.0)
+        keyword = max((keyword_score(words, row["words"]) for words in word_sets), default=0.0)
         return Passage(
             chunk_id=row["id"],
             point_id=row["point_id"],
@@ -165,6 +165,8 @@ def _current_chunks(
         "WITH entry AS (SELECT id AS chunk_id, point_id FROM chunk"
         " UNION ALL SELECT chunk_id, point_id FROM chunk_part)"
         " SELECT chunk.id, chunk.point_id, chunk.text, document_id, document.name, priority,"
+        # What the answer model wrote for a passage counts like its own words.
+        " concat_ws(E'\\n', chunk.text, keywords, questions, summary) AS words,"
         " array_agg(entry.point_id) AS found"
         " FROM entry JOIN chunk ON chunk.id = chunk_id"
         " JOIN document ON document.id = document_id"

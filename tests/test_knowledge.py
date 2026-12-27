@@ -40,6 +40,8 @@ SETTINGS = {
     "part_size": "0",
     "name_weight": "0",
     "priority": "0",
+    "write_keywords": "0",
+    "write_questions": "0",
 }
 RULES = b"Refunds are paid within 14 days.\nThe office opens at nine."
 
@@ -96,6 +98,8 @@ def test_rename(builder: TestClient) -> None:
         {"part_size": "19"},
         {"name_weight": "51"},
         {"priority": "101"},
+        {"write_keywords": "21"},
+        {"write_questions": "11"},
         {"name": ""},
     ],
 )

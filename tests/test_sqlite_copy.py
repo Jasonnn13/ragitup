@@ -80,6 +80,7 @@ def test_every_value_is_copied(old_file: Path, db: Connection) -> None:
             rows = [dict(row) for row in old.execute(f"SELECT * FROM {table}")]  # noqa: S608
             for row in rows:
                 if table == "chunk":
+                    row |= {"keywords": "", "questions": "", "summary": ""}
                     row["text"] = row["text"].replace("\0", "")
                     row["revision"] = 1  # Newer than the old file.
                 if table == "knowledge_base":
@@ -87,6 +88,7 @@ def test_every_value_is_copied(old_file: Path, db: Connection) -> None:
                     row |= {"skip_page_edges": False, "skip_contents": False}
                     row |= {"tables_apart": False, "table_context": 50}
                     row |= {"name_weight": 0, "priority": 0, "part_size": 0}
+                    row |= {"write_keywords": 0, "write_questions": 0, "write_summary": False}
                 if table == "document":
                     row["pages"] = ""
                 if table == "assistant":

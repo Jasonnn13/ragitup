@@ -220,9 +220,9 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Search better**
 
-- [ ] Search small passages, and give the answer model the larger one around them
-- [ ] File name weight, and priority of a knowledge base
-- [ ] Keyword analysis, and search in other languages
+- [x] Search small passages, and give the answer model the larger one around them
+- [x] File name weight, and priority of a knowledge base
+- [x] Keyword analysis, and search in other languages
 
 **Enrich passages**
 

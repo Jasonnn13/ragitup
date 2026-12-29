@@ -229,10 +229,12 @@ def test_word_file_that_hides_its_real_size_uses_little_memory(tmp_path: Path) -
 
 
 @pytest.mark.parametrize("limit", ["MAX_PAGES", "MAX_CHARACTERS"])
-def test_pdf_with_too_much_content_is_refused(
+def test_file_with_too_much_content_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: str
 ) -> None:
     monkeypatch.setattr(parsing, limit, 0)
+    with pytest.raises(UnreadableFile, match="too long"):
+        read(tmp_path, "pptx", slides_file())
     with pytest.raises(UnreadableFile, match="too long"):
         read(tmp_path, "pdf", pdf_with_text("Refunds take 14 days"))
 
@@ -382,6 +384,14 @@ def test_repeated_parts_of_slides_are_left_out(tmp_path: Path) -> None:
     )
     assert "Book early" in read(tmp_path, "pptx", slides_file())
     assert "Book early" not in read(tmp_path, "pptx", content)
+
+
+def test_slide_listed_twice_is_read_once(tmp_path: Path) -> None:
+    content = changed(
+        slides_file(), "ppt/presentation.xml", r'<p:sldId id="256" (r:id="\w+")/>',
+        r'<p:sldId id="256" \1/><p:sldId id="999" \1/>',
+    )  # fmt: skip
+    assert read(tmp_path, "pptx", content).count("Travel rules") == 1
 
 
 def zip_without_a_document() -> bytes:

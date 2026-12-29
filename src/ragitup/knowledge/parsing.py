@@ -27,6 +27,7 @@ from pptx.shapes.base import BaseShape
 from pptx.shapes.graphfrm import GraphicFrame
 from pptx.shapes.group import GroupShape
 from pptx.table import Table as SlideTable
+from pptx.table import _Cell as SlideCell
 from pypdf import PdfReader
 
 from ragitup.knowledge.layout import LayoutError, read_layout
@@ -376,8 +377,15 @@ def _read_pptx(path: Path) -> Iterator[Block]:
         with tempfile.TemporaryFile() as copy:
             _copy_archive(path, copy, "PowerPoint")
             slides = Presentation(copy).slides
+        if len(slides) > MAX_PAGES:
+            raise UnreadableFile(TOO_LONG)
         tables = 0
+        seen = set()
         for page, slide in enumerate(slides, 1):
+            # A damaged file can list one large slide thousands of times.
+            if slide.part.partname in seen:
+                continue
+            seen.add(slide.part.partname)
             # Like a hidden sheet, a hidden slide must not get into answers unnoticed.
             if slide._element.get("show") in {"0", "false"}:
                 continue
@@ -417,13 +425,14 @@ def _lines(text: str, page: int) -> Iterator[Block]:
 def _slide_table(table: SlideTable, number: int, page: int) -> Iterator[Block]:
     """Return a cell merged over columns once, and a cell merged over rows on each row."""
     above: dict[int, str] = {}
-    for row in table.rows:
+    # python-pptx searches all rows again for each row, and all cells for each cell.
+    for row in table._tbl.tr_lst:
         cells = []
-        for column, cell in enumerate(row.cells):
-            if cell._tc.hMerge:
+        for column, cell in enumerate(row.tc_lst):
+            if cell.hMerge:
                 continue
-            if not cell._tc.vMerge:
-                above[column] = " ".join(cell.text.split())
+            if not cell.vMerge:
+                above[column] = " ".join(SlideCell(cell, table).text.split())
             cells.append((column, above.get(column, "")))
         yield _row(cells, number, page)
 

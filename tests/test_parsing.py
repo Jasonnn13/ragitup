@@ -12,6 +12,7 @@ import docx
 import pytest
 from openpyxl import Workbook
 from pptx import Presentation
+from pptx.opc.constants import RELATIONSHIP_TYPE
 from pptx.util import Inches
 from pypdf import PdfWriter
 
@@ -340,6 +341,23 @@ def test_hidden_excel_columns_are_left_out_but_filtered_rows_are_not(tmp_path: P
     assert text == "Name\tTeam\nAda\tTools\nBob\tSales"
 
 
+def test_damaged_excel_columns_and_repeated_sheets_take_no_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = excel_file({"May": [["Bonn", 1]], "June": [["Oslo", 2]]})
+    twice = changed(content, "xl/_rels/workbook.xml.rels", "sheet2.xml", "sheet1.xml")
+    assert read(tmp_path, "xlsx", twice).count("Bonn") == 1
+    column = '<col min="-999999999999" max="1" hidden="1"/>'
+    sheet = "xl/worksheets/sheet1.xml"
+    hidden = changed(content, sheet, "<sheetData>", f"<cols>{column}</cols><sheetData>")
+    with pytest.raises(UnreadableFile, match="damaged"):
+        read(tmp_path, "xlsx", hidden)
+    monkeypatch.setattr(parsing, "MAX_COLUMNS", 2)
+    many = changed(content, sheet, "<sheetData>", f"<cols>{column * 3}</cols><sheetData>")
+    with pytest.raises(UnreadableFile, match="too long"):
+        read(tmp_path, "xlsx", many)
+
+
 def test_empty_excel_cells_count_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     content = excel_file({"May": [["Bonn"]], "June": [["Oslo"]]})
     content = changed(content, "xl/worksheets/sheet2.xml", 'r="A1"', 'r="CV1"')
@@ -385,6 +403,15 @@ def test_repeated_parts_of_slides_are_left_out(tmp_path: Path) -> None:
     )
     assert "Book early" in read(tmp_path, "pptx", slides_file())
     assert "Book early" not in read(tmp_path, "pptx", content)
+
+
+def test_notes_shared_by_slides_are_read_once(tmp_path: Path) -> None:
+    deck = Presentation(io.BytesIO(slides_file()))
+    first, second = deck.slides[0], deck.slides[1]
+    second.part.relate_to(first.notes_slide.part, RELATIONSHIP_TYPE.NOTES_SLIDE)
+    buffer = io.BytesIO()
+    deck.save(buffer)
+    assert read(tmp_path, "pptx", buffer.getvalue()).count("Mention the new form.") == 1
 
 
 def test_slide_listed_twice_is_read_once(tmp_path: Path) -> None:

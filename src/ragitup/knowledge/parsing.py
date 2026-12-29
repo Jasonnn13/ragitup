@@ -301,7 +301,13 @@ def _read_xlsx(path: Path) -> Iterator[Block]:
                     yield row
 
             # The builder may not know of a hidden sheet, so its text must not get into answers.
-            sheets = [sheet for sheet in book.worksheets if sheet.sheet_state == "visible"]
+            # A damaged file can list one large sheet thousands of times, so each counts once.
+            visible = {
+                sheet._worksheet_path: sheet
+                for sheet in book.worksheets
+                if sheet.sheet_state == "visible"
+            }
+            sheets = list(visible.values())
             for number, sheet in enumerate(sheets, 1):
                 name = " ".join(sheet.title.split()) if len(sheets) > 1 else ""
                 rows = _sheet_rows(rows_of(sheet), _hidden_columns(sheet), number, name)
@@ -321,6 +327,7 @@ def _read_xlsx(path: Path) -> Iterator[Block]:
 def _hidden_columns(sheet: Any) -> set[int]:
     """Return the hidden columns, counted from 0. Hidden rows stay: a filter hides them too."""
     hidden: set[int] = set()
+    ranges = 0
     # openpyxl does not tell this about a sheet that it reads row by row.
     with sheet._get_source() as source:
         for _, element in iterparse(source, events=("start",)):
@@ -328,8 +335,11 @@ def _hidden_columns(sheet: Any) -> set[int]:
             if name == "sheetData":
                 break
             if name == "col" and element.get("hidden") in {"1", "true"}:
-                last = min(int(element.get("max")), MAX_COLUMNS)
-                hidden.update(range(int(element.get("min")) - 1, last))
+                ranges += 1
+                if ranges > MAX_COLUMNS:
+                    raise UnreadableFile(TOO_LONG)
+                first = max(int(element.get("min")), 1)
+                hidden.update(range(first - 1, min(int(element.get("max")), MAX_COLUMNS)))
     return hidden
 
 
@@ -406,7 +416,10 @@ def _read_pptx(path: Path) -> Iterator[Block]:
                     yield from _slide_table(shape.table, tables, page)
                 elif isinstance(shape, Shape) and (title is None or shape != title):
                     yield from _lines(shape.text_frame.text, page)
-            if slide.has_notes_slide and (notes := slide.notes_slide.notes_text_frame):
+            if not slide.has_notes_slide or slide.notes_slide.part.partname in seen:
+                continue
+            seen.add(slide.notes_slide.part.partname)
+            if notes := slide.notes_slide.notes_text_frame:
                 yield from _lines(notes.text, page)
     except UnreadableFile:
         raise

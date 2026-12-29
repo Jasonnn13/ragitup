@@ -114,6 +114,7 @@ def changed(archive: bytes, name: str, pattern: str, new: str) -> bytes:
     """Replace text in one entry of an archive, which must be there."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(io.BytesIO(archive)) as old, zipfile.ZipFile(buffer, "w") as copy:
+        assert name in old.namelist()
         for entry in old.namelist():
             data = old.read(entry)
             if entry == name:
@@ -356,6 +357,19 @@ def test_damaged_excel_columns_and_repeated_sheets_take_no_time(
     many = changed(content, sheet, "<sheetData>", f"<cols>{column * 3}</cols><sheetData>")
     with pytest.raises(UnreadableFile, match="damaged"):
         read(tmp_path, "xlsx", many)
+
+
+def test_excel_file_with_xml_entities_is_refused(tmp_path: Path) -> None:
+    """openpyxl only does this while defusedxml is installed, which Docling brings along."""
+    entity = '<!DOCTYPE x [<!ENTITY a "Bonn">]>'
+    content = changed(
+        excel_file({"Any": [["Oslo", "x"]]}),
+        "xl/worksheets/sheet1.xml",
+        r"^(<\?xml.*?\?>)?",
+        rf"\1{entity}",
+    )
+    with pytest.raises(UnreadableFile, match="damaged"):
+        read(tmp_path, "xlsx", content)
 
 
 def test_empty_excel_cells_count_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

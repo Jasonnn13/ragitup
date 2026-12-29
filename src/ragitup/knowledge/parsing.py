@@ -13,6 +13,8 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from email import message_from_bytes
+from email.header import decode_header
+from email.message import EmailMessage
 from email.policy import default as email_policy
 from pathlib import Path
 from typing import IO, Any
@@ -33,7 +35,13 @@ from pptx.table import _Cell as SlideCell
 from pypdf import PdfReader
 
 from ragitup.knowledge.layout import LayoutError, read_layout
-from ragitup.knowledge.webpage import BrokenWebPage, WebPage, decode_html, read_html
+from ragitup.knowledge.webpage import (
+    BrokenWebPage,
+    WebPage,
+    decode_html,
+    decode_text,
+    read_html,
+)
 
 KINDS = {
     ".pdf": "pdf",
@@ -57,6 +65,8 @@ MAX_COLUMNS = 16_384
 MAX_ROWS = 1_048_576
 # Empty ones count too, because each one takes time.
 MAX_CELLS = 50_000_000
+# An email to thousands of people has a very long header.
+MAX_HEADER = 10_000
 TOO_LONG = "This file is too long. Split it into smaller files."
 
 
@@ -524,25 +534,61 @@ def _page_blocks(page: WebPage) -> Iterator[Block]:
         raise UnreadableFile(str(error)) from error
 
 
+class _Header(str):
+    """A header of an email as plain text.
+
+    The headers of the standard library need minutes to understand some very long values.
+    """
+
+    def __new__(cls, name: str, value: str) -> "_Header":
+        return super().__new__(cls, value[:MAX_HEADER])
+
+    @property
+    def content_disposition(self) -> str:
+        return self.partition(";")[0].strip().lower()
+
+
+_EMAIL_POLICY = email_policy.clone(header_factory=_Header)
+
+
+def _header_text(value: str) -> str:
+    """Decode the letters that a header cannot have directly, such as "=?utf-8?q?K=C3=B6ln?="."""
+    # Letters written directly, against the standard, are UTF-8 in almost all emails.
+    value = value.encode(errors="surrogateescape").decode(errors="replace")
+    parts = (
+        part if isinstance(part, str) else decode_text(part, charset or "utf-8")
+        for part, charset in decode_header(value)
+    )
+    return " ".join("".join(parts).split())
+
+
+def _body(message: EmailMessage, kind: str) -> str:
+    part = message.get_body((kind,))
+    data = part.get_payload(decode=True) if part is not None else None
+    if part is None or not isinstance(data, bytes):
+        return ""
+    charset = part.get_content_charset()
+    return decode_text(data, charset) if charset else decode_html(data)
+
+
 def _read_email(path: Path) -> Iterator[Block]:
     """Return the subject, people, date and text of an email, and the names of its attachments."""
     try:
-        message = message_from_bytes(path.read_bytes(), policy=email_policy)
+        message = message_from_bytes(path.read_bytes(), policy=_EMAIL_POLICY)
         if not any(message[name] for name in ("From", "Subject", "Date")):
             raise UnreadableFile("This is not a saved email.")
-        if subject := " ".join(str(message["Subject"] or "").split()):
+        if subject := _header_text(message["Subject"] or ""):
             yield Block(subject + "\n", heading=True, level=1)
         for name in ("From", "To", "Cc", "Date"):
             if message[name]:
-                yield Block(f"{name}: {' '.join(str(message[name]).split())}\n")
+                yield Block(f"{name}: {_header_text(message[name])}\n")
         names = [part.get_filename() for part in message.iter_attachments()]
-        if found := ", ".join(" ".join(name.split()) for name in names if name):
+        if found := ", ".join(_header_text(name) for name in names if name):
             yield Block(f"Attachments: {found}\n")
-        plain, html = (message.get_body((kind,)) for kind in ("plain", "html"))
-        if plain is not None and (text := plain.get_content()).strip():
+        if (text := _body(message, "plain")).strip():
             yield from (Block(line) for line in io.StringIO(text, newline=None))
-        elif html is not None:
-            yield from _page_blocks(_web_page(html.get_content()))
+        else:
+            yield from _page_blocks(_web_page(_body(message, "html")))
     except UnreadableFile:
         raise
     except Exception as error:  # The standard library raises many types for damaged emails

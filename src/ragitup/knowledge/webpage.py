@@ -107,8 +107,13 @@ def decode_html(data: bytes, content_type: str = "") -> str:
     pattern = r"""charset=["']?([\w-]+)"""
     start = data[:2048].decode("latin-1")
     found = re.search(pattern, content_type, re.I) or re.search(pattern, start, re.I)
+    return decode_text(data, found[1] if found else "utf-8")
+
+
+def decode_text(data: bytes, encoding: str) -> str:
+    """Decode text, as UTF-8 if the encoding is not one of the web."""
     try:
-        name = codecs.lookup(found[1]).name if found else "utf-8"
+        name = codecs.lookup(encoding).name
     except LookupError:
         name = "utf-8"
     return data.decode(name if _WEB_ENCODING.fullmatch(name) else "utf-8", errors="replace")

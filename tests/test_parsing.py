@@ -494,6 +494,19 @@ def test_email_with_attachment(tmp_path: Path) -> None:
     assert read(tmp_path, "eml", windows) == text
 
 
+def test_unusual_emails(tmp_path: Path) -> None:
+    raw = (
+        "Subject: =?iso-8859-1?q?K=F6ln?= =?utf-8?b?w7xiZXI=?=\n"
+        "From: Zoë <zoe@example.com>\nContent-Type: text/plain; charset=nope\n\nGrüße"
+    )
+    assert read(tmp_path, "eml", raw.encode()) == "Kölnüber\nFrom: Zoë <zoe@example.com>\nGrüße"
+    # The standard library needs hours for a header like this.
+    long = (
+        b"Subject: Hi\nTo: " + b'"' * 1_000_000 + b"\nContent-Type: text/plain;" + b"a=b;" * 99_999
+    )
+    assert len(read(tmp_path, "eml", long + b"\n\nText")) == len("Hi\nTo: \nText") + 10_000
+
+
 def test_email_that_is_a_web_page(tmp_path: Path) -> None:
     message = email(
         "<title>Mail</title><table><tr><td><h1>Limits</h1><p>120 €</p></td></tr></table>"
@@ -525,7 +538,6 @@ def zip_without_a_document() -> bytes:
         ("xlsx", bytes.fromhex("d0cf11e0a1b11ae1") + b"x", "Excel file is protected"),
         ("html", b"<script>x</script>", "No text was found"),
         ("eml", b"Only some text", "not a saved email"),
-        ("eml", b"Subject: Hi\nContent-Type: text/plain; charset=nope\n\nx", "email is damaged"),
         ("pptx", b"not a slide show", "PowerPoint file is damaged"),
         ("pptx", word_file(), "PowerPoint file is damaged"),
         ("xlsx", excel_file({"Any": []}), "No text was found"),

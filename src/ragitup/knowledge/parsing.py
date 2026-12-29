@@ -12,6 +12,8 @@ import zipfile
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
+from email import message_from_bytes
+from email.policy import default as email_policy
 from pathlib import Path
 from typing import IO, Any
 
@@ -43,6 +45,7 @@ KINDS = {
     ".csv": "csv",
     ".html": "html",
     ".htm": "html",
+    ".eml": "eml",
 }
 MAX_UNPACKED_BYTES = 100 * 1024 * 1024
 MAX_PAGES = 10_000
@@ -129,6 +132,7 @@ def read_blocks(path: Path, kind: str, thorough: bool = False, pages: str = "") 
         "txt": _read_txt,
         "csv": _read_csv,
         "html": _read_html,
+        "eml": _read_email,
     }
     if kind == "pdf":
         chosen = page_ranges(pages) if pages else []
@@ -504,3 +508,28 @@ def _page_blocks(page: WebPage) -> Iterator[Block]:
             yield Block(text, heading=heading, level=line.level, table=line.table, row=line.cells)
     except BrokenWebPage as error:
         raise UnreadableFile(str(error)) from error
+
+
+def _read_email(path: Path) -> Iterator[Block]:
+    """Return the subject, people, date and text of an email, and the names of its attachments."""
+    try:
+        message = message_from_bytes(path.read_bytes(), policy=email_policy)
+        if not any(message[name] for name in ("From", "Subject", "Date")):
+            raise UnreadableFile("This is not a saved email.")
+        if subject := " ".join(str(message["Subject"] or "").split()):
+            yield Block(subject + "\n", heading=True, level=1)
+        for name in ("From", "To", "Cc", "Date"):
+            if message[name]:
+                yield Block(f"{name}: {' '.join(str(message[name]).split())}\n")
+        names = [part.get_filename() for part in message.iter_attachments()]
+        if found := ", ".join(" ".join(name.split()) for name in names if name):
+            yield Block(f"Attachments: {found}\n")
+        plain, html = (message.get_body((kind,)) for kind in ("plain", "html"))
+        if plain is not None and (text := plain.get_content()).strip():
+            yield from (Block(line) for line in io.StringIO(text, newline=None))
+        elif html is not None:
+            yield from _page_blocks(_web_page(html.get_content()))
+    except UnreadableFile:
+        raise
+    except Exception as error:  # The standard library raises many types for damaged emails
+        raise UnreadableFile("This email is damaged and cannot be read.") from error

@@ -26,6 +26,7 @@ from tests.conftest import (
     wait_for_files,
 )
 from tests.test_parsing import (
+    email,
     excel_file,
     pdf,
     pdf_with_text,
@@ -123,6 +124,7 @@ def test_bad_settings_are_refused(builder: TestClient, change: dict[str, str]) -
         ("table.docx", word_file(), "lunch"),
         ("rules.txt", RULES, "refunds"),
         ("limits.xlsx", excel_file({"Limits": [["City", "Hotel"], ["Bonn", 120]]}), "hotel"),
+        ("mail.eml", email().as_bytes(), "limit"),
         ("page.HTM", b"<h1>Refunds</h1><p>are paid within 14 days", "refunds"),
     ],
 )

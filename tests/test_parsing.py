@@ -4,6 +4,7 @@ import tracemalloc
 import zipfile
 import zlib
 from datetime import datetime, time
+from email.message import EmailMessage
 from pathlib import Path
 from typing import Any
 
@@ -435,6 +436,44 @@ def test_web_page_with_too_many_cells_is_refused(
         read(tmp_path, "html", b"<p>x" * 1_000)
 
 
+def email(html: str = "") -> EmailMessage:
+    message = EmailMessage()
+    message["Subject"] = "Hotel in Köln"
+    message["From"] = "Ada <ada@example.com>"
+    message["To"] = "team@example.com"
+    message["Date"] = "Fri, 01 May 2026 09:30:00 +0200"
+    if html:
+        message.set_content(html, subtype="html")
+    else:
+        message.set_content("Hello,\n\nthe limit is 120 €.\n")
+    return message
+
+
+HEADERS = """Hotel in Köln
+From: Ada <ada@example.com>
+To: team@example.com
+Date: Fri, 01 May 2026 09:30:00 +0200
+"""
+
+
+def test_email_with_attachment(tmp_path: Path) -> None:
+    message = email()
+    message.add_alternative("<p>Not this one</p>", subtype="html")
+    message.add_attachment(b"secret", maintype="application", subtype="pdf", filename="Plan.pdf")
+    text = HEADERS + "Attachments: Plan.pdf\nHello,\n\nthe limit is 120 €."
+    assert read(tmp_path, "eml", message.as_bytes()) == text
+    # Mail programs save the lines with the ends that Windows uses.
+    windows = message.as_bytes().replace(b"\n", b"\r\n")
+    assert read(tmp_path, "eml", windows) == text
+
+
+def test_email_that_is_a_web_page(tmp_path: Path) -> None:
+    message = email(
+        "<title>Mail</title><table><tr><td><h1>Limits</h1><p>120 €</p></td></tr></table>"
+    )
+    assert read(tmp_path, "eml", message.as_bytes()) == HEADERS + "Limits\n120 €"
+
+
 def zip_without_a_document() -> bytes:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
@@ -458,6 +497,8 @@ def zip_without_a_document() -> bytes:
         ("xlsx", zip_without_a_document(), "Excel file is damaged"),
         ("xlsx", bytes.fromhex("d0cf11e0a1b11ae1") + b"x", "Excel file is protected"),
         ("html", b"<script>x</script>", "No text was found"),
+        ("eml", b"Only some text", "not a saved email"),
+        ("eml", b"Subject: Hi\nContent-Type: text/plain; charset=nope\n\nx", "email is damaged"),
         ("pptx", b"not a slide show", "PowerPoint file is damaged"),
         ("pptx", word_file(), "PowerPoint file is damaged"),
         ("xlsx", excel_file({"Any": []}), "No text was found"),

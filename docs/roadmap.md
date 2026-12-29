@@ -4,19 +4,19 @@
 
 Phases 1 to 5 make up the first version: one complete path from content to a published assistant. The [open tests](#open-tests) need real accounts or people. The reasons behind the project are in [IDEA.md](../IDEA.md).
 
-| Phase | Result | Status |
-| --- | --- | --- |
-| 1. Foundation | An admin signs in and connects OpenRouter | Done, except for open tests |
-| 2. Knowledge | Uploaded files become searchable passages | Done, except for open tests |
-| 3. Assistants | An assistant answers with sources | Done, except for open tests |
-| 4. Publishing | The assistant works in a web page and in Discord | Done, except for open tests |
-| 5. Data sources | Content syncs from a website and Notion | Done, except for open tests |
-| 6. More models | Any common model provider works, and answers can be followed in Langfuse | Done, except for open tests |
-| 7. Quality and upkeep | A builder can measure answers, find out why one is bad, and keep the data tidy and safe | Done, except for open tests |
-| 8. Better answers | Documents are split along their own structure, and search finds the right passage more often | Current |
-| 9. More content | More file types and data sources | |
-| 10. People and API | Several people build together, and other programs can ask questions | |
-| 11. Channels and extras | More places to chat and more ways to answer | |
+| Phase                   | Result                                                                                       | Status                      |
+| ----------------------- | -------------------------------------------------------------------------------------------- | --------------------------- |
+| 1. Foundation           | An admin signs in and connects OpenRouter                                                    | Done, except for open tests |
+| 2. Knowledge            | Uploaded files become searchable passages                                                    | Done, except for open tests |
+| 3. Assistants           | An assistant answers with sources                                                            | Done, except for open tests |
+| 4. Publishing           | The assistant works in a web page and in Discord                                             | Done, except for open tests |
+| 5. Data sources         | Content syncs from a website and Notion                                                      | Done, except for open tests |
+| 6. More models          | Any common model provider works, and answers can be followed in Langfuse                     | Done, except for open tests |
+| 7. Quality and upkeep   | A builder can measure answers, find out why one is bad, and keep the data tidy and safe      | Done, except for open tests |
+| 8. Better answers       | Documents are split along their own structure, and search finds the right passage more often | Current                     |
+| 9. More content         | More file types and data sources                                                             |                             |
+| 10. People and API      | Several people build together, and other programs can ask questions                          |                             |
+| 11. Channels and extras | More places to chat and more ways to answer                                                  |                             |
 
 A phase starts only when the previous one meets its exit criteria and the project owner agrees. The owner agreed to start phases 6 to 8 with these tests open.
 
@@ -26,7 +26,7 @@ A phase starts only when the previous one meets its exit criteria and the projec
 - [ ] Phase 3: someone who has not seen the app builds an assistant in under 30 minutes
 - [ ] Phase 4: use a real Discord bot
 - [ ] Phase 5: sync a real Notion workspace
-- [x] Phase 6: use a second hosted provider. Google Gemini answered questions about a real PDF correctly, with sources
+- [X] Phase 6: use a second hosted provider. Google Gemini answered questions about a real PDF correctly, with sources
 - [ ] Phase 6: use a local model server
 - [ ] Phase 6: send a question to a real Langfuse project
 - [ ] Phase 7: let a real model judge test answers
@@ -35,19 +35,19 @@ A phase starts only when the previous one meets its exit criteria and the projec
 
 Requested by the project owner during phase 7 and done before the rest of that phase ([0023](decisions/0023-explanations-in-the-margin.md)).
 
-- [x] One layout for the dashboard, the web page and the website chat, in light and dark, on a computer and a phone
-- [x] Sources beside their answer, and highlighted when someone points at their number
-- [x] Overview: ask any assistant, and see failed files, disliked answers and unanswered questions
-- [x] Tests: a table of questions and runs
+- [X] One layout for the dashboard, the web page and the website chat, in light and dark, on a computer and a phone
+- [X] Sources beside their answer, and highlighted when someone points at their number
+- [X] Overview: ask any assistant, and see failed files, disliked answers and unanswered questions
+- [X] Tests: a table of questions and runs
 
 ## New storage
 
 Requested by the project owner during phase 7. The rest of that phase waits for it, so nothing is written for SQLite and then ported.
 
-- [x] PostgreSQL instead of SQLite for accounts, settings, passages, conversations and tests ([0024](decisions/0024-postgresql-for-app-data.md))
-- [x] A bucket in SeaweedFS instead of a folder for uploaded files and synced pages ([0025](decisions/0025-seaweedfs-for-files.md))
-- [x] Copy the database of an existing installation, so saved API keys keep working
-- [x] Copy the files of an existing installation into the bucket
+- [X] PostgreSQL instead of SQLite for accounts, settings, passages, conversations and tests ([0024](decisions/0024-postgresql-for-app-data.md))
+- [X] A bucket in SeaweedFS instead of a folder for uploaded files and synced pages ([0025](decisions/0025-seaweedfs-for-files.md))
+- [X] Copy the database of an existing installation, so saved API keys keep working
+- [X] Copy the files of an existing installation into the bucket
 
 **Exit criteria**
 
@@ -59,17 +59,17 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Goal:** the app runs on one machine, and an admin can sign in and connect a model provider.
 
-- [x] Set up the Python project with formatting, linting, type checks and tests
-- [x] Add a `Dockerfile` and `docker-compose.yml` that start the app and Qdrant with `docker compose up`
-- [x] Keep data in Docker volumes, and create the encryption key on first start if none is set
-- [x] Apply versioned database migrations on start
-- [x] Create the admin account on first start, then sign in and out
-- [x] Build the dashboard layout and navigation
-- [x] Add an OpenRouter connection: name, API key, connection test
-- [x] Store credentials encrypted
-- [x] Choose the default LLM, embedding and rerank models from OpenRouter's lists, free ones first, and try them
-- [x] Write `README.md`
-- [x] Add `.env.example`
+- [X] Set up the Python project with formatting, linting, type checks and tests
+- [X] Add a `Dockerfile` and `docker-compose.yml` that start the app and Qdrant with `docker compose up`
+- [X] Keep data in Docker volumes, and create the encryption key on first start if none is set
+- [X] Apply versioned database migrations on start
+- [X] Create the admin account on first start, then sign in and out
+- [X] Build the dashboard layout and navigation
+- [X] Add an OpenRouter connection: name, API key, connection test
+- [X] Store credentials encrypted
+- [X] Choose the default LLM, embedding and rerank models from OpenRouter's lists, free ones first, and try them
+- [X] Write `README.md`
+- [X] Add `.env.example`
 
 **Exit criteria**
 
@@ -84,16 +84,16 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Goal:** a builder uploads files and can see what the assistant will find in them.
 
-- [x] Create, rename and delete knowledge bases
-- [x] Upload PDF (with a text layer), Word, plain text, Markdown and CSV files
-- [x] Process files in the background, with a status and a readable error for each file
-- [x] Choose how files are split when creating a knowledge base
-- [x] General chunking: size, overlap and delimiters
-- [x] Q&A parsing: one chunk for each question and answer
-- [x] Embed chunks and index them in Qdrant for vector and keyword search
-- [x] View, search, edit, add, enable, disable and delete chunks
-- [x] Hybrid search: similarity threshold, keyword weight, rerank candidates, Top N and rerank model
-- [x] Retrieval test screen showing passages and scores
+- [X] Create, rename and delete knowledge bases
+- [X] Upload PDF (with a text layer), Word, plain text, Markdown and CSV files
+- [X] Process files in the background, with a status and a readable error for each file
+- [X] Choose how files are split when creating a knowledge base
+- [X] General chunking: size, overlap and delimiters
+- [X] Q&A parsing: one chunk for each question and answer
+- [X] Embed chunks and index them in Qdrant for vector and keyword search
+- [X] View, search, edit, add, enable, disable and delete chunks
+- [X] Hybrid search: similarity threshold, keyword weight, rerank candidates, Top N and rerank model
+- [X] Retrieval test screen showing passages and scores
 
 **Exit criteria**
 
@@ -107,14 +107,14 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Goal:** a builder creates an assistant that answers from chosen knowledge and shows its sources.
 
-- [x] Create, edit and delete assistants: name, avatar, description, greeting, knowledge bases and LLM
-- [x] Simple form for purpose and tone, with every other setting under "Advanced"
-- [x] Model settings: temperature, top P, presence penalty and frequency penalty
-- [x] Answer settings: system prompt, prompt variables, reply when nothing is found, show citations
-- [x] Retrieval settings for each assistant
-- [x] Multi-turn optimization
-- [x] Test chat with streamed answers and clickable citations
-- [x] Save conversations and mark unanswered questions
+- [X] Create, edit and delete assistants: name, avatar, description, greeting, knowledge bases and LLM
+- [X] Simple form for purpose and tone, with every other setting under "Advanced"
+- [X] Model settings: temperature, top P, presence penalty and frequency penalty
+- [X] Answer settings: system prompt, prompt variables, reply when nothing is found, show citations
+- [X] Retrieval settings for each assistant
+- [X] Multi-turn optimization
+- [X] Test chat with streamed answers and clickable citations
+- [X] Save conversations and mark unanswered questions
 
 **Exit criteria**
 
@@ -128,13 +128,13 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Goal:** people use the assistant outside the dashboard.
 
-- [x] Decide how embedded users are identified ([0014](decisions/0014-private-network-for-embedded-users.md))
-- [x] Publish and unpublish an assistant, unpublished by default
-- [x] Full-page chat and floating widget, with a copyable snippet
-- [x] Widget style, theme and allowed domains, with a live preview
-- [x] Request limit for each assistant
-- [x] Discord channel: bot token, assigned assistant and connection status
-- [x] List of questions asked, with a filter for unanswered ones
+- [X] Decide how embedded users are identified ([0014](decisions/0014-private-network-for-embedded-users.md))
+- [X] Publish and unpublish an assistant, unpublished by default
+- [X] Full-page chat and floating widget, with a copyable snippet
+- [X] Widget style, theme and allowed domains, with a live preview
+- [X] Request limit for each assistant
+- [X] Discord channel: bot token, assigned assistant and connection status
+- [X] List of questions asked, with a filter for unanswered ones
 
 **Exit criteria**
 
@@ -148,12 +148,12 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Goal:** knowledge stays up to date without manual uploads.
 
-- [x] Data source connections: credentials, scope, refresh interval, connection test
-- [x] Sitemap source
-- [x] Notion source
-- [x] Add a source to a knowledge base ([0015](decisions/0015-source-belongs-to-one-knowledge-base.md)), with automatic processing on or off
-- [x] Scheduled sync, "sync now" and a sync log
-- [x] Remove content that was deleted at the source, as an option ([0016](decisions/0016-when-a-sync-removes-pages.md))
+- [X] Data source connections: credentials, scope, refresh interval, connection test
+- [X] Sitemap source
+- [X] Notion source
+- [X] Add a source to a knowledge base ([0015](decisions/0015-source-belongs-to-one-knowledge-base.md)), with automatic processing on or off
+- [X] Scheduled sync, "sync now" and a sync log
+- [X] Remove content that was deleted at the source, as an option ([0016](decisions/0016-when-a-sync-removes-pages.md))
 
 **Exit criteria**
 
@@ -165,14 +165,14 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Goal:** builders use the model providers they already have, and can see what happens in each answer.
 
-- [x] Connect several providers from a list: name, API key, address, connection test ([0018](decisions/0018-model-providers-over-http.md))
-- [x] OpenRouter, OpenAI, Anthropic, Google Gemini, Mistral, Cohere, DeepSeek, Groq, Voyage AI, Jina AI, Ollama, LM Studio, vLLM and other OpenAI-compatible services
-- [x] Show a saved key only masked
-- [x] Choose default models across all connections ([0019](decisions/0019-models-named-with-their-connection.md))
-- [x] Add a model that a provider does not list
-- [x] Change the search model of a knowledge base that has no passages yet ([0021](decisions/0021-search-model-changes-while-empty.md))
-- [x] Langfuse: host, keys and connection test ([0020](decisions/0020-langfuse-over-opentelemetry.md))
-- [x] Langfuse: send the passages, answer, models and times of each question
+- [X] Connect several providers from a list: name, API key, address, connection test ([0018](decisions/0018-model-providers-over-http.md))
+- [X] OpenRouter, OpenAI, Anthropic, Google Gemini, Mistral, Cohere, DeepSeek, Groq, Voyage AI, Jina AI, Ollama, LM Studio, vLLM and other OpenAI-compatible services
+- [X] Show a saved key only masked
+- [X] Choose default models across all connections ([0019](decisions/0019-models-named-with-their-connection.md))
+- [X] Add a model that a provider does not list
+- [X] Change the search model of a knowledge base that has no passages yet ([0021](decisions/0021-search-model-changes-while-empty.md))
+- [X] Langfuse: host, keys and connection test ([0020](decisions/0020-langfuse-over-opentelemetry.md))
+- [X] Langfuse: send the passages, answer, models and times of each question
 
 **Exit criteria**
 
@@ -186,14 +186,14 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Goal:** a builder can measure how good the answers are, find out why one is bad, and keep the data tidy and safe.
 
-- [x] Thumbs up and down in the test chat and on web pages, and a list of disliked answers
-- [x] Test questions with the expected answer and file, also from a question that was really asked
-- [x] Run all tests and score them: was the right file found, and is the answer correct ([0022](decisions/0022-answer-model-judges-tests.md))
-- [x] Compare the last 10 runs, and show the number of model requests before a run
-- [x] Explain step by step why an answer is bad, and suggest a fix ([0026](decisions/0026-explain-from-the-recorded-search.md))
-- [x] Delete one conversation, all of them, or automatically after a number of days ([0028](decisions/0028-delete-by-last-question.md))
-- [x] Back up and restore the database, files and search index in one file ([0027](decisions/0027-own-backup-file.md))
-- [x] Copy the database before an update changes it
+- [X] Thumbs up and down in the test chat and on web pages, and a list of disliked answers
+- [X] Test questions with the expected answer and file, also from a question that was really asked
+- [X] Run all tests and score them: was the right file found, and is the answer correct ([0022](decisions/0022-answer-model-judges-tests.md))
+- [X] Compare the last 10 runs, and show the number of model requests before a run
+- [X] Explain step by step why an answer is bad, and suggest a fix ([0026](decisions/0026-explain-from-the-recorded-search.md))
+- [X] Delete one conversation, all of them, or automatically after a number of days ([0028](decisions/0028-delete-by-last-question.md))
+- [X] Back up and restore the database, files and search index in one file ([0027](decisions/0027-own-backup-file.md))
+- [X] Copy the database before an update changes it
 
 **Exit criteria**
 
@@ -207,26 +207,26 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Split by structure**
 
-- [x] Thorough PDF reader that recognizes headings, columns and tables, next to the fast one
-- [x] Split by heading, for manuals, papers, books and laws, with the headings above each passage
-- [x] One passage for each table row, with the column names
-- [x] One passage for each PDF page, for slides
-- [x] The whole file as one passage
+- [X] Thorough PDF reader that recognizes headings, columns and tables, next to the fast one
+- [X] Split by heading, for manuals, papers, books and laws, with the headings above each passage
+- [X] One passage for each table row, with the column names
+- [X] One passage for each PDF page, for slides
+- [X] The whole file as one passage
 
 **Read files better**
 
-- [x] Tables as separate passages, with some of the text around them
-- [x] PDF options: remove repeated headers and footers, remove the table of contents, page range
+- [X] Tables as separate passages, with some of the text around them
+- [X] PDF options: remove repeated headers and footers, remove the table of contents, page range
 
 **Search better**
 
-- [x] Search small passages, and give the answer model the larger one around them
-- [x] File name weight, and priority of a knowledge base
-- [x] Keyword analysis, and search in other languages
+- [X] Search small passages, and give the answer model the larger one around them
+- [X] File name weight, and priority of a knowledge base
+- [X] Keyword analysis, and search in other languages
 
 **Enrich passages**
 
-- [x] Keywords, questions and summaries written by the answer model, off by default, with the number of requests shown first ([0034](decisions/0034-write-extras-in-one-request.md))
+- [X] Keywords, questions and summaries written by the answer model, off by default, with the number of requests shown first ([0034](decisions/0034-write-extras-in-one-request.md))
 
 **Exit criteria**
 

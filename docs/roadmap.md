@@ -22,7 +22,7 @@ A phase starts only when the previous one meets its exit criteria and the projec
 
 ### Open tests
 
-- [ ] Phases 1 to 3: use the app with a real OpenRouter key
+- [X] Phases 1 to 3: use the app with a real OpenRouter key
 - [ ] Phase 3: someone who has not seen the app builds an assistant in under 30 minutes
 - [ ] Phase 4: use a real Discord bot
 - [ ] Phase 5: sync a real Notion workspace

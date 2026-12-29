@@ -11,17 +11,26 @@ import tempfile
 import zipfile
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
-from typing import IO
+from typing import IO, Any
 
 import docx
 from docx.table import Table, _Cell
 from docx.text.paragraph import Paragraph
+from openpyxl import load_workbook
 from pypdf import PdfReader
 
 from ragitup.knowledge.layout import LayoutError, read_layout
 
-KINDS = {".pdf": "pdf", ".docx": "docx", ".txt": "txt", ".md": "txt", ".csv": "csv"}
+KINDS = {
+    ".pdf": "pdf",
+    ".docx": "docx",
+    ".xlsx": "xlsx",
+    ".txt": "txt",
+    ".md": "txt",
+    ".csv": "csv",
+}
 MAX_UNPACKED_BYTES = 100 * 1024 * 1024
 MAX_PAGES = 10_000
 MAX_CHARACTERS = 50_000_000
@@ -29,6 +38,7 @@ MAX_CHARACTERS = 50_000_000
 MAX_BLOCKS = 2_000_000
 # As many as Excel allows.
 MAX_COLUMNS = 16_384
+MAX_ROWS = 1_048_576
 TOO_LONG = "This file is too long. Split it into smaller files."
 
 
@@ -52,6 +62,8 @@ class Block:
     row: tuple[tuple[int, str], ...] = ()
     # Part of a table of contents, according to the file or the layout.
     contents: bool = False
+    # The name of the sheet, if the file has several.
+    sheet: str = ""
 
     @property
     def cells(self) -> tuple[tuple[int, str], ...]:
@@ -95,7 +107,7 @@ def read_blocks(path: Path, kind: str, thorough: bool = False, pages: str = "") 
     """
     if path.stat().st_size == 0:
         raise UnreadableFile("This file is empty.")
-    readers = {"docx": _read_docx, "txt": _read_txt, "csv": _read_csv}
+    readers = {"docx": _read_docx, "xlsx": _read_xlsx, "txt": _read_txt, "csv": _read_csv}
     if kind == "pdf":
         chosen = page_ranges(pages) if pages else []
         found = (_read_pdf_thoroughly if thorough else _read_pdf)(path, chosen)
@@ -171,7 +183,7 @@ def _read_pdf(path: Path, chosen: list[range]) -> Iterator[Block]:
 def _read_docx(path: Path) -> Iterator[Block]:
     try:
         with tempfile.TemporaryFile() as copy:
-            _copy_archive(path, copy)
+            _copy_archive(path, copy, "Word")
             document = docx.Document(copy)
         tables = 0
         for block in document.iter_inner_content():
@@ -202,19 +214,25 @@ def _heading_level(paragraph: Paragraph) -> int:
     return 0
 
 
-def _copy_archive(path: Path, target: IO[bytes]) -> None:
+def _copy_archive(path: Path, target: IO[bytes], program: str) -> None:
     """Copy an archive, unpacking no more of each entry than the size it states.
 
-    python-docx unpacks an entry completely, even if it is much larger than it claims to be.
+    The libraries unpack an entry completely, even if it is much larger than it claims to be.
     """
+    with path.open("rb") as file:
+        if file.read(8) == bytes.fromhex("d0cf11e0a1b11ae1"):
+            raise UnreadableFile(
+                f"This {program} file is protected with a password or has an old format. Save it"
+                " again without a password."
+            )
     with zipfile.ZipFile(path) as archive, zipfile.ZipFile(target, "w") as copy:
         entries = archive.infolist()
         if sum(entry.file_size for entry in entries) > MAX_UNPACKED_BYTES:
-            raise UnreadableFile("This Word file is too large once unpacked.")
+            raise UnreadableFile(f"This {program} file is too large once unpacked.")
         for entry in entries:
             # Python cannot limit how much it unpacks at once for the other methods.
             if entry.compress_type not in {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED}:
-                raise UnreadableFile("This Word file is packed in an unusual way.")
+                raise UnreadableFile(f"This {program} file is packed in an unusual way.")
             with archive.open(entry) as source, copy.open(entry.filename, "w") as part:
                 shutil.copyfileobj(source, part)
 
@@ -235,6 +253,78 @@ def _read_table(table: Table, number: int) -> Iterator[Block]:
             cells.append((column, text))
             column += cell.grid_span
         yield _row(cells, number)
+
+
+def _read_xlsx(path: Path) -> Iterator[Block]:
+    """Return the rows of each visible sheet, under the name of the sheet if there are several."""
+    try:
+        with tempfile.TemporaryFile() as copy:
+            _copy_archive(path, copy, "Excel")
+            # shortcut: without its limits, a merged cell counts only for its first column; read
+            # the whole sheet into memory if the names of merged columns are needed
+            book = load_workbook(copy, read_only=True, data_only=True)
+            # The builder may not know of a hidden sheet, so its text must not get into answers.
+            sheets = [sheet for sheet in book.worksheets if sheet.sheet_state == "visible"]
+            for number, sheet in enumerate(sheets, 1):
+                name = " ".join(sheet.title.split()) if len(sheets) > 1 else ""
+                rows = _sheet_rows(sheet, number, name)
+                first = next(rows, None)
+                if first and name:
+                    yield Block(name + "\n", heading=True, level=1, sheet=name)
+                if first:
+                    yield first
+                yield from rows
+            book.close()
+    except UnreadableFile:
+        raise
+    except Exception as error:  # openpyxl raises many different types for damaged files
+        raise UnreadableFile("This Excel file is damaged and cannot be read.") from error
+
+
+def _sheet_rows(sheet: Any, table: int, name: str) -> Iterator[Block]:
+    """Return the rows with text. Single cells above the column names are a title, not a row."""
+    sheet.reset_dimensions()  # Some programs write a wrong size, which would hide rows.
+    above: list[str] = []
+    length = 0  # Many cells can share one long text, so what is kept needs a limit too.
+    start = -1  # Where the table begins. Many people leave the first column empty.
+    for row in sheet.iter_rows(max_row=MAX_ROWS):
+        cells = within_limit(map(_cell_text, row))
+        while cells and not cells[-1]:
+            cells.pop()
+        if len(cells) > MAX_COLUMNS:
+            raise UnreadableFile(f"This table has more than {MAX_COLUMNS:,} columns.")
+        if not cells:
+            continue
+        if start < 0 and sum(map(bool, cells)) == 1:
+            length += len(cells[-1])
+            if length > MAX_CHARACTERS:
+                raise UnreadableFile(TOO_LONG)
+            above.append(cells[-1] + "\n")
+            continue
+        if start < 0:
+            start = next(column for column, text in enumerate(cells) if text)
+            yield from (Block(title, sheet=name) for title in above)
+        shown = cells if any(cells[:start]) else cells[start:]
+        # Only a table that begins further right needs to say the columns.
+        columns = tuple(enumerate(cells)) if start else ()
+        yield Block("\t".join(shown) + "\n", table=table, row=columns, sheet=name)
+    if start < 0:  # A list with a single column.
+        yield from (Block(text, table=table, sheet=name) for text in above)
+
+
+def _cell_text(cell: Any) -> str:
+    """Return the value of a cell much like Excel shows it."""
+    value = cell.value
+    if value is None:
+        return ""
+    if isinstance(value, datetime):
+        return value.isoformat(" ").removesuffix(" 00:00:00")
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        # Quoted text in a number format is only written behind the number.
+        if "%" in re.sub(r'"[^"]*"', "", cell.number_format or ""):
+            return f"{value * 100:.15g}%"
+        return str(value) if isinstance(value, int) else f"{value:.15g}"
+    return " ".join(str(value).split())
 
 
 def _read_txt(path: Path) -> Iterator[Block]:

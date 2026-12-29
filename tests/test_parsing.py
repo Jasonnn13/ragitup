@@ -1,12 +1,15 @@
 import io
+import re
 import tracemalloc
 import zipfile
 import zlib
+from datetime import datetime, time
 from pathlib import Path
 from typing import Any
 
 import docx
 import pytest
+from openpyxl import Workbook
 from pypdf import PdfWriter
 
 from ragitup.knowledge import parsing
@@ -65,6 +68,32 @@ def word_file() -> bytes:
     document.add_paragraph("After the table.")
     buffer = io.BytesIO()
     document.save(buffer)
+    return buffer.getvalue()
+
+
+def excel_file(sheets: dict[str, list[list[Any]]]) -> bytes:
+    book = Workbook()
+    book.remove(book.worksheets[0])
+    for name, rows in sheets.items():
+        sheet = book.create_sheet(name)
+        for row in rows:
+            sheet.append(row)
+    buffer = io.BytesIO()
+    book.save(buffer)
+    return buffer.getvalue()
+
+
+def changed(archive: bytes, name: str, pattern: str, new: str) -> bytes:
+    """Replace text in one entry of an archive, which must be there."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(archive)) as old, zipfile.ZipFile(buffer, "w") as copy:
+        for entry in old.namelist():
+            data = old.read(entry)
+            if entry == name:
+                text, count = re.subn(pattern, new, data.decode())
+                assert count
+                data = text.encode()
+            copy.writestr(entry, data)
     return buffer.getvalue()
 
 
@@ -209,6 +238,82 @@ def test_csv_keeps_rows_together(tmp_path: Path, content: str, text: str) -> Non
     assert read(tmp_path, "csv", content.encode()) == text
 
 
+def test_excel_values_look_like_in_excel(tmp_path: Path) -> None:
+    book = Workbook()
+    sheet = book.worksheets[0]
+    sheet.append(["Day", "Start", "Share", "Price", "Id", "Open", "Note", "Sum"])
+    values = [
+        datetime(2026, 5, 1),
+        time(9, 30),
+        0.255,
+        0.1 + 0.2,
+        123456789012345,
+        True,
+        "a\nb",
+        "=1+1",
+    ]
+    sheet.append(values)
+    sheet["C2"].number_format = "0.0%"
+    sheet["D2"].number_format = '0.0" % of all"'
+    sheet.append([datetime(2026, 5, 1, 14, 30)])
+    buffer = io.BytesIO()
+    book.save(buffer)
+    # Excel saves the result of a formula next to it.
+    content = changed(buffer.getvalue(), "xl/worksheets/sheet1.xml", r"<v ?/>|<v></v>", "<v>2</v>")
+    assert read(tmp_path, "xlsx", content).splitlines()[1:] == [
+        "2026-05-01\t09:30:00\t25.5%\t0.3\t123456789012345\tTrue\ta b\t2",
+        "2026-05-01 14:30:00",
+    ]
+
+
+def test_excel_title_empty_rows_and_empty_first_column(tmp_path: Path) -> None:
+    rows: list[list[Any]] = [
+        [None, "Limits 2026"],
+        [],
+        [None, "City", "Hotel"],
+        [],
+        [None, "Bonn", 120],
+        ["x", "y"],
+    ]
+    content = excel_file({"Any": rows})
+    # Some programs write a size that is too small.
+    content = changed(content, "xl/worksheets/sheet1.xml", 'ref="[^"]+"', 'ref="A1"')
+    path = tmp_path / "file"
+    path.write_bytes(content)
+    blocks = read_blocks(path, "xlsx")
+    assert [block.text for block in blocks] == [
+        "Limits 2026\n", "City\tHotel\n", "Bonn\t120\n", "x\ty\n",
+    ]  # fmt: skip
+    assert [block.table for block in blocks] == [0, 1, 1, 1]
+    assert blocks[2].cells == ((0, ""), (1, "Bonn"), (2, "120"))
+
+
+def test_excel_sheets_are_named_and_hidden_ones_left_out(tmp_path: Path) -> None:
+    content = excel_file({"May": [["Bonn", 1]], "Empty": [], "Cities": [["Oslo"]], "Pay": [["x"]]})
+    hidden = changed(
+        content,
+        "xl/workbook.xml",
+        'name="Pay"([^/]*)state="visible"',
+        r'name="Pay"\1state="hidden"',
+    )
+    assert read(tmp_path, "xlsx", hidden) == "May\nBonn\t1\nCities\nOslo"
+
+
+def test_excel_rows_far_below_the_last_possible_one_are_not_waited_for(tmp_path: Path) -> None:
+    content = excel_file({"Any": [["Bonn", 1], ["Oslo", 2]]})
+    content = changed(content, "xl/worksheets/sheet1.xml", 'r="2"', 'r="999999999999"')
+    assert read(tmp_path, "xlsx", content) == "Bonn\t1"
+
+
+@pytest.mark.parametrize("columns", [1, 2])
+def test_excel_text_shared_by_many_cells_is_limited(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, columns: int
+) -> None:
+    monkeypatch.setattr(parsing, "MAX_CHARACTERS", 5_000)
+    with pytest.raises(UnreadableFile, match="too long"):
+        read(tmp_path, "xlsx", excel_file({"Any": [["x" * 1000] * columns] * 10}))
+
+
 def zip_without_a_document() -> bytes:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
@@ -227,6 +332,12 @@ def zip_without_a_document() -> bytes:
         ("pdf", pdf_without_text("secret"), "protected with a password"),
         ("docx", b"not a word file", "Word file is damaged"),
         ("docx", zip_without_a_document(), "Word file is damaged"),
+        ("docx", bytes.fromhex("d0cf11e0a1b11ae1") + b"x", "Word file is protected"),
+        ("xlsx", b"not an excel file", "Excel file is damaged"),
+        ("xlsx", zip_without_a_document(), "Excel file is damaged"),
+        ("xlsx", bytes.fromhex("d0cf11e0a1b11ae1") + b"x", "Excel file is protected"),
+        ("xlsx", excel_file({"Any": []}), "No text was found"),
+        ("xlsx", excel_file({"Any": [["x"] * 16_385]}), "more than 16,384 columns"),
         ("txt", b"\x00\x01\x02", "not a plain text file"),
         ("csv", b'"' + b"x" * 200_000, "CSV file is damaged"),
         ("csv", b"City\nBonn" + b"," * 16_384, "more than 16,384 columns"),

@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current phase: 8, Better answers.** Status: in progress. The stack is described in [architecture.md](architecture.md).
+**Current phase: 9, More content.** Status: in progress. The stack is described in [architecture.md](architecture.md).
 
 Phases 1 to 5 make up the first version: one complete path from content to a published assistant. The [open tests](#open-tests) need real accounts or people. The reasons behind the project are in [IDEA.md](../IDEA.md).
 
@@ -13,12 +13,12 @@ Phases 1 to 5 make up the first version: one complete path from content to a pub
 | 5. Data sources         | Content syncs from a website and Notion                                                      | Done, except for open tests |
 | 6. More models          | Any common model provider works, and answers can be followed in Langfuse                     | Done, except for open tests |
 | 7. Quality and upkeep   | A builder can measure answers, find out why one is bad, and keep the data tidy and safe      | Done, except for open tests |
-| 8. Better answers       | Documents are split along their own structure, and search finds the right passage more often | Current                     |
-| 9. More content         | More file types and data sources                                                             |                             |
+| 8. Better answers       | Documents are split along their own structure, and search finds the right passage more often | Done, except for open tests |
+| 9. More content         | More file types and data sources                                                             | Current                     |
 | 10. People and API      | Several people build together, and other programs can ask questions                          |                             |
 | 11. Channels and extras | More places to chat and more ways to answer                                                  |                             |
 
-A phase starts only when the previous one meets its exit criteria and the project owner agrees. The owner agreed to start phases 6 to 8 with these tests open.
+A phase starts only when the previous one meets its exit criteria and the project owner agrees. The owner agreed to start phases 6 to 9 with these tests open.
 
 ### Open tests
 
@@ -30,6 +30,7 @@ A phase starts only when the previous one meets its exit criteria and the projec
 - [ ] Phase 6: use a local model server
 - [ ] Phase 6: send a question to a real Langfuse project
 - [ ] Phase 7: let a real model judge test answers
+- [ ] Phase 8: search with the new settings, and write keywords, questions and summaries, with real models
 
 ## New design
 
@@ -235,11 +236,49 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 - A two-column PDF is read in the right order, and a row of a long table keeps its column names.
 - After the update, existing knowledge bases give the same search results.
 
+## Phase 9: More content
+
+**Goal:** the files and places people already use become searchable.
+
+**Office files, web pages and email**
+
+- [ ] Excel, with the column names on each row
+- [ ] PowerPoint, with each slide as one passage if chosen
+- [ ] Web pages saved as HTML files
+- [ ] Emails saved as files
+
+**Scans and images**
+
+- [ ] Read the text in scanned PDFs, photos and screenshots on the machine, without a provider
+
+**More websites and Notion files**
+
+- [ ] Websites without a sitemap, by following links up to a limit
+- [ ] Files attached to Notion pages
+
+**More sources**
+
+- [ ] GitHub
+- [ ] Email inbox (IMAP)
+- [ ] Google Drive
+- [ ] Slack
+
+**Audio**
+
+- [ ] Turn recordings into text with a speech model from a provider
+
+**Exit criteria**
+
+- One prepared file of each new type gives the expected passages.
+- A scanned page gives nearly the same text as its original.
+- Following links never leaves the website or goes over the limit.
+- Each new source adds, updates and removes content in a test sync.
+- After the update, existing knowledge bases give the same search results.
+
 ## Later phases
 
 Their tasks and exit criteria are agreed when they start.
 
-- **9. More content:** Excel, PowerPoint and HTML files, more websites, files in Notion, GitHub, Google Drive, Slack, email, scans, images and audio
 - **10. People and API:** accounts, team sharing, description, language and picture of a knowledge base, public API, search page
 - **11. Channels and extras:** Telegram, more widget options, voice, web search, agentic mode, files in the chat
 

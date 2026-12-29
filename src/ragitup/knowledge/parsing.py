@@ -327,7 +327,7 @@ def _read_xlsx(path: Path) -> Iterator[Block]:
 def _hidden_columns(sheet: Any) -> set[int]:
     """Return the hidden columns, counted from 0. Hidden rows stay: a filter hides them too."""
     hidden: set[int] = set()
-    ranges = 0
+    listed = 0
     # openpyxl does not tell this about a sheet that it reads row by row.
     with sheet._get_source() as source:
         for _, element in iterparse(source, events=("start",)):
@@ -335,11 +335,12 @@ def _hidden_columns(sheet: Any) -> set[int]:
             if name == "sheetData":
                 break
             if name == "col" and element.get("hidden") in {"1", "true"}:
-                ranges += 1
-                if ranges > MAX_COLUMNS:
-                    raise UnreadableFile(TOO_LONG)
                 first = max(int(element.get("min")), 1)
-                hidden.update(range(first - 1, min(int(element.get("max")), MAX_COLUMNS)))
+                columns = range(first - 1, min(int(element.get("max")), MAX_COLUMNS))
+                listed += len(columns)
+                if listed > MAX_COLUMNS:  # Only a damaged file lists a column twice.
+                    raise UnreadableFile("This Excel file is damaged and cannot be read.")
+                hidden.update(columns)
     return hidden
 
 

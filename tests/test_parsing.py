@@ -354,7 +354,7 @@ def test_damaged_excel_columns_and_repeated_sheets_take_no_time(
         read(tmp_path, "xlsx", hidden)
     monkeypatch.setattr(parsing, "MAX_COLUMNS", 2)
     many = changed(content, sheet, "<sheetData>", f"<cols>{column * 3}</cols><sheetData>")
-    with pytest.raises(UnreadableFile, match="too long"):
+    with pytest.raises(UnreadableFile, match="damaged"):
         read(tmp_path, "xlsx", many)
 
 

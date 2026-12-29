@@ -44,7 +44,7 @@ flowchart LR
 | Background work | A job table, and one thread each for files, syncs, tests and deleting old conversations inside the app | [0008](decisions/0008-single-app-process.md) |
 | Running it | Docker Compose | [0009](decisions/0009-docker-compose.md) |
 | Models | The providers' HTTP APIs, using httpx | [0018](decisions/0018-model-providers-over-http.md) |
-| File reading | Docling and pypdf for PDFs, python-docx, openpyxl, python-pptx | [0029](decisions/0029-docling-for-pdfs.md), [0035](decisions/0035-own-readers-for-office-files.md) |
+| File reading | Docling and pypdf for PDFs, RapidOCR for scans and pictures, python-docx, openpyxl, python-pptx | [0029](decisions/0029-docling-for-pdfs.md), [0035](decisions/0035-own-readers-for-office-files.md), [0036](decisions/0036-rapidocr-for-scans.md) |
 | Discord | discord.py | [0008](decisions/0008-single-app-process.md) |
 | Encryption and passwords | cryptography, argon2-cffi | |
 
@@ -119,7 +119,7 @@ Uploaded files and the text of synced pages are stored in one SeaweedFS bucket, 
 ## How a document becomes searchable
 
 1. The upload is checked for type and size, saved, and added to the job table.
-2. The worker reads the file as a list of blocks: lines, paragraphs, headings and table rows. A file with no text fails with a reason. With the thorough PDF reader, Docling reads PDFs in a program of its own ([0029](decisions/0029-docling-for-pdfs.md)). What is hidden in Excel and PowerPoint files is left out, except for rows ([0035](decisions/0035-own-readers-for-office-files.md)).
+2. The worker reads the file as a list of blocks: lines, paragraphs, headings and table rows. A file with no text fails with a reason. With the thorough PDF reader, Docling reads PDFs in a program of its own ([0029](decisions/0029-docling-for-pdfs.md)). The same program reads photos, screenshots and PDF pages that are only pictures, with either reader ([0036](decisions/0036-rapidocr-for-scans.md)). What is hidden in Excel and PowerPoint files is left out, except for rows ([0035](decisions/0035-own-readers-for-office-files.md)).
 3. Repeated page headers and footers and tables of contents are left out, unless that is turned off ([0031](decisions/0031-leave-out-page-text.md)).
 4. The blocks are split into chunks in the way chosen for the knowledge base: by length, question, heading, table row, page or slide, or not at all ([0030](decisions/0030-split-by-kind-of-document.md)). Chunk size is in tokens, estimated as four characters each. A file without headings or tables is split by length, and the file list says so. A long table gets chunks of its own, each with the column names.
 5. If the knowledge base is set up that way, the LLM writes keywords, questions and a summary for each chunk, in one request with four at the same time ([0034](decisions/0034-write-extras-in-one-request.md)). If it fails, the document goes on without them, and the file list says so.
@@ -244,9 +244,9 @@ An assistant answers outside the dashboard only while it is published. Every que
 - **Embeddings exist only in Qdrant.** If its data is lost, the index can be restored from a backup. Without one, every chunk has to be embedded again, which costs money.
 - **One app process only.** The background threads and the Discord bot must not run twice, so the app cannot be scaled across several processes or machines.
 - **Sign-in can be blocked by others.** The pause after failed sign-ins applies to everyone, so someone who can reach the app can keep the admin from signing in. People who are already signed in are not affected. Revisit this when the app has more accounts.
-- **A slow file delays the others.** Files are processed one at a time. The thorough PDF reader takes 1 to 5 seconds for each page and is stopped after 2 minutes plus 20 seconds for each page, at most 2 hours. The other readers have no time limit. The dashboard stays usable.
-- **The thorough PDF reader needs about 3 GB of free memory.** Without it, the file fails with that reason. The fast reader still works.
-- **Text in pictures, charts and attachments of emails is not read.**
+- **A slow file delays the others.** Files are processed one at a time. The thorough PDF reader takes 1 to 5 seconds for each page and is stopped after 2 minutes plus 20 seconds for each page, at most 2 hours. A scanned page takes about 10 seconds, with a limit of 60. The other readers have no time limit. The dashboard stays usable.
+- **The thorough PDF reader and scans need about 3 GB of free memory.** Without it, the file fails with that reason. The fast reader still works for PDFs with text.
+- **Text in pictures, charts and attachments of emails is not read**, unless a picture is a whole page of a PDF or a file of its own.
 - **A website sync reads every page every time.** Dates in sitemaps are often wrong, so they are not trusted. `robots.txt` is not checked, because the builder chooses the website.
 - **Some content is not synced:** pages that need a browser or a sign-in to show their text, and the properties, comments and files of Notion pages.
 - **The question limit restarts with the app.** It is counted in memory.

@@ -102,7 +102,12 @@ uv run uvicorn --factory ragitup.main:create_app --reload
 
 These three containers lose their data when they stop. The app keeps its encryption key in `data/`. Four more variables apply: `RAGITUP_DATA_DIR`, `RAGITUP_DATABASE_URL`, `RAGITUP_QDRANT_URL` and `RAGITUP_FILES_URL`.
 
-The first PDF downloads about 700 MB of models from Hugging Face. To keep them in a folder of your choice, run `uv run docling-tools models download layout tableformer -o <folder>` and set `DOCLING_ARTIFACTS_PATH` to it.
+The first PDF read with the thorough reader downloads about 700 MB of models from Hugging Face, and the first scan or photo another 32 MB from ModelScope. To keep them in a folder of your choice, run these commands and set `DOCLING_ARTIFACTS_PATH` to it:
+
+```bash
+uv run docling-tools models download layout tableformer -o <folder>
+uv run docling-tools models download rapidocr --rapidocr-backend-lang torch:ch -o <folder>
+```
 
 Run all checks before committing:
 

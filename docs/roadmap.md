@@ -249,7 +249,7 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Scans and images**
 
-- [ ] Read the text in scanned PDFs, photos and screenshots on the machine, without a provider
+- [X] Read the text in scanned PDFs, photos and screenshots on the machine, without a provider ([0036](decisions/0036-rapidocr-for-scans.md))
 
 **More websites and Notion files**
 

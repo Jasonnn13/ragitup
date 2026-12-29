@@ -1,0 +1,26 @@
+# 0036: RapidOCR for scans and pictures
+
+- **Status:** accepted
+- **Context:** Scanned PDFs, photos and screenshots have no text that a program could copy. The text has to be recognized on the machine, because sending pages to a provider costs money and shares their content.
+- **Decision:**
+  - RapidOCR recognizes the text. Docling runs it and finds headings, columns and tables, as for other PDFs ([0029](0029-docling-for-pdfs.md)).
+  - Only PDF pages that have a picture and no text at all are read this way, with either PDF reader. A setting of the knowledge base turns it off. It is on by default.
+  - Pictures (PNG, JPG, WebP, TIFF and BMP) are always read this way. They become PDF pages of a usual size first.
+  - RagItUp loads the model files with a reader of its own that accepts nothing but numbers.
+- **Why:**
+  - It runs on PyTorch, which Docling already needs, so it adds about 40 MB. One model reads about 50 languages.
+  - On prepared pages it found 94 to 99% of the words, also on pages lying on their side.
+  - Pages with text give the same passages as before, and take no longer.
+  - The model files have an old format, and PyTorch opens it only in a way that also runs code from the file. A changed file could then take over the reader.
+- **Rejected alternatives:**
+  - **Tesseract:** a system package with a separate file for each language, and more to install outside Docker.
+  - **EasyOCR:** larger, and needs a model for each group of languages.
+  - **RapidOCR with ONNX Runtime:** safe model files, but another runtime next to PyTorch.
+  - **A vision model from a provider:** better on handwriting, but costs money for each page and sends it away.
+  - **Recognizing text on every page:** about 10 seconds for each page, and worse than the text that is already in the file.
+- **Consequences:**
+  - A scanned page takes about 10 seconds and needs about 3 GB of memory.
+  - A scanned page that also has a line of real text, such as a stamp added by a program, counts as a page with text. Its picture is not read.
+  - Pictures inside Word, Excel, PowerPoint and text pages of PDFs are not read.
+  - Handwriting was not tested. HEIC photos from iPhones have to be saved as JPG first.
+  - Files that were uploaded earlier have to be processed again.

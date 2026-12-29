@@ -298,7 +298,7 @@ def test_excel_title_empty_rows_and_empty_first_column(tmp_path: Path) -> None:
         [None, "City", "Hotel"],
         [],
         [None, "Bonn", 120],
-        ["x", "y"],
+        ["x", "y", 5],
     ]
     content = excel_file({"Any": rows})
     # Some programs write a size that is too small.
@@ -307,10 +307,10 @@ def test_excel_title_empty_rows_and_empty_first_column(tmp_path: Path) -> None:
     path.write_bytes(content)
     blocks = read_blocks(path, "xlsx")
     assert [block.text for block in blocks] == [
-        "Limits 2026\n", "City\tHotel\n", "Bonn\t120\n", "x\ty\n",
+        "Limits 2026\n", "City\tHotel\n", "Bonn\t120\n", "x y\t5\n",
     ]  # fmt: skip
     assert [block.table for block in blocks] == [0, 1, 1, 1]
-    assert blocks[2].cells == ((0, ""), (1, "Bonn"), (2, "120"))
+    assert blocks[2].cells == ((0, "Bonn"), (1, "120"))
 
 
 def test_excel_sheets_are_named_and_hidden_ones_left_out(tmp_path: Path) -> None:
@@ -322,6 +322,29 @@ def test_excel_sheets_are_named_and_hidden_ones_left_out(tmp_path: Path) -> None
         r'name="Pay"\1state="hidden"',
     )
     assert read(tmp_path, "xlsx", hidden) == "May\nBonn\t1\nCities\nOslo"
+
+
+def test_hidden_excel_columns_are_left_out_but_filtered_rows_are_not(tmp_path: Path) -> None:
+    book = Workbook()
+    sheet = book.worksheets[0]
+    for row in (["Name", "Pay", "Team"], ["Ada", 9000, "Tools"], ["Bob", 8000, "Sales"]):
+        sheet.append(row)
+    sheet.column_dimensions["B"].hidden = True
+    sheet.row_dimensions[3].hidden = True
+    buffer = io.BytesIO()
+    book.save(buffer)
+    text = read(tmp_path, "xlsx", buffer.getvalue())
+    assert text == "Name\tTeam\nAda\tTools\nBob\tSales"
+
+
+def test_empty_excel_cells_count_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    content = excel_file({"May": [["Bonn"]], "June": [["Oslo"]]})
+    content = changed(content, "xl/worksheets/sheet2.xml", 'r="A1"', 'r="CV1"')
+    monkeypatch.setattr(parsing, "MAX_CELLS", 103)
+    assert read(tmp_path, "xlsx", content) == "May\nBonn\nJune\nOslo"
+    monkeypatch.setattr(parsing, "MAX_CELLS", 102)
+    with pytest.raises(UnreadableFile, match="too long"):
+        read(tmp_path, "xlsx", content)
 
 
 def test_excel_rows_far_below_the_last_possible_one_are_not_waited_for(tmp_path: Path) -> None:

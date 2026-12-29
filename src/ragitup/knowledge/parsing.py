@@ -19,6 +19,7 @@ import docx
 from docx.table import Table, _Cell
 from docx.text.paragraph import Paragraph
 from openpyxl import load_workbook
+from openpyxl.xml.functions import iterparse
 from pptx import Presentation
 from pptx.enum.shapes import PP_PLACEHOLDER
 from pptx.shapes.autoshape import Shape
@@ -47,6 +48,8 @@ MAX_BLOCKS = 2_000_000
 # As many as Excel allows.
 MAX_COLUMNS = 16_384
 MAX_ROWS = 1_048_576
+# Empty ones count too, because each one takes time.
+MAX_CELLS = 50_000_000
 TOO_LONG = "This file is too long. Split it into smaller files."
 
 
@@ -277,11 +280,22 @@ def _read_xlsx(path: Path) -> Iterator[Block]:
             # shortcut: without its limits, a merged cell counts only for its first column; read
             # the whole sheet into memory if the names of merged columns are needed
             book = load_workbook(copy, read_only=True, data_only=True)
+            visited = 0
+
+            def rows_of(sheet: Any) -> Iterator[Any]:
+                nonlocal visited
+                sheet.reset_dimensions()  # Some programs write a wrong size, which hides rows.
+                for row in sheet.iter_rows(max_row=MAX_ROWS):
+                    visited += len(row) + 1
+                    if visited > MAX_CELLS:
+                        raise UnreadableFile(TOO_LONG)
+                    yield row
+
             # The builder may not know of a hidden sheet, so its text must not get into answers.
             sheets = [sheet for sheet in book.worksheets if sheet.sheet_state == "visible"]
             for number, sheet in enumerate(sheets, 1):
                 name = " ".join(sheet.title.split()) if len(sheets) > 1 else ""
-                rows = _sheet_rows(sheet, number, name)
+                rows = _sheet_rows(rows_of(sheet), _hidden_columns(sheet), number, name)
                 first = next(rows, None)
                 if first and name:
                     yield Block(name + "\n", heading=True, level=1, sheet=name)
@@ -295,18 +309,34 @@ def _read_xlsx(path: Path) -> Iterator[Block]:
         raise UnreadableFile("This Excel file is damaged and cannot be read.") from error
 
 
-def _sheet_rows(sheet: Any, table: int, name: str) -> Iterator[Block]:
+def _hidden_columns(sheet: Any) -> set[int]:
+    """Return the hidden columns, counted from 0. Hidden rows stay: a filter hides them too."""
+    hidden: set[int] = set()
+    # openpyxl does not tell this about a sheet that it reads row by row.
+    with sheet._get_source() as source:
+        for _, element in iterparse(source, events=("start",)):
+            name = element.tag.rpartition("}")[2]
+            if name == "sheetData":
+                break
+            if name == "col" and element.get("hidden") in {"1", "true"}:
+                last = min(int(element.get("max")), MAX_COLUMNS)
+                hidden.update(range(int(element.get("min")) - 1, last))
+    return hidden
+
+
+def _sheet_rows(rows: Iterable[Any], hidden: set[int], table: int, name: str) -> Iterator[Block]:
     """Return the rows with text. Single cells above the column names are a title, not a row."""
-    sheet.reset_dimensions()  # Some programs write a wrong size, which would hide rows.
     above: list[str] = []
     length = 0  # Many cells can share one long text, so what is kept needs a limit too.
     start = -1  # Where the table begins. Many people leave the first column empty.
-    for row in sheet.iter_rows(max_row=MAX_ROWS):
+    for row in rows:
+        if len(row) > MAX_COLUMNS:
+            raise UnreadableFile(f"This table has more than {MAX_COLUMNS:,} columns.")
+        if hidden:
+            row = [cell for column, cell in enumerate(row) if column not in hidden]
         cells = within_limit(map(_cell_text, row))
         while cells and not cells[-1]:
             cells.pop()
-        if len(cells) > MAX_COLUMNS:
-            raise UnreadableFile(f"This table has more than {MAX_COLUMNS:,} columns.")
         if not cells:
             continue
         if start < 0 and sum(map(bool, cells)) == 1:
@@ -318,10 +348,9 @@ def _sheet_rows(sheet: Any, table: int, name: str) -> Iterator[Block]:
         if start < 0:
             start = next(column for column, text in enumerate(cells) if text)
             yield from (Block(title, sheet=name) for title in above)
-        shown = cells if any(cells[:start]) else cells[start:]
-        # Only a table that begins further right needs to say the columns.
-        columns = tuple(enumerate(cells)) if start else ()
-        yield Block("\t".join(shown) + "\n", table=table, row=columns, sheet=name)
+        # Text to the left of the table joins the first column, so the others keep their names.
+        first = " ".join(filter(None, cells[: start + 1]))
+        yield Block("\t".join([first, *cells[start + 1 :]]) + "\n", table=table, sheet=name)
     if start < 0:  # A list with a single column.
         yield from (Block(text, table=table, sheet=name) for text in above)
 
@@ -335,7 +364,7 @@ def _cell_text(cell: Any) -> str:
         return value.isoformat(" ").removesuffix(" 00:00:00")
     if isinstance(value, int | float) and not isinstance(value, bool):
         # Quoted text in a number format is only written behind the number.
-        if "%" in re.sub(r'"[^"]*"', "", cell.number_format or ""):
+        if "%" in re.sub(r'"[^"]*"', "", (cell.number_format or "")[:255]):
             return f"{value * 100:.15g}%"
         return str(value) if isinstance(value, int) else f"{value:.15g}"
     return " ".join(str(value).split())

@@ -186,10 +186,11 @@ def split_questions(text: str) -> list[str]:
 def split_rows(blocks: list[Block], rules: Rules) -> list[str] | None:
     """Return one chunk for each table row, with its column names. None if there is no table.
 
-    Text around the tables is split like any other.
+    Text around the tables is split like any other. The name of a sheet is on each of its rows.
     """
     if not any(block.table for block in blocks):
         return None
+    blocks = [block for block in blocks if not (block.sheet and block.heading)]
 
     def split() -> Iterator[str]:
         for table, group in groupby(blocks, key=lambda block: block.table):
@@ -200,7 +201,8 @@ def split_rows(blocks: list[Block], rules: Rules) -> list[str] | None:
             starts = [column for column, _ in first.cells]
             names = [text[:MAX_NAME] for _, text in first.cells]
             for row in rows:
-                yield "\n".join(within_limit(_named(row, starts, names)))
+                sheet = [f"Sheet: {row.sheet}"] if row.sheet else []
+                yield "\n".join(within_limit([*sheet, *_named(row, starts, names)]))
             if not rows:  # A table with only one row has no column names.
                 yield first.text.strip()
 

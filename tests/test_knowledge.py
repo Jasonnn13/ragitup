@@ -25,7 +25,15 @@ from tests.conftest import (
     upload,
     wait_for_files,
 )
-from tests.test_parsing import pdf, pdf_with_text, pdf_without_text, word_file
+from tests.test_parsing import (
+    email,
+    excel_file,
+    pdf,
+    pdf_with_text,
+    pdf_without_text,
+    slides_file,
+    word_file,
+)
 
 SETTINGS = {
     "name": "Handbook",
@@ -115,6 +123,9 @@ def test_bad_settings_are_refused(builder: TestClient, change: dict[str, str]) -
         ("rules.pdf", pdf_with_text("Refunds are paid within 14 days"), "refunds"),
         ("table.docx", word_file(), "lunch"),
         ("rules.txt", RULES, "refunds"),
+        ("limits.xlsx", excel_file({"Limits": [["City", "Hotel"], ["Bonn", 120]]}), "hotel"),
+        ("mail.eml", email().as_bytes(), "limit"),
+        ("page.HTM", b"<h1>Refunds</h1><p>are paid within 14 days", "refunds"),
     ],
 )
 def test_each_file_type_becomes_searchable(
@@ -146,7 +157,7 @@ def test_unsupported_type_is_refused_but_other_files_are_kept(builder: TestClien
     files = [("files", ("virus.exe", b"MZ")), ("files", ("../../rules.txt", RULES))]
     response = builder.post("/knowledge/1/files", files=files)
     assert response.status_code == 400
-    assert "virus.exe: only PDF" in response.text
+    assert "virus.exe: this type of file cannot be added" in response.text
     page = wait_for_files(builder)
     assert ">rules.txt<" in page
     assert "virus" not in page
@@ -187,6 +198,10 @@ def test_split_by_section(builder: TestClient, change: dict[str, str], found: li
     assert passages(page) == [html.escape(text) for text in found]
 
 
+TITLE_SLIDE = "Travel rules\nBook early\nAsk Ada\nfirst\nMention the new form."
+LIMITS_SLIDE = "Limits\nCity\tLimits\nBonn\t120\t30\nBonn\t90\t20\nIn a group"
+
+
 @pytest.mark.parametrize(
     ("parser", "name", "content", "found"),
     [
@@ -196,6 +211,7 @@ def test_split_by_section(builder: TestClient, change: dict[str, str], found: li
             b"City,Hotel\nBonn,120\nOslo,210\n",
             ["City: Bonn\nHotel: 120", "City: Oslo\nHotel: 210"],
         ),
+        ("slides", "talk.pptx", slides_file(), [TITLE_SLIDE, LIMITS_SLIDE]),
         ("slides", "talk.pdf", pdf_with_text("Our plan", "Questions"), ["Our plan", "Questions"]),
         ("whole", "guide.md", GUIDE, [GUIDE.decode().strip()]),
     ],
@@ -213,7 +229,7 @@ def test_split_by_row_page_or_not_at_all(
     [
         ("manual", "Ready", "No headings were found, so this file was split like General"),
         ("table", "Ready", "No table was found, so this file was split like General"),
-        ("slides", "Failed", "Only PDFs have pages"),
+        ("slides", "Failed", "Only PDF and PowerPoint files have pages"),
         ("whole", "Failed", "too long for one passage"),
     ],
 )

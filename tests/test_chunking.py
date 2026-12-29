@@ -104,6 +104,15 @@ def test_name_of_a_merged_cell_covers_its_columns() -> None:
     ]
 
 
+def test_name_of_the_sheet_is_on_each_row() -> None:
+    blocks = [
+        Block("May\n", heading=True, level=1, sheet="May"),
+        Block("City\tHotel\n", table=1, sheet="May"),
+        Block("Bonn\t120\n", table=1, sheet="May"),
+    ]
+    assert split_rows(blocks, Rules(50, 0, ENDS)) == ["Sheet: May\nCity: Bonn\nHotel: 120"]
+
+
 def test_column_names_cannot_multiply_the_text(monkeypatch: pytest.MonkeyPatch) -> None:
     [named] = split_rows([row("N" * 1000), row("x")], Rules(50, 0, ENDS)) or []
     assert len(named) < 150

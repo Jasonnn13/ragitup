@@ -1,10 +1,8 @@
-import httpx
 import pytest
 
-from ragitup.sources.download import Reply
-from ragitup.sources.html import read_html
+from ragitup.knowledge.webpage import decode_html, read_html
 from ragitup.sources.notion import plain_text
-from ragitup.sources.sitemap import _decode, website
+from ragitup.sources.sitemap import website
 
 
 def test_only_the_main_part_of_a_web_page_is_read() -> None:
@@ -54,7 +52,7 @@ def test_text_is_found_in_unusual_pages(page: str) -> None:
     ],
 )
 def test_character_encodings(content_type: str, body: bytes, text: str) -> None:
-    assert _decode(Reply(200, httpx.Headers({"content-type": content_type}), body)).endswith(text)
+    assert decode_html(body, content_type).endswith(text)
 
 
 def test_website_ignores_www_but_not_the_port() -> None:

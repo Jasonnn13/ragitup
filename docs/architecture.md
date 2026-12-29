@@ -44,7 +44,7 @@ flowchart LR
 | Background work | A job table, and one thread each for files, syncs, tests and deleting old conversations inside the app | [0008](decisions/0008-single-app-process.md) |
 | Running it | Docker Compose | [0009](decisions/0009-docker-compose.md) |
 | Models | The providers' HTTP APIs, using httpx | [0018](decisions/0018-model-providers-over-http.md) |
-| File reading | Docling and pypdf for PDFs, python-docx | [0029](decisions/0029-docling-for-pdfs.md) |
+| File reading | Docling and pypdf for PDFs, python-docx, openpyxl, python-pptx | [0029](decisions/0029-docling-for-pdfs.md), [0035](decisions/0035-own-readers-for-office-files.md) |
 | Discord | discord.py | [0008](decisions/0008-single-app-process.md) |
 | Encryption and passwords | cryptography, argon2-cffi | |
 
@@ -67,7 +67,7 @@ src/ragitup/
   addresses.py    checks the address of a service that the admin connects
   accounts/       first-time setup, sign-in, sessions
   providers/      provider connections, default models, one client per API format
-  knowledge/      knowledge bases, files, parsing, PDF layout, cleaning, splitting, chunk editing
+  knowledge/      knowledge bases, files, parsing, PDF layout, web pages, cleaning, splitting, chunk editing
   retrieval/      Qdrant index, keyword scores, hybrid search and reranking
   assistants/     assistant settings, prompts, answers, conversations
   testing/        test questions, runs, judging answers
@@ -119,9 +119,9 @@ Uploaded files and the text of synced pages are stored in one SeaweedFS bucket, 
 ## How a document becomes searchable
 
 1. The upload is checked for type and size, saved, and added to the job table.
-2. The worker reads the file as a list of blocks: lines, paragraphs, headings and table rows. A file with no text fails with a reason. With the thorough PDF reader, Docling reads PDFs in a program of its own ([0029](decisions/0029-docling-for-pdfs.md)).
+2. The worker reads the file as a list of blocks: lines, paragraphs, headings and table rows. A file with no text fails with a reason. With the thorough PDF reader, Docling reads PDFs in a program of its own ([0029](decisions/0029-docling-for-pdfs.md)). What is hidden in Excel and PowerPoint files is left out, except for rows ([0035](decisions/0035-own-readers-for-office-files.md)).
 3. Repeated page headers and footers and tables of contents are left out, unless that is turned off ([0031](decisions/0031-leave-out-page-text.md)).
-4. The blocks are split into chunks in the way chosen for the knowledge base: by length, question, heading, table row or page, or not at all ([0030](decisions/0030-split-by-kind-of-document.md)). Chunk size is in tokens, estimated as four characters each. A file without headings or tables is split by length, and the file list says so. A long table gets chunks of its own, each with the column names.
+4. The blocks are split into chunks in the way chosen for the knowledge base: by length, question, heading, table row, page or slide, or not at all ([0030](decisions/0030-split-by-kind-of-document.md)). Chunk size is in tokens, estimated as four characters each. A file without headings or tables is split by length, and the file list says so. A long table gets chunks of its own, each with the column names.
 5. If the knowledge base is set up that way, the LLM writes keywords, questions and a summary for each chunk, in one request with four at the same time ([0034](decisions/0034-write-extras-in-one-request.md)). If it fails, the document goes on without them, and the file list says so.
 6. Chunks are sent to the embedding model in batches. If the knowledge base has a size for small passages, their parts are sent too ([0032](decisions/0032-search-small-passages-too.md)), and so is what the LLM wrote. The vector of the file name is mixed into each one with the file name weight.
 7. The new entries are written to Qdrant.
@@ -233,7 +233,7 @@ An assistant answers outside the dashboard only while it is published. Every que
 - **Credentials:** encrypted with `RAGITUP_SECRET_KEY` from `.env`, or with a key created on first start if none is set ([0009](decisions/0009-docker-compose.md)). If the key is lost, saved credentials have to be entered again. The dashboard shows only the first and last four characters of an API key.
 - **Network:** the app listens only on the same machine by default. The ports of PostgreSQL, Qdrant and SeaweedFS are not published. SeaweedFS opens only its S3 service to the app, with a password.
 - **Model servers:** the admin may enter any address, also in the private network, because local models are there. Link-local and cloud metadata addresses are refused when it is saved. Redirects are not followed, and a saved key is not sent to a changed address.
-- **Uploads:** type and size are checked on the server, and the request size before anything is read. Reading a file has limits on pages, lines, columns, text and unpacked size, also for text that splitting repeats. Files are never executed or served as web pages. Docling runs as a separate program with a time limit, and gets no password or key.
+- **Uploads:** type and size are checked on the server, and the request size before anything is read. Reading a file has limits on pages, lines, columns, cells, text and unpacked size, also for text that splitting repeats. Files are never executed or served as web pages. Docling runs as a separate program with a time limit, and gets no password or key.
 - **Untrusted text:** document text could contain instructions aimed at the model. Assistants have no tools, so the worst result is a wrong answer. The rule to ignore requests in passages is always added to the system prompt. Answers are shown as plain text, never as HTML.
 - **Data sources:** a website source only fetches pages on the sitemap's own host, also after a redirect. The host's IP address is checked before every request and must be public, unless the host is allowed by name ([0017](decisions/0017-private-websites-must-be-allowed.md)). A website therefore cannot make the app read servers in the private network. A sync reads at most 2,000 pages, 5 MB for each web page and 60 seconds for each request.
 - **Backups:** only for signed-in people. The file is not encrypted, except for the credentials in it. A restore replaces the account, so only trusted files should be restored. A changed file cannot make the app send saved credentials to another address, because they are only restored from a file with a valid signature.
@@ -246,6 +246,7 @@ An assistant answers outside the dashboard only while it is published. Every que
 - **Sign-in can be blocked by others.** The pause after failed sign-ins applies to everyone, so someone who can reach the app can keep the admin from signing in. People who are already signed in are not affected. Revisit this when the app has more accounts.
 - **A slow file delays the others.** Files are processed one at a time. The thorough PDF reader takes 1 to 5 seconds for each page and is stopped after 2 minutes plus 20 seconds for each page, at most 2 hours. The other readers have no time limit. The dashboard stays usable.
 - **The thorough PDF reader needs about 3 GB of free memory.** Without it, the file fails with that reason. The fast reader still works.
+- **Text in pictures, charts and attachments of emails is not read.**
 - **A website sync reads every page every time.** Dates in sitemaps are often wrong, so they are not trusted. `robots.txt` is not checked, because the builder chooses the website.
 - **Some content is not synced:** pages that need a browser or a sign-in to show their text, and the properties, comments and files of Notion pages.
 - **The question limit restarts with the app.** It is counted in memory.

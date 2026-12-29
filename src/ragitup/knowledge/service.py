@@ -165,8 +165,7 @@ def add_file(
     kind = parsing.KINDS.get(PurePath(name).suffix.lower())
     if kind is None:
         raise FormError(
-            f"{name}: only PDF, Word (.docx), text (.txt), Markdown (.md) and CSV files"
-            " can be added."
+            f"{name}: this type of file cannot be added. These can: {', '.join(parsing.KINDS)}."
         )
     size = content.seek(0, 2)
     content.seek(0)
@@ -228,7 +227,7 @@ def process_again(db: Connection, document_ids: list[int]) -> None:
 def choose_pages(db: Connection, document: Row, pages: str) -> None:
     """Read only some pages of a PDF, and process it again."""
     if document["kind"] != "pdf":
-        raise FormError("Only PDFs have pages.")
+        raise FormError("Pages can be chosen only for PDFs.")
     pages = pages.strip()
     try:
         too_many = pages and len(parsing.page_ranges(pages)) > 50
@@ -351,7 +350,9 @@ def _split(document: Row, blocks: list[parsing.Block]) -> tuple[list[str], str |
         return chunks, None
     if parser == "slides":
         if not blocks[0].page:
-            raise parsing.UnreadableFile("Only PDFs have pages. Save the slides as a PDF.")
+            raise parsing.UnreadableFile(
+                "Only PDF and PowerPoint files have pages. Choose another way to split this file."
+            )
         return _limited(chunking.split_pages(blocks)), None
     if parser == "whole":
         text = parsing.read_text(blocks).strip()

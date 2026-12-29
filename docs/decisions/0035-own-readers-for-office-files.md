@@ -1,0 +1,21 @@
+# 0035: Own readers for Excel, PowerPoint, web pages and emails
+
+- **Status:** accepted
+- **Context:** Many files that people have are spreadsheets, slides, saved web pages and emails. The way they are split needs their structure: column names, slide numbers and headings. Docling, which already reads PDFs, can read several of these types too.
+- **Decision:**
+  - openpyxl reads Excel files, python-pptx reads PowerPoint files, and the standard library reads emails. Web pages use the reader that website sources already have.
+  - Hidden sheets, hidden columns and hidden slides are left out. Hidden rows are read.
+  - Each Excel row keeps its column names. If a file has several sheets, each row also says the name of its sheet.
+  - The names of attachments are read, but not their content.
+- **Why:**
+  - The files already contain their structure as data, so no layout model has to guess it. Reading takes seconds and little memory, while Docling needs its own process and about 3 GB.
+  - A builder may not know that a file hides something, and an assistant could show it to everybody. A filter in Excel hides rows in the same way, so leaving those out would lose text that people expect to find.
+- **Rejected alternatives:**
+  - **Docling for all types:** slower, and it does not say which sheets and columns are hidden in a way that the app could use.
+  - **Converting to PDF with LibreOffice:** adds hundreds of MB to the image and cuts wide tables into pages.
+  - **Reading attachments as files of their own:** one upload would become several documents. It can be added when emails are synced from an inbox.
+- **Consequences:**
+  - A cell merged over several columns names only its first column.
+  - A formula has a value only if the program that saved the file calculated it. Excel does.
+  - Text in pictures, charts and SmartArt is not read.
+  - The older types `.xls` and `.ppt` have to be saved in the new format first.

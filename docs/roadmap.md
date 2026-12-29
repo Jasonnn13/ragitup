@@ -242,10 +242,10 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Office files, web pages and email**
 
-- [ ] Excel, with the column names on each row
-- [ ] PowerPoint, with each slide as one passage if chosen
-- [ ] Web pages saved as HTML files
-- [ ] Emails saved as files
+- [X] Excel, with the column names on each row ([0035](decisions/0035-own-readers-for-office-files.md))
+- [X] PowerPoint, with each slide as one passage if chosen
+- [X] Web pages saved as HTML files
+- [X] Emails saved as files
 
 **Scans and images**
 

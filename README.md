@@ -12,7 +12,7 @@ You need [Docker](https://docs.docker.com/get-docker/) with 4 GB of memory and 6
 2. Run `docker compose up`. The first start downloads about 3 GB, which can take several minutes.
 3. Open <http://localhost:8000> and create the admin account.
 4. Open **Models**, add your provider and choose the default models. OpenRouter's free ones are at the top of each list.
-5. Open **Knowledge**, create a knowledge base for the kind of documents you have, and add files. Its **Sources** tab copies pages from a website or Notion and keeps them up to date.
+5. Open **Knowledge**, create a knowledge base for the kind of documents you have, and add files: PDF, Word, Excel, PowerPoint, web pages, emails, text, Markdown or CSV. Its **Sources** tab copies pages from a website or Notion and keeps them up to date.
 6. Open **Assistants**, create one and ask it something in **Test chat**.
 7. In its **Tests** tab, save questions with the answers you expect, and run them after each change to see whether the answers got better.
 8. Below a bad answer, open **Why is this answer bad?** to see where the right text got lost and what to change.

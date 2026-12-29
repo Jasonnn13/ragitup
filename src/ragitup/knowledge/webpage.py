@@ -2,8 +2,11 @@
 
 import codecs
 import re
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from html.parser import HTMLParser
+from itertools import groupby
+from typing import NamedTuple
 
 # Repeated on every page of a website, or not text for readers.
 SKIPPED = {
@@ -23,14 +26,80 @@ _WEB_ENCODING = re.compile(
 )
 
 
+TOO_LONG = "This web page is too long. Split it into smaller files."
+# Pieces of text between two tags, and table cells. Each one needs memory and time.
+MAX_PIECES = 2_000_000
+
+
 class BrokenWebPage(Exception):
     """The page cannot be read. The message is shown on the page."""
+
+
+@dataclass(frozen=True, slots=True)
+class Line:
+    """A line of text, a heading with its level, or a row of a table."""
+
+    text: str
+    level: int = 0
+    table: int = 0
+    # The column and text of each cell, unless they are the parts of the text between tabs.
+    cells: tuple[tuple[int, str], ...] = ()
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class _Cell:
+    table: int
+    row: int
+    columns: int
+    rows: int
+
+
+@dataclass(slots=True)
+class _Table:
+    number: int
+    row: int = 0
+    # Of the current row.
+    cells: int = 0
+    cell: _Cell | None = None
+
+
+class _Piece(NamedTuple):
+    text: str
+    level: int
+    cell: _Cell | None
 
 
 @dataclass(frozen=True)
 class WebPage:
     title: str
     text: str
+    _pieces: list[_Piece]
+    # The tables with data. The others only arrange the page, which is common in emails.
+    _tables: set[int]
+
+    def lines(self) -> Iterator[Line]:
+        """Return the text with its headings and tables. Raise BrokenWebPage if it is too long."""
+
+        def row_of(piece: _Piece) -> tuple[int, int] | None:
+            cell = piece.cell
+            return (cell.table, cell.row) if cell and cell.table in self._tables else None
+
+        table = count = 0
+        above: dict[int, tuple[int, int, str]] = {}
+        for row, group in groupby(self._pieces, key=row_of):
+            if row is None:
+                yield from _text_lines(group)
+                continue
+            if row[0] != table:
+                table, above = row[0], {}
+            cells = _placed(group, above)
+            count += len(cells)
+            if count > MAX_PIECES:
+                raise BrokenWebPage(TOO_LONG)
+            if any(text for _, text in cells):
+                merged = cells[-1][0] != len(cells) - 1
+                text = "\t".join(text for _, text in cells)
+                yield Line(text, table=table, cells=tuple(cells) if merged else ())
 
 
 def decode_html(data: bytes, content_type: str = "") -> str:
@@ -52,21 +121,81 @@ def read_html(html: str) -> WebPage:
         reader.close()
     except AssertionError as error:  # Raised by the standard library for some broken markup.
         raise BrokenWebPage("This web page is damaged and cannot be read.") from error
-    text = _tidy(reader.main) or _tidy(reader.body)
-    return WebPage(title=" ".join("".join(reader.title).split()), text=text)
+    pieces = reader.main if _tidy(reader.main) else reader.body
+    title = " ".join("".join(reader.title).split())
+    return WebPage(title, _tidy(pieces), pieces, reader.wide - reader.nesting)
 
 
-def _tidy(pieces: list[str]) -> str:
-    lines = (re.sub(r"[^\S\t]+", " ", line).strip() for line in "".join(pieces).split("\n"))
+def _tidy(pieces: list[_Piece]) -> str:
+    text = "".join(piece.text for piece in pieces)
+    lines = (re.sub(r"[^\S\t]+", " ", line).strip() for line in text.split("\n"))
     return "\n".join(line for line in lines if line)
+
+
+def _text_lines(pieces: Iterable[_Piece]) -> Iterator[Line]:
+    words: list[str] = []
+    level = 0
+    for piece in pieces:
+        for number, text in enumerate(piece.text.split("\n")):
+            if number:
+                if line := " ".join("".join(words).split()):
+                    yield Line(line, level)
+                words, level = [], 0
+            words.append(text)
+            if text.strip():
+                level = level or piece.level
+    if line := " ".join("".join(words).split()):
+        yield Line(line, level)
+
+
+def _placed(
+    pieces: Iterable[_Piece], above: dict[int, tuple[int, int, str]]
+) -> list[tuple[int, str]]:
+    """Return a cell merged over columns once, and a cell merged over rows on each row.
+
+    above has the cells that reach into this row: for how many rows, their columns and text.
+    """
+    placed: list[tuple[int, str]] = []
+    column = 0
+
+    def add_from_above() -> None:
+        nonlocal column
+        while column in above:
+            rows, columns, text = above.pop(column)
+            if rows > 1:
+                above[column] = (rows - 1, columns, text)
+            placed.append((column, text))
+            column += columns
+
+    for cell, parts in groupby(pieces, key=lambda piece: piece.cell):
+        add_from_above()
+        text = " ".join("".join(part.text for part in parts).split())
+        placed.append((column, text))
+        if cell and cell.rows > 1:
+            above[column] = (cell.rows - 1, cell.columns, text)
+        column += cell.columns if cell else 1
+    add_from_above()
+    return placed
+
+
+def _span(attrs: list[tuple[str, str | None]], name: str) -> int:
+    """Return how many rows or columns a cell covers. Browsers have a similar limit."""
+    value = dict(attrs).get(name) or ""
+    return min(max(int(value), 1), 1000) if re.fullmatch(r"[0-9]{1,5}", value) else 1
 
 
 class _Reader(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
         self.title: list[str] = []
-        self.body: list[str] = []
-        self.main: list[str] = []
+        self.body: list[_Piece] = []
+        self.main: list[_Piece] = []
+        # The numbers of tables with several columns, and of tables around another one.
+        self.wide: set[int] = set()
+        self.nesting: set[int] = set()
+        self._tables: list[_Table] = []
+        self._table_count = 0
+        self._level = 0
         self._skipping: list[str] = []
         self._in_title = False
         self._in_main = False
@@ -82,6 +211,14 @@ class _Reader(HTMLParser):
             self._in_main = True
         elif tag == "pre":
             self._preformatted = True
+        elif tag == "table":
+            self.nesting.update(table.number for table in self._tables[-1:])
+            self._table_count += 1
+            self._tables.append(_Table(self._table_count))
+        elif self._tables and tag in {"tr", "td", "th"}:
+            self._start_row_or_cell(tag, attrs)
+        elif re.fullmatch("h[1-6]", tag):
+            self._level = int(tag[1])
         if tag not in INLINE and tag not in {"td", "th"}:
             self._add("\n")
 
@@ -95,8 +232,14 @@ class _Reader(HTMLParser):
             self._in_main = False
         elif tag == "pre":
             self._preformatted = False
+        elif tag == "table" and self._tables:
+            self._tables.pop()
+        elif re.fullmatch("h[1-6]", tag):
+            self._level = 0
         if tag in {"td", "th"}:
             self._add("\t")
+            if self._tables:
+                self._tables[-1].cell = None
         elif tag not in INLINE:
             self._add("\n")
 
@@ -106,6 +249,25 @@ class _Reader(HTMLParser):
         else:
             self._add(data if self._preformatted else re.sub(r"\s+", " ", data))
 
+    def _start_row_or_cell(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        table = self._tables[-1]
+        table.cell = None
+        if tag == "tr":
+            table.row += 1
+            table.cells = 0
+            return
+        table.cells += 1
+        if table.cells > 1:
+            self.wide.add(table.number)
+        columns, rows = _span(attrs, "colspan"), _span(attrs, "rowspan")
+        table.cell = _Cell(table.number, table.row, columns, rows)
+        self._add("")  # So a cell without text has a place too.
+
     def _add(self, text: str) -> None:
         if not self._skipping:
-            (self.main if self._in_main else self.body).append(text)
+            pieces = self.main if self._in_main else self.body
+            if len(pieces) >= MAX_PIECES:
+                raise BrokenWebPage(TOO_LONG)
+            pieces.append(
+                _Piece(text, self._level, self._tables[-1].cell if self._tables else None)
+            )

@@ -14,7 +14,7 @@ from pptx import Presentation
 from pptx.util import Inches
 from pypdf import PdfWriter
 
-from ragitup.knowledge import parsing
+from ragitup.knowledge import parsing, webpage
 from ragitup.knowledge.parsing import UnreadableFile, read_blocks, read_text
 
 
@@ -394,6 +394,47 @@ def test_slide_listed_twice_is_read_once(tmp_path: Path) -> None:
     assert read(tmp_path, "pptx", content).count("Travel rules") == 1
 
 
+WEB_PAGE = """<!doctype html><title>Travel | Example</title><nav>Menu</nav><h1>Travel</h1>
+<p>Book <b>early</b>.</p><h2>Limits</h2>
+<table><caption>In euros</caption>
+<tr><th rowspan="2">City<th colspan="2">Limits<th>Note
+<tr><td>Hotel</td><td><p>Food</p></td><td></td></tr>
+<tr><td>Bonn</td><td>120</td><td>30</td><td>by<br>train</td></tr></table>
+<table><tr><td><table><tr><td>Only</td></tr></table><p>arranged</p></td><td>here</td></tr></table>
+"""
+
+
+def test_web_page_keeps_headings_and_tables(tmp_path: Path) -> None:
+    path = tmp_path / "file"
+    path.write_text(WEB_PAGE, encoding="utf-8")
+    blocks = read_blocks(path, "html")
+    assert [(block.text, block.level, block.table) for block in blocks] == [
+        ("Travel | Example\n", 0, 0), ("Travel\n", 1, 0), ("Book early.\n", 0, 0),
+        ("Limits\n", 2, 0), ("In euros\n", 0, 0),
+        ("City\tLimits\tNote\n", 0, 1), ("City\tHotel\tFood\t\n", 0, 1),
+        ("Bonn\t120\t30\tby train\n", 0, 1),
+        ("Only\n", 0, 0), ("arranged\n", 0, 0), ("here\n", 0, 0),
+    ]  # fmt: skip
+    assert blocks[5].cells == ((0, "City"), (1, "Limits"), (3, "Note"))
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16", "cp1252"])
+def test_web_page_encodings(tmp_path: Path, encoding: str) -> None:
+    page = f'<meta charset="{encoding}"><title>Café</title><p>déjà vu'
+    assert read(tmp_path, "html", page.encode(encoding)) == "Café\ndéjà vu"
+
+
+def test_web_page_with_too_many_cells_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(webpage, "MAX_PIECES", 1_000)
+    cells = "<table><tr>" + "<td rowspan=999>" * 100 + "<tr><td>" * 20
+    with pytest.raises(UnreadableFile, match="too long"):
+        read(tmp_path, "html", cells.encode())
+    with pytest.raises(UnreadableFile, match="too long"):
+        read(tmp_path, "html", b"<p>x" * 1_000)
+
+
 def zip_without_a_document() -> bytes:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
@@ -416,6 +457,7 @@ def zip_without_a_document() -> bytes:
         ("xlsx", b"not an excel file", "Excel file is damaged"),
         ("xlsx", zip_without_a_document(), "Excel file is damaged"),
         ("xlsx", bytes.fromhex("d0cf11e0a1b11ae1") + b"x", "Excel file is protected"),
+        ("html", b"<script>x</script>", "No text was found"),
         ("pptx", b"not a slide show", "PowerPoint file is damaged"),
         ("pptx", word_file(), "PowerPoint file is damaged"),
         ("xlsx", excel_file({"Any": []}), "No text was found"),

@@ -31,6 +31,7 @@ from pptx.table import _Cell as SlideCell
 from pypdf import PdfReader
 
 from ragitup.knowledge.layout import LayoutError, read_layout
+from ragitup.knowledge.webpage import BrokenWebPage, WebPage, decode_html, read_html
 
 KINDS = {
     ".pdf": "pdf",
@@ -40,6 +41,8 @@ KINDS = {
     ".txt": "txt",
     ".md": "txt",
     ".csv": "csv",
+    ".html": "html",
+    ".htm": "html",
 }
 MAX_UNPACKED_BYTES = 100 * 1024 * 1024
 MAX_PAGES = 10_000
@@ -125,6 +128,7 @@ def read_blocks(path: Path, kind: str, thorough: bool = False, pages: str = "") 
         "pptx": _read_pptx,
         "txt": _read_txt,
         "csv": _read_csv,
+        "html": _read_html,
     }
     if kind == "pdf":
         chosen = page_ranges(pages) if pages else []
@@ -475,3 +479,28 @@ def _read_csv(path: Path) -> Iterator[Block]:
                 yield Block("\t".join(" ".join(cell.split()) for cell in row) + "\n", table=1)
     except csv.Error as error:
         raise UnreadableFile("This CSV file is damaged. Save it as CSV again.") from error
+
+
+def _read_html(path: Path) -> Iterator[Block]:
+    data = path.read_bytes()
+    is_utf16 = data.startswith((b"\xff\xfe", b"\xfe\xff"))
+    page = _web_page(_decoded(path) if is_utf16 else decode_html(data))
+    if page.title and page.title not in page.text:
+        yield Block(page.title + "\n")
+    yield from _page_blocks(page)
+
+
+def _web_page(html: str) -> WebPage:
+    try:
+        return read_html(html.removeprefix("\ufeff"))
+    except BrokenWebPage as error:
+        raise UnreadableFile(str(error)) from error
+
+
+def _page_blocks(page: WebPage) -> Iterator[Block]:
+    try:
+        for line in page.lines():
+            heading, text = line.level > 0, line.text + "\n"
+            yield Block(text, heading=heading, level=line.level, table=line.table, row=line.cells)
+    except BrokenWebPage as error:
+        raise UnreadableFile(str(error)) from error

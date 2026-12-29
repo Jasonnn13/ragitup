@@ -165,8 +165,7 @@ def add_file(
     kind = parsing.KINDS.get(PurePath(name).suffix.lower())
     if kind is None:
         raise FormError(
-            f"{name}: only PDF, Word (.docx), text (.txt), Markdown (.md) and CSV files"
-            " can be added."
+            f"{name}: this type of file cannot be added. These can: {', '.join(parsing.KINDS)}."
         )
     size = content.seek(0, 2)
     content.seek(0)

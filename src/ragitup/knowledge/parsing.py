@@ -19,6 +19,13 @@ import docx
 from docx.table import Table, _Cell
 from docx.text.paragraph import Paragraph
 from openpyxl import load_workbook
+from pptx import Presentation
+from pptx.enum.shapes import PP_PLACEHOLDER
+from pptx.shapes.autoshape import Shape
+from pptx.shapes.base import BaseShape
+from pptx.shapes.graphfrm import GraphicFrame
+from pptx.shapes.group import GroupShape
+from pptx.table import Table as SlideTable
 from pypdf import PdfReader
 
 from ragitup.knowledge.layout import LayoutError, read_layout
@@ -27,6 +34,7 @@ KINDS = {
     ".pdf": "pdf",
     ".docx": "docx",
     ".xlsx": "xlsx",
+    ".pptx": "pptx",
     ".txt": "txt",
     ".md": "txt",
     ".csv": "csv",
@@ -51,7 +59,7 @@ class Block:
     """A paragraph, line, heading or table row. All texts together are the text of the file."""
 
     text: str
-    # Pages count from 1. Only PDFs have them.
+    # Pages count from 1. Only PDFs and slides have them.
     page: int = 0
     heading: bool = False
     # 1 is the highest. 0 means that the file does not say it.
@@ -107,7 +115,13 @@ def read_blocks(path: Path, kind: str, thorough: bool = False, pages: str = "") 
     """
     if path.stat().st_size == 0:
         raise UnreadableFile("This file is empty.")
-    readers = {"docx": _read_docx, "xlsx": _read_xlsx, "txt": _read_txt, "csv": _read_csv}
+    readers = {
+        "docx": _read_docx,
+        "xlsx": _read_xlsx,
+        "pptx": _read_pptx,
+        "txt": _read_txt,
+        "csv": _read_csv,
+    }
     if kind == "pdf":
         chosen = page_ranges(pages) if pages else []
         found = (_read_pdf_thoroughly if thorough else _read_pdf)(path, chosen)
@@ -325,6 +339,64 @@ def _cell_text(cell: Any) -> str:
             return f"{value * 100:.15g}%"
         return str(value) if isinstance(value, int) else f"{value:.15g}"
     return " ".join(str(value).split())
+
+
+def _read_pptx(path: Path) -> Iterator[Block]:
+    """Return the title, text, tables and notes of each slide that is shown."""
+    try:
+        with tempfile.TemporaryFile() as copy:
+            _copy_archive(path, copy, "PowerPoint")
+            slides = Presentation(copy).slides
+        tables = 0
+        for page, slide in enumerate(slides, 1):
+            # Like a hidden sheet, a hidden slide must not get into answers unnoticed.
+            if slide._element.get("show") in {"0", "false"}:
+                continue
+            title = slide.shapes.title
+            if title is not None and (text := " ".join(title.text_frame.text.split())):
+                yield Block(text + "\n", page, heading=True, level=1)
+            for shape in _shapes(slide.shapes):
+                if isinstance(shape, GraphicFrame) and shape.has_table:
+                    tables += 1
+                    yield from _slide_table(shape.table, tables, page)
+                elif isinstance(shape, Shape) and (title is None or shape != title):
+                    yield from _lines(shape.text_frame.text, page)
+            if slide.has_notes_slide and (notes := slide.notes_slide.notes_text_frame):
+                yield from _lines(notes.text, page)
+    except UnreadableFile:
+        raise
+    except Exception as error:  # python-pptx raises many different types for damaged files
+        raise UnreadableFile("This PowerPoint file is damaged and cannot be read.") from error
+
+
+def _shapes(shapes: Iterable[BaseShape]) -> Iterator[BaseShape]:
+    """Return the shapes, also those in groups, without dates, footers and slide numbers."""
+    repeated = {PP_PLACEHOLDER.DATE, PP_PLACEHOLDER.FOOTER, PP_PLACEHOLDER.SLIDE_NUMBER}
+    for shape in shapes:
+        if isinstance(shape, GroupShape):
+            yield from _shapes(shape.shapes)
+        elif not shape.is_placeholder or shape.placeholder_format.type not in repeated:
+            yield shape
+
+
+def _lines(text: str, page: int) -> Iterator[Block]:
+    for line in text.splitlines():
+        if line.strip():
+            yield Block(line.strip() + "\n", page)
+
+
+def _slide_table(table: SlideTable, number: int, page: int) -> Iterator[Block]:
+    """Return a cell merged over columns once, and a cell merged over rows on each row."""
+    above: dict[int, str] = {}
+    for row in table.rows:
+        cells = []
+        for column, cell in enumerate(row.cells):
+            if cell._tc.hMerge:
+                continue
+            if not cell._tc.vMerge:
+                above[column] = " ".join(cell.text.split())
+            cells.append((column, above.get(column, "")))
+        yield _row(cells, number, page)
 
 
 def _read_txt(path: Path) -> Iterator[Block]:

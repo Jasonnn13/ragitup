@@ -10,6 +10,8 @@ from typing import Any
 import docx
 import pytest
 from openpyxl import Workbook
+from pptx import Presentation
+from pptx.util import Inches
 from pypdf import PdfWriter
 
 from ragitup.knowledge import parsing
@@ -80,6 +82,29 @@ def excel_file(sheets: dict[str, list[list[Any]]]) -> bytes:
             sheet.append(row)
     buffer = io.BytesIO()
     book.save(buffer)
+    return buffer.getvalue()
+
+
+def slides_file() -> bytes:
+    """Return a title slide with notes, a slide with a table and a group, and a hidden one."""
+    deck = Presentation()
+    first, second, hidden = (deck.slides.add_slide(deck.slide_layouts[n]) for n in (1, 5, 5))
+    first.shapes.title.text = "Travel\nrules"
+    first.placeholders[1].text = "Book early\nAsk Ada\vfirst"
+    first.notes_slide.notes_text_frame.text = "Mention the new form."
+    second.shapes.title.text = "Limits"
+    area = (Inches(1), Inches(2), Inches(5), Inches(2))
+    table = second.shapes.add_table(3, 3, *area).table
+    for row, texts in enumerate([("City", "Limits", ""), ("Bonn", "120", "30"), ("", "90", "20")]):
+        for column, text in enumerate(texts):
+            table.cell(row, column).text = text
+    table.cell(0, 1).merge(table.cell(0, 2))
+    table.cell(1, 0).merge(table.cell(2, 0))
+    second.shapes.add_group_shape().shapes.add_textbox(*area).text_frame.text = "In a group"
+    hidden.shapes.title.text = "Old prices"
+    hidden._element.set("show", "0")
+    buffer = io.BytesIO()
+    deck.save(buffer)
     return buffer.getvalue()
 
 
@@ -314,6 +339,28 @@ def test_excel_text_shared_by_many_cells_is_limited(
         read(tmp_path, "xlsx", excel_file({"Any": [["x" * 1000] * columns] * 10}))
 
 
+def test_slides(tmp_path: Path) -> None:
+    path = tmp_path / "file"
+    path.write_bytes(slides_file())
+    blocks = read_blocks(path, "pptx")
+    assert [(block.page, block.text) for block in blocks] == [
+        (1, "Travel rules\n"), (1, "Book early\n"), (1, "Ask Ada\n"), (1, "first\n"),
+        (1, "Mention the new form.\n"),
+        (2, "Limits\n"), (2, "City\tLimits\n"), (2, "Bonn\t120\t30\n"), (2, "Bonn\t90\t20\n"),
+        (2, "In a group\n"),
+    ]  # fmt: skip
+    assert [block.text for block in blocks if block.heading] == ["Travel rules\n", "Limits\n"]
+    assert blocks[6].cells == ((0, "City"), (1, "Limits"))
+
+
+def test_repeated_parts_of_slides_are_left_out(tmp_path: Path) -> None:
+    content = changed(
+        slides_file(), "ppt/slides/slide1.xml", '<p:ph idx="1"/>', '<p:ph type="ftr" idx="11"/>'
+    )
+    assert "Book early" in read(tmp_path, "pptx", slides_file())
+    assert "Book early" not in read(tmp_path, "pptx", content)
+
+
 def zip_without_a_document() -> bytes:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
@@ -336,6 +383,8 @@ def zip_without_a_document() -> bytes:
         ("xlsx", b"not an excel file", "Excel file is damaged"),
         ("xlsx", zip_without_a_document(), "Excel file is damaged"),
         ("xlsx", bytes.fromhex("d0cf11e0a1b11ae1") + b"x", "Excel file is protected"),
+        ("pptx", b"not a slide show", "PowerPoint file is damaged"),
+        ("pptx", word_file(), "PowerPoint file is damaged"),
         ("xlsx", excel_file({"Any": []}), "No text was found"),
         ("xlsx", excel_file({"Any": [["x"] * 16_385]}), "more than 16,384 columns"),
         ("txt", b"\x00\x01\x02", "not a plain text file"),

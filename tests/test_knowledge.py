@@ -213,7 +213,7 @@ def test_split_by_row_page_or_not_at_all(
     [
         ("manual", "Ready", "No headings were found, so this file was split like General"),
         ("table", "Ready", "No table was found, so this file was split like General"),
-        ("slides", "Failed", "Only PDFs have pages"),
+        ("slides", "Failed", "Only PDF and PowerPoint files have pages"),
         ("whole", "Failed", "too long for one passage"),
     ],
 )

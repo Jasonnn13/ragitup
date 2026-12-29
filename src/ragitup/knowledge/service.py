@@ -92,6 +92,7 @@ def save_settings(
     overlap: str,
     delimiters: str,
     pdf_reader: str,
+    read_scans: str,
     heading_level: str,
     combine_sections: str,
     skip_page_edges: str,
@@ -122,6 +123,7 @@ def save_settings(
         "overlap": whole_number("Overlap", overlap, 0, 50),
         "delimiters": " ".join(ends),
         "pdf_reader": pdf_reader,
+        "read_scans": bool(read_scans),
         "heading_level": whole_number("Lowest heading", heading_level, 0, 6),
         "combine_sections": bool(combine_sections),
         "skip_page_edges": bool(skip_page_edges),
@@ -267,7 +269,8 @@ def process_document(db: Connection, tools: Tools, document_id: int) -> None:
     try:
         with tools.files.open(document_id) as path:
             thorough = document["pdf_reader"] == "thorough"
-            blocks = parsing.read_blocks(path, document["kind"], thorough, document["pages"])
+            pages, scans = document["pages"], document["read_scans"]
+            blocks = parsing.read_blocks(path, document["kind"], thorough, pages, scans)
         # The thorough reader leaves out headers and footers itself.
         if document["skip_page_edges"] and document["kind"] == "pdf" and not thorough:
             blocks = cleaning.without_page_edges(blocks)

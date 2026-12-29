@@ -1,14 +1,23 @@
 """These tests run the real Docling, which downloads its models if it does not find them."""
 
+import io
 import json
+import pickle
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
 
+import pypdfium2  # type: ignore[import-untyped]
 import pytest
+import torch
+from PIL import Image
+from pypdf import PdfReader, PdfWriter
 
 from ragitup.knowledge import layout
-from ragitup.knowledge.layout import Box, LayoutError, read_layout, reading_order
+from ragitup.knowledge.layout import Box, LayoutError, read_layout, read_scans, reading_order
+from ragitup.knowledge.parsing import read_blocks
+from ragitup.knowledge.weights import load_weights
 from tests.test_parsing import pdf, pdf_with_text
 
 LEFT = """Every employee has twenty five days
@@ -104,7 +113,7 @@ def test_a_result_that_is_too_large_is_not_loaded(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def run(command: list[str], **_: Any) -> subprocess.CompletedProcess[bytes]:
-        Path(command[-3]).write_text(json.dumps([{"text": "long"}]))
+        Path(command[-1]).write_text(json.dumps([{"text": "long"}]))
         return subprocess.CompletedProcess(command, 0)
 
     monkeypatch.setattr(subprocess, "run", run)
@@ -120,7 +129,7 @@ def test_the_program_does_not_get_secrets(tmp_path: Path, monkeypatch: pytest.Mo
         command: list[str], env: dict[str, str], **_: Any
     ) -> subprocess.CompletedProcess[bytes]:
         seen.update(env)
-        Path(command[-3]).write_text(json.dumps([]))
+        Path(command[-1]).write_text(json.dumps([]))
         return subprocess.CompletedProcess(command, 0)
 
     monkeypatch.setattr(subprocess, "run", run)
@@ -129,3 +138,106 @@ def test_the_program_does_not_get_secrets(tmp_path: Path, monkeypatch: pytest.Mo
     assert read_layout(tmp_path / "file", 1, 1) == []
     assert "PATH" in seen
     assert "secret" not in seen.values()
+
+
+def photo(page: str) -> Image.Image:
+    """Return a drawing as a scanner sees it, with 200 dots per inch."""
+    picture: Image.Image = pypdfium2.PdfDocument(pdf(page))[0].render(scale=200 / 72).to_pil()
+    return picture.convert("L")
+
+
+def joined(*parts: bytes | Image.Image) -> bytes:
+    writer = PdfWriter()
+    for part in parts:
+        if isinstance(part, Image.Image):
+            buffer = io.BytesIO()
+            part.save(buffer, "PDF", resolution=200)
+            part = buffer.getvalue()
+        writer.append(PdfReader(io.BytesIO(part)))
+    result = io.BytesIO()
+    writer.write(result)
+    return result.getvalue()
+
+
+def share_of_words(found: str, original: str) -> float:
+    words = re.findall(r"\w+", original)
+    return sum(word in set(re.findall(r"\w+", found)) for word in words) / len(words)
+
+
+def test_scanned_pages_give_nearly_the_same_text(tmp_path: Path) -> None:
+    path = tmp_path / "file"
+    sideways = photo(write(60, 700, RIGHT, 12)).rotate(90, expand=True)
+    typed = pdf_with_text("Refunds take 14 days")
+    path.write_bytes(joined(photo(handbook()), typed, pdf(""), sideways))
+    blocks = read_blocks(path, "pdf", scans=True)
+    pages = {n: "".join(block.text for block in blocks if block.page == n) for n in range(1, 5)}
+    table = " ".join(" ".join(row) for row in TABLE)
+    assert share_of_words(pages[1], f"Staff Handbook {LEFT} {RIGHT} {table}") > 0.95
+    assert pages[1].index("Every employee") < pages[1].index("Tell the office")
+    assert pages[2].strip() == "Refunds take 14 days"
+    assert not pages[3].strip()
+    assert share_of_words(pages[4], RIGHT) > 0.95
+    assert [block.page for block in blocks] == sorted(block.page for block in blocks)
+
+
+def test_photo_is_read(tmp_path: Path) -> None:
+    path = tmp_path / "file"
+    first, second = photo(write(60, 700, LEFT, 12)), photo(write(60, 700, RIGHT, 12))
+    first.save(path, "TIFF", save_all=True, append_images=[second])
+    blocks = read_blocks(path, "picture")
+    for page, text in (1, LEFT), (2, RIGHT):
+        found = " ".join(block.text for block in blocks if block.page == page)
+        assert share_of_words(found, text) > 0.95
+
+
+def test_picture_is_turned_upright_and_gets_a_white_background(tmp_path: Path) -> None:
+    source, target = tmp_path / "picture", tmp_path / "picture.pdf"
+    exif = Image.Exif()
+    exif[0x0112] = 6  # Phones save photos lying on their side with this note.
+    Image.new("RGBA", (400, 200)).save(source, "PNG", exif=exif)
+    layout._as_pdf(source, target)
+    page = pypdfium2.PdfDocument(target)[0]
+    assert page.get_size() == pytest.approx((396, 792), abs=1)
+    assert page.render().to_pil().convert("L").getextrema() == (255, 255)
+
+
+@pytest.mark.parametrize("content", [b"not a picture", b"\x89PNG\r\n\x1a\n", b"%!PS-Adobe-3.0"])
+def test_damaged_picture_is_explained(tmp_path: Path, content: bytes) -> None:
+    path = tmp_path / "file"
+    path.write_bytes(content)
+    with pytest.raises(LayoutError, match="picture is damaged"):
+        read_scans(path, [])
+
+
+def test_neighboring_scanned_pages_are_read_together(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jobs: list[dict[str, Any]] = []
+
+    def run(
+        command: list[str], input: bytes, timeout: float, **_: Any
+    ) -> subprocess.CompletedProcess[bytes]:
+        jobs.append({**json.loads(input), "timeout": timeout})
+        Path(command[-1]).write_text("[]")
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    read_scans(tmp_path / "file", [1, 2, 3, 7, 9, 10])
+    assert jobs[0]["ranges"] == [[1, 3], [7, 7], [9, 10]]
+    assert jobs[0]["timeout"] == 120 + 6 * 60
+
+
+class RunsCode:
+    def __reduce__(self) -> tuple[Any, ...]:
+        return exec, ("raise SystemExit",)
+
+
+@pytest.mark.parametrize("new_format", [True, False])
+def test_model_file_with_code_is_refused(tmp_path: Path, new_format: bool) -> None:
+    path = tmp_path / "model.pth"
+    weights = {"layer": torch.ones(2, 2)}
+    torch.save(weights, path, _use_new_zipfile_serialization=new_format)
+    assert torch.equal(load_weights(path)["layer"], weights["layer"])
+    torch.save({"layer": RunsCode()}, path, _use_new_zipfile_serialization=new_format)
+    with pytest.raises(pickle.UnpicklingError, match="not allowed"):
+        load_weights(path)

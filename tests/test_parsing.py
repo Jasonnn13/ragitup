@@ -11,6 +11,7 @@ from typing import Any
 import docx
 import pytest
 from openpyxl import Workbook
+from PIL import Image
 from pptx import Presentation
 from pptx.opc.constants import RELATIONSHIP_TYPE
 from pptx.util import Inches
@@ -60,6 +61,12 @@ def pdf_without_text(password: str | None = None) -> bytes:
         writer.encrypt(password)
     buffer = io.BytesIO()
     writer.write(buffer)
+    return buffer.getvalue()
+
+
+def scanned_pdf() -> bytes:
+    buffer = io.BytesIO()
+    Image.new("L", (100, 100), "white").save(buffer, "PDF")
     return buffer.getvalue()
 
 
@@ -177,6 +184,29 @@ def test_only_the_chosen_pages_are_read(tmp_path: Path, pages: str, found: list[
     assert [block.page for block in blocks if block.text.strip()] == found
     with pytest.raises(UnreadableFile, match="only 4 pages"):
         read_blocks(path, "pdf", pages="5-6")
+
+
+def test_scans_are_only_read_if_wanted_and_there_are_any(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[list[int]] = []
+
+    def read_scans(path: Path, pages: list[int]) -> list[dict[str, Any]]:
+        asked.append(pages)
+        return [{"text": "Scanned", "heading": False, "page": page} for page in pages]
+
+    monkeypatch.setattr(parsing, "read_scans", read_scans)
+    path = tmp_path / "file"
+    writer = PdfWriter()
+    for part in scanned_pdf(), pdf_with_text("Typed"), pdf(""), scanned_pdf():
+        writer.append(io.BytesIO(part))
+    writer.write(path)
+    assert read_text(read_blocks(path, "pdf")).split() == ["Typed"]
+    assert read_text(read_blocks(path, "pdf", pages="2-3", scans=True)).split() == ["Typed"]
+    assert asked == []
+    text = read_text(read_blocks(path, "pdf", scans=True))
+    assert text.split() == ["Scanned", "Typed", "Scanned"]
+    assert asked == [[1, 4]]
 
 
 @pytest.mark.parametrize("pages", ["x", "0", "3-1", "1,,2", "1-", "-3", "1-10001"])
@@ -542,7 +572,7 @@ def zip_without_a_document() -> bytes:
         ("txt", b"  \n ", "No text was found"),
         ("pdf", b"not a pdf", "PDF is damaged"),
         ("pdf", pdf_with_text("Cut off")[:200], "PDF is damaged"),
-        ("pdf", pdf_without_text(), "scan or a photo"),
+        ("pdf", pdf_without_text(), "turn on “Read scanned pages”"),
         ("pdf", pdf_without_text("secret"), "protected with a password"),
         ("docx", b"not a word file", "Word file is damaged"),
         ("docx", zip_without_a_document(), "Word file is damaged"),

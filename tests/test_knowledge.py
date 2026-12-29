@@ -31,6 +31,7 @@ from tests.test_parsing import (
     pdf,
     pdf_with_text,
     pdf_without_text,
+    scanned_pdf,
     slides_file,
     word_file,
 )
@@ -42,6 +43,7 @@ SETTINGS = {
     "overlap": "0",
     "delimiters": r"\n .",
     "pdf_reader": "fast",
+    "read_scans": "",
     "heading_level": "0",
     "combine_sections": "on",
     "table_context": "0",
@@ -141,7 +143,7 @@ def test_each_file_type_becomes_searchable(
     [
         ("damaged.pdf", b"not a pdf", "damaged"),
         ("empty.txt", b"", "empty"),
-        ("scan.pdf", pdf_without_text(), "scan or a photo"),
+        ("scan.pdf", pdf_without_text(), "No text was found."),
     ],
 )
 def test_unusable_files_fail_with_a_reason(
@@ -256,6 +258,22 @@ def test_only_the_thorough_reader_uses_docling(
     builder.post("/knowledge/1/settings", data=SETTINGS)
     builder.post("/knowledge/1/process")
     assert "Failed" not in wait_for_files(builder)
+
+
+def test_scanned_pages_are_read_until_that_is_turned_off(
+    builder: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def read_scans(path: Path, pages: list[int]) -> list[dict[str, Any]]:
+        return [{"text": "Refunds take 14 days.", "heading": False, "page": 1}]
+
+    monkeypatch.setattr(parsing, "read_scans", read_scans)
+    upload(builder, "scan.pdf", scanned_pdf())
+    assert passages(builder.get("/documents/1").text) == ["Refunds take 14 days."]
+    builder.post("/knowledge/1/settings", data=SETTINGS)
+    builder.post("/knowledge/1/process")
+    assert "turn on “Read scanned pages”" in wait_for_files(builder)
+    upload(builder, "photo.JPG", b"always read")
+    assert passages(builder.get("/documents/2").text) == ["Refunds take 14 days."]
 
 
 def test_new_knowledge_base_cleans_files_and_an_existing_choice_is_kept(

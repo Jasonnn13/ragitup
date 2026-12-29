@@ -1,13 +1,12 @@
 """Reads the pages of a website that are listed in its sitemap."""
 
-import codecs
 import html
 import re
 import zlib
 from urllib.parse import urldefrag, urljoin, urlsplit
 
+from ragitup.knowledge.webpage import BrokenWebPage, decode_html, read_html
 from ragitup.sources.download import Downloader, Reply
-from ragitup.sources.html import read_html
 from ragitup.sources.network import pinned_request
 from ragitup.sources.origin import MAX_PAGES, Content, Listing, Page, PageGone, SourceError
 
@@ -15,11 +14,6 @@ MAX_SITEMAPS = 50
 MAX_SITEMAP_BYTES = 10 * 1024 * 1024
 MAX_PAGE_BYTES = 5 * 1024 * 1024
 MAX_REDIRECTS = 5
-# Python knows many more, and some of those are very slow for long texts.
-_WEB_ENCODING = re.compile(
-    r"utf-8|utf-16(-[lb]e)?|ascii|iso8859-\d+|cp125\d|cp874|cp949|koi8-[ru]|mac-roman"
-    r"|shift_jis|euc_jp|euc_kr|iso2022_jp|gb2312|gbk|gb18030|big5"
-)
 # A pattern instead of an XML parser, because XML can be built to expand without limit.
 _LOCATION = re.compile(r"<loc>\s*(?:<!\[CDATA\[)?([^<\]]+)")
 
@@ -62,16 +56,22 @@ class Sitemap:
         if reply.status in {404, 410}:
             raise PageGone
         _require_success(reply)
-        kind = reply.headers.get("content-type", "").split(";")[0].strip().lower()
+        content_type = reply.headers.get("content-type", "")
+        kind = content_type.split(";")[0].strip().lower()
+        title, text = "", decode_html(reply.body, content_type)
         if kind == "text/plain":
-            content = Content("", _decode(reply).strip())
+            text = text.strip()
         elif kind in {"text/html", "application/xhtml+xml"}:
-            content = read_html(_decode(reply))
+            try:
+                found = read_html(text)
+            except BrokenWebPage as error:
+                raise SourceError(str(error)) from error
+            title, text = found.title, found.text
         else:
             raise SourceError("This is not a web page.")
-        if not content.text:
+        if not text:
             raise SourceError("No text was found. The page may need a browser to show its text.")
-        return Content(content.title or page.url, content.text)
+        return Content(title or page.url, text)
 
     def _usable(self, text: str) -> dict[str, None]:
         """Return the addresses in a sitemap that may be read, in order and without repetition."""
@@ -142,16 +142,3 @@ def _unpack(data: bytes) -> bytes:
     if unpacker.unconsumed_tail:
         raise SourceError("The sitemap is too large once unpacked.")
     return body
-
-
-def _decode(reply: Reply) -> str:
-    pattern = r"""charset=["']?([\w-]+)"""
-    start = reply.body[:2048].decode("latin-1")
-    found = re.search(pattern, reply.headers.get("content-type", ""), re.I) or re.search(
-        pattern, start, re.I
-    )
-    try:
-        name = codecs.lookup(found[1]).name if found else "utf-8"
-    except LookupError:
-        name = "utf-8"
-    return reply.body.decode(name if _WEB_ENCODING.fullmatch(name) else "utf-8", errors="replace")

@@ -1,9 +1,9 @@
 """Takes the readable text out of a web page."""
 
+import codecs
 import re
+from dataclasses import dataclass
 from html.parser import HTMLParser
-
-from ragitup.sources.origin import Content, SourceError
 
 # Repeated on every page of a website, or not text for readers.
 SKIPPED = {
@@ -16,17 +16,44 @@ INLINE = {
     "a", "abbr", "b", "cite", "code", "del", "em", "font", "i", "img", "ins", "kbd", "label",
     "mark", "q", "s", "samp", "small", "span", "strong", "sub", "sup", "time", "u", "var", "wbr",
 }  # fmt: skip
+# Python knows many more, and some of those are very slow for long texts.
+_WEB_ENCODING = re.compile(
+    r"utf-8|utf-16(-[lb]e)?|ascii|iso8859-\d+|cp125\d|cp874|cp949|koi8-[ru]|mac-roman"
+    r"|shift_jis|euc_jp|euc_kr|iso2022_jp|gb2312|gbk|gb18030|big5"
+)
 
 
-def read_html(html: str) -> Content:
+class BrokenWebPage(Exception):
+    """The page cannot be read. The message is shown on the page."""
+
+
+@dataclass(frozen=True)
+class WebPage:
+    title: str
+    text: str
+
+
+def decode_html(data: bytes, content_type: str = "") -> str:
+    """Decode a page with the encoding that the server or the page itself states."""
+    pattern = r"""charset=["']?([\w-]+)"""
+    start = data[:2048].decode("latin-1")
+    found = re.search(pattern, content_type, re.I) or re.search(pattern, start, re.I)
+    try:
+        name = codecs.lookup(found[1]).name if found else "utf-8"
+    except LookupError:
+        name = "utf-8"
+    return data.decode(name if _WEB_ENCODING.fullmatch(name) else "utf-8", errors="replace")
+
+
+def read_html(html: str) -> WebPage:
     reader = _Reader()
     try:
         reader.feed(html)
         reader.close()
     except AssertionError as error:  # Raised by the standard library for some broken markup.
-        raise SourceError("This web page is damaged and cannot be read.") from error
+        raise BrokenWebPage("This web page is damaged and cannot be read.") from error
     text = _tidy(reader.main) or _tidy(reader.body)
-    return Content(title=" ".join("".join(reader.title).split()), text=text)
+    return WebPage(title=" ".join("".join(reader.title).split()), text=text)
 
 
 def _tidy(pieces: list[str]) -> str:

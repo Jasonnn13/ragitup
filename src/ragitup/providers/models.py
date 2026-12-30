@@ -15,7 +15,12 @@ from ragitup.providers import store
 from ragitup.providers.catalog import PROVIDERS
 from ragitup.providers.client import MODEL_TYPES, Client, Messages, Model, ProviderError
 
-LABELS = {"llm": "Answer model", "embedding": "Search model", "rerank": "Ranking model"}
+LABELS = {
+    "llm": "Answer model",
+    "embedding": "Search model",
+    "rerank": "Ranking model",
+    "picture": "Picture model",
+}
 
 
 @dataclass(frozen=True)
@@ -50,6 +55,10 @@ class Models:
     def chat(self, ref: str, messages: Messages, options: dict[str, float]) -> Iterator[str]:
         client, model = self._find(ref)
         return client.chat(model, messages, options)
+
+    def look(self, ref: str, instructions: str, text: str, picture: bytes) -> Iterator[str]:
+        client, model = self._find(ref)
+        return client.look(model, instructions, text, picture)
 
     def require(self, model_type: str, ref: str) -> None:
         """Raise ProviderError unless this model is offered."""
@@ -90,6 +99,8 @@ class Models:
         problem = ""
         try:
             listed = open_client(connection, self._vault, self._http).list_models()
+            # Most providers do not say it. The test on the Models page shows whether it is true.
+            listed.setdefault("picture", list(listed["llm"]))
         except ProviderError as error:
             problem = str(error)
         for model_type, models in listed.items():

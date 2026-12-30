@@ -21,11 +21,13 @@ from tests.conftest import (
     LEAVE,
     Outside,
     ask,
+    chat_events,
     openrouter,
     passages,
     stored_data,
     upload,
 )
+from tests.test_assistants import chat_requests
 
 
 def test_models_can_be_chosen_only_after_connecting(admin: TestClient) -> None:
@@ -176,6 +178,39 @@ def test_models_can_be_tried_before_saving(connected: TestClient, outside: Outsi
     assert connected.post("/models/defaults/test", data={}).status_code == 400
 
 
+def test_picture_model_must_see_the_test_picture(connected: TestClient, outside: Outside) -> None:
+    chosen = DEFAULTS | {"picture": "1:acme/chat"}
+    page = connected.post("/models/defaults/test", data=chosen).text
+    assert page.count("This model works.") == 3
+    assert "did not see the test picture" in page
+    outside.reply = lambda request: (
+        httpx.Response(200, text=chat_events("Red."))
+        if request.url.path.endswith("/chat/completions")
+        else openrouter(request)
+    )
+    page = connected.post("/models/defaults/test", data=chosen).text
+    assert page.count("This model works.") == 4
+    [picture, _] = chat_requests(outside)[-1]["messages"][1]["content"]
+    assert picture["image_url"]["url"].startswith("data:image/jpeg;base64,")
+
+
+def test_only_models_that_see_are_offered_for_pictures(
+    connected: TestClient, outside: Outside
+) -> None:
+    kinds = {"a/reads": ["text"], "b/sees": ["text", "image"]}
+    models = [
+        {"id": name, "name": name, "architecture": {"input_modalities": inputs}}
+        for name, inputs in kinds.items()
+    ]
+    outside.reply = lambda request: httpx.Response(200, json={"data": models})
+    choices = {"llm": "1:a/reads", "embedding": "1:a/reads", "picture": "1:a/reads"}
+    refused = connected.post("/models/defaults", data=choices)
+    assert "for “Picture model”" in refused.text
+    choices["picture"] = "1:b/sees"
+    assert connected.post("/models/defaults", data=choices).status_code == 303
+    assert 'value="1:b/sees" selected' in connected.get("/models").text
+
+
 def test_ranking_model_is_optional(connected: TestClient) -> None:
     assert connected.post("/models/defaults", data={**DEFAULTS, "rerank": ""}).status_code == 303
 
@@ -221,7 +256,8 @@ def two(connected: TestClient, outside: Outside) -> TestClient:
 
 def test_models_of_two_providers_work_together(two: TestClient, outside: Outside) -> None:
     page = two.get("/models").text
-    assert re.findall(r'value="2:([^"]+)"', page) == ["llama4:8b", "bge-m3"]
+    # This server does not say which models see pictures, so its answer model is offered for them.
+    assert re.findall(r'value="2:([^"]+)"', page) == ["llama4:8b", "bge-m3", "llama4:8b"]
     chosen = {"llm": "2:llama4:8b", "embedding": "2:bge-m3", "rerank": "1:acme/rank"}
     assert two.post("/models/defaults", data=chosen).status_code == 303
     assert two.post("/knowledge", data={"name": "Handbook"}).status_code == 303

@@ -37,6 +37,16 @@ class RecordedModels(Models):
                 step.output = text
                 yield piece
 
+    def look(self, ref: str, instructions: str, text: str, picture: bytes) -> Iterator[str]:
+        sent = {"instructions": instructions, "text": text, "picture": "not recorded"}
+        with self._trace.step(LABELS["picture"], "generation", sent, _model(ref)) as step:
+            written = ""
+            for piece in super().look(ref, instructions, text, picture):
+                step.first_output = step.first_output or time.time_ns()
+                written += piece
+                step.output = written
+                yield piece
+
 
 def _model(ref: str) -> str:
     """Return the name without the connection, so Langfuse can find its price."""

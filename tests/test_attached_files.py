@@ -1,7 +1,9 @@
 import json
+from collections.abc import Callable
 from io import BytesIO
 from typing import Any
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from pypdf import PdfWriter
@@ -9,8 +11,9 @@ from pypdf import PdfWriter
 from ragitup.assistants import attachments
 from ragitup.db import Connection
 from ragitup.web import MAX_BODY_BYTES
-from tests.conftest import FORM, Outside
+from tests.conftest import DEFAULTS, FORM, Outside, chat_events, openrouter
 from tests.test_assistants import change, chat, chat_requests, says
+from tests.test_pictures import picture
 from tests.test_publishing import LOOK, public_id, set_state
 
 INVOICE = b"Invoice 4711 from Acme.\nThe total is 1,250 euros."
@@ -193,3 +196,110 @@ def test_setting_is_kept(open_to_files: TestClient) -> None:
     page = open_to_files.get("/assistants/1/settings").text
     assert 'name="allow_files" aria-describedby="files-help" checked' in page
     assert "allow_files" in FORM
+
+
+NETWORK = "Diagram: the router in the cellar feeds two switches."
+
+
+def look_or_answer(
+    description: str | httpx.Response = NETWORK,
+) -> Callable[[httpx.Request], httpx.Response]:
+    """An OpenRouter that describes pictures, names them in the search, and answers the rest."""
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        if not request.url.path.endswith("/chat/completions"):
+            return openrouter(request)
+        [system, *_] = json.loads(request.content)["messages"]
+        if "You describe pictures" in system["content"]:
+            if isinstance(description, httpx.Response):
+                return description
+            return httpx.Response(200, text=chat_events(description))
+        if "Last question:" in str(json.loads(request.content)["messages"]):
+            return httpx.Response(200, text=chat_events("Where is the router?"))
+        return httpx.Response(200, text=chat_events("In the cellar [1]."))
+
+    return reply
+
+
+@pytest.fixture
+def open_to_pictures(assistant: TestClient, outside: Outside) -> TestClient:
+    settings = {"allow_files": "on", "threshold": "100", "picture_model": "1:acme/chat"}
+    assert change(assistant, **settings).status_code == 303
+    outside.reply = look_or_answer()
+    return assistant
+
+
+def test_pictures_need_files_and_a_picture_model(assistant: TestClient, outside: Outside) -> None:
+    outside.reply = look_or_answer()
+    page = "/assistants/1"
+    change(assistant, allow_files="on")
+    assert ".png" not in assistant.get(page).text
+    chosen = DEFAULTS | {"picture": "1:acme/chat"}
+    assert assistant.post("/models/defaults", data=chosen).status_code == 303
+    assert ".png" in assistant.get(page).text
+    assert "html" in attach(assistant, ("a.png", picture()))
+    change(assistant, allow_files="")
+    assert "does not accept files" in attach(assistant, ("a.png", picture()))["error"]
+
+
+def test_unknown_picture_model_is_refused(assistant: TestClient) -> None:
+    assert change(assistant, picture_model="1:acme/none").status_code == 400
+
+
+def test_answer_uses_the_description_of_the_picture(
+    open_to_pictures: TestClient, outside: Outside, db: Connection
+) -> None:
+    last = attach(open_to_pictures, ("plan.webp", picture(format="WEBP")), question="Where is it?")
+    look, rewrite, answered = chat_requests(outside)
+    [shown, asked] = look["messages"][1]["content"]
+    assert shown["image_url"]["url"].startswith("data:image/jpeg;base64,")
+    assert "Where is it?" in asked["text"]
+    # The search looks for what the picture shows.
+    assert NETWORK in str(rewrite["messages"])
+    [embedded] = [item for item in outside.requests if item.url.path.endswith("/embeddings")][-1:]
+    assert "Where is the router?" in embedded.content.decode()
+    assert NETWORK in answered["messages"][0]["content"]
+    assert "Picture, described by a model" in last["html"]
+
+    # Later questions use the description. The picture itself is not kept or sent again.
+    [saved] = db.execute("SELECT * FROM attached_file").fetchall()
+    assert NETWORK in str(saved)
+    chat(open_to_pictures, "And the switches?", last["conversation"])
+    later = chat_requests(outside)[3:]
+    assert NETWORK in later[-1]["messages"][0]["content"]
+    assert "image_url" not in str(later)
+    assert "Picture:" not in str(later[0]["messages"])
+
+
+def test_visitor_of_a_published_chat_can_attach_a_picture(
+    open_to_pictures: TestClient, outside: Outside
+) -> None:
+    open_to_pictures.post("/assistants/1/publish", data=LOOK)
+    set_state(open_to_pictures, "publish")
+    address = f"/chat/{public_id(open_to_pictures)}"
+    open_to_pictures.cookies.clear()
+    assert ".png" in open_to_pictures.get(address).text
+    attach(open_to_pictures, ("a.jpg", picture(format="JPEG")), address=address)
+    assert NETWORK in prompt(outside)
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "problem"),
+    [
+        ("a.png", b"broken", "a.png: This picture is damaged or too large."),
+        ("a.tiff", b"A", "a.tiff: this type of file"),
+    ],
+)
+def test_unsuitable_picture_is_refused_with_the_reason(
+    open_to_pictures: TestClient, outside: Outside, name: str, content: bytes, problem: str
+) -> None:
+    assert problem in attach(open_to_pictures, (name, content))["error"]
+    assert chat_requests(outside) == []
+
+
+def test_failed_picture_model_saves_nothing(
+    open_to_pictures: TestClient, outside: Outside, db: Connection
+) -> None:
+    outside.reply = look_or_answer(httpx.Response(402, json={"error": {"message": "Pay"}}))
+    assert "error" in attach(open_to_pictures, ("a.png", picture()))
+    assert count(db, "message") == count(db, "attached_file") == 0

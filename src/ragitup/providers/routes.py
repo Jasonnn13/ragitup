@@ -121,10 +121,15 @@ def delete_connection(request: Request, db: Db, connection: Connection) -> Respo
 
 @router.post("/defaults")
 def save_defaults(
-    request: Request, db: Db, llm: Text = "", embedding: Text = "", rerank: Text = ""
+    request: Request,
+    db: Db,
+    llm: Text = "",
+    embedding: Text = "",
+    rerank: Text = "",
+    picture: Text = "",
 ) -> Response:
     state = request.app.state
-    chosen = {"llm": llm, "embedding": embedding, "rerank": rerank}
+    chosen = {"llm": llm, "embedding": embedding, "rerank": rerank, "picture": picture}
     try:
         models = service.open_saved(db, state.vault, state.http)
         service.choose_default_models(db, models, chosen)
@@ -135,11 +140,16 @@ def save_defaults(
 
 @router.post("/defaults/test")
 def test_defaults(
-    request: Request, db: Db, llm: Text = "", embedding: Text = "", rerank: Text = ""
+    request: Request,
+    db: Db,
+    llm: Text = "",
+    embedding: Text = "",
+    rerank: Text = "",
+    picture: Text = "",
 ) -> Response:
     """Try the models in the form without saving them."""
     state = request.app.state
-    chosen = {"llm": llm, "embedding": embedding, "rerank": rerank}
+    chosen = {"llm": llm, "embedding": embedding, "rerank": rerank, "picture": picture}
     try:
         results = service.try_models(service.open_saved(db, state.vault, state.http), chosen)
     except PROBLEMS as error:

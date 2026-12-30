@@ -13,6 +13,7 @@ from ragitup.websearch import service
 from ragitup.websearch.tavily import MAX_QUESTION
 from tests.conftest import Outside, chat_events, openrouter, stored_data
 from tests.test_assistants import change, chat_requests
+from tests.test_pictures import picture
 from tests.test_publishing import LOOK, public_id, set_state
 
 PAGE = "/models/web-search"
@@ -198,6 +199,17 @@ def test_nothing_but_what_was_asked_for_the_web_is_sent(
     for text in (first, *others):
         assert "STOLEN" not in text
         assert "SECRET" not in text
+
+
+def test_description_of_a_picture_is_not_sent_to_the_web(
+    online: TestClient, web: Web, outside: Outside
+) -> None:
+    web.says = lambda system: "SECRET diagram [1]."
+    change(online, allow_web="on", allow_files="on", picture_model="1:acme/chat")
+    form = {"question": "What does the law say?", "web": "1"}
+    answer = online.post("/assistants/1/chat", data=form, files={"files": ("a.png", picture())})
+    assert "SECRET" in answer.text
+    assert [sent["query"] for sent in searches(outside)] == ["What does the law say?"]
 
 
 def test_follow_up_is_sent_as_written_without_multi_turn(

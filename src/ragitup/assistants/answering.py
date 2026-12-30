@@ -72,16 +72,19 @@ def answer(
     files: Sequence[AttachedFile] = (),
     web: Web | None = None,
     thorough: bool = False,
+    described: Sequence[str] = (),
 ) -> Generator[str | Searching | Answer]:
     """Yield pieces of the answer as they are written, then the finished answer.
 
     Files are attached to this conversation. The model is given all of their text.
     A thorough answer searches the knowledge several times, and first yields each search.
+    Described is the text about the pictures that came with this question.
     """
     model = answer_model(db, assistant)
     search_question = question
-    if history and assistant["multi_turn"]:
-        request = prompts.rewrite_messages(history, question)
+    earlier = history if assistant["multi_turn"] else []
+    if earlier or described:
+        request = prompts.rewrite_messages(earlier, question, described)
         search_question = "".join(models.chat(model, request, {"temperature": 0})).strip()
 
     search_question = search_question or question

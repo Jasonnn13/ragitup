@@ -1,7 +1,9 @@
 import re
+from io import BytesIO
 
 import httpx
 import psycopg
+from PIL import Image
 from pydantic import BaseModel
 
 from ragitup.addresses import valid_address
@@ -120,12 +122,24 @@ def try_models(models: Models, chosen: dict[str, str]) -> dict[str, str]:
                 list(models.chat(model, [{"role": "user", "content": "Say OK."}], {}))
             elif model_type == "embedding":
                 models.embed(model, ["OK"], "query")
-            else:
+            elif model_type == "rerank":
                 models.rerank(model, "OK", ["OK"])
+            else:
+                _try_picture(models, model)
             problems[model_type] = ""
         except ProviderError as error:
             problems[model_type] = str(error)
     return problems
+
+
+def _try_picture(models: Models, model: str) -> None:
+    """Show the model a red square, because some answer without saying that they see nothing."""
+    picture = BytesIO()
+    Image.new("RGB", (64, 64), "red").save(picture, "JPEG")
+    request = "Which color fills this picture? Reply with one English word."
+    reply = "".join(models.look(model, "You describe pictures.", request, picture.getvalue()))
+    if "red" not in reply.lower():
+        raise ProviderError("The model answered, but did not see the test picture.")
 
 
 def _without_empty(chosen: dict[str, str]) -> dict[str, str]:

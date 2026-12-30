@@ -18,7 +18,7 @@ from pathlib import Path, PurePath
 from typing import Any, BinaryIO
 
 from ragitup.forms import FormError
-from ragitup.knowledge import chunking, parsing
+from ragitup.knowledge import chunking, parsing, pictures
 from ragitup.knowledge.layout import safe_variables
 
 logger = logging.getLogger(__name__)
@@ -30,8 +30,10 @@ MAX_FILES = 3
 MAX_FILE_BYTES = 10 * 1024 * 1024
 # For all files of a conversation together, because each question sends them to the answer model.
 MAX_CHARACTERS = 50_000
-# Reading pictures and scans takes too much time and memory to offer it to everyone.
+# Recognizing the text of scans takes too much time and memory to offer it to everyone.
 KINDS = {suffix: kind for suffix, kind in parsing.KINDS.items() if kind != "picture"}
+# Only for assistants with a picture model. TIFF files can have many pages.
+PICTURES = (".png", ".jpg", ".jpeg", ".webp")
 SECONDS = 30
 WAIT_SECONDS = 5
 MEMORY_BYTES = 1024**3
@@ -45,19 +47,27 @@ _places = threading.BoundedSemaphore(2)
 class AttachedFile:
     name: str
     passages: list[str]
+    # A JPEG file that still has to be described.
+    picture: bytes = b""
 
 
-def read_files(uploads: Sequence[Upload]) -> list[AttachedFile]:
-    """Return the text of the files. Raise FormError if one cannot be used."""
+def kinds(with_pictures: bool) -> tuple[str, ...]:
+    """Return the endings of the files that can be attached."""
+    return (*KINDS, *(PICTURES if with_pictures else ()))
+
+
+def read_files(uploads: Sequence[Upload], with_pictures: bool = False) -> list[AttachedFile]:
+    """Return the text of the files, or their picture. Raise FormError if one cannot be used."""
     if not uploads:
         return []
     if len(uploads) > MAX_FILES:
         raise FormError(f"Attach at most {MAX_FILES} files to a question.")
     names = [PurePath(name.replace("\\", "/")).name[-255:] for name, _ in uploads]
+    known = kinds(with_pictures)
     for name, (_, content) in zip(names, uploads, strict=True):
-        if PurePath(name).suffix.lower() not in KINDS:
+        if PurePath(name).suffix.lower() not in known:
             raise FormError(
-                f"{name}: this type of file cannot be read. These can: {', '.join(KINDS)}."
+                f"{name}: this type of file cannot be read. These can: {', '.join(known)}."
             )
         if content.seek(0, 2) > MAX_FILE_BYTES:
             raise FormError(f"{name}: the file is larger than {MAX_FILE_BYTES // 1024**2} MB.")
@@ -70,12 +80,15 @@ def read_files(uploads: Sequence[Upload]) -> list[AttachedFile]:
                 with (Path(folder) / str(number)).open("wb") as file:
                     shutil.copyfileobj(content, file)
             result = _run(Path(folder), names)
+            found = [Path(folder) / f"{number}.jpg" for number in range(len(names))]
+            shown = [path.read_bytes() if path.exists() else b"" for path in found]
     finally:
         _places.release()
     if "problem" in result:
         raise FormError(result["problem"])
     return [
-        AttachedFile(name, passages) for name, passages in zip(names, result["files"], strict=True)
+        AttachedFile(name, passages, picture)
+        for name, passages, picture in zip(names, result["files"], shown, strict=True)
     ]
 
 
@@ -111,6 +124,14 @@ def _run(folder: Path, names: list[str]) -> dict[str, Any]:
 
 
 def _read(path: Path, name: str) -> list[str]:
+    """Return the passages of a file. A picture has none, and is saved beside the file."""
+    if PurePath(name).suffix.lower() in PICTURES:
+        try:
+            picture = pictures.as_jpeg(pictures.open_picture(path))
+        except Exception as error:  # Pillow raises many different types for damaged pictures
+            raise parsing.UnreadableFile("This picture is damaged or too large.") from error
+        path.with_suffix(".jpg").write_bytes(picture)
+        return []
     blocks = parsing.read_blocks(path, KINDS[PurePath(name).suffix.lower()])
     if len(parsing.read_text(blocks)) > MAX_CHARACTERS:
         raise parsing.UnreadableFile(
@@ -133,7 +154,7 @@ def main() -> None:
         try:
             files.append(_read(folder / str(number), name))
         except parsing.NoText:
-            reason = "No text was found. Pictures and scanned pages cannot be read here."
+            reason = "No text was found. Text in scanned pages cannot be read here."
             result = {"problem": f"{name}: {reason}"}
             break
         except parsing.UnreadableFile as error:

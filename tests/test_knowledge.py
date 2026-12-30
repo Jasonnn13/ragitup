@@ -52,6 +52,7 @@ SETTINGS = {
     "priority": "0",
     "write_keywords": "0",
     "write_questions": "0",
+    "picture_limit": "0",
 }
 RULES = b"Refunds are paid within 14 days.\nThe office opens at nine."
 

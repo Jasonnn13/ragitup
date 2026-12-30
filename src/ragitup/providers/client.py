@@ -2,13 +2,14 @@
 
 import json
 import re
+from base64 import b64encode
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
 import httpx
 
-MODEL_TYPES = ("llm", "embedding", "rerank")
+MODEL_TYPES = ("llm", "embedding", "rerank", "picture")
 # Seconds to wait for a connection, and for a list of models.
 CONNECT_TIMEOUT = 10
 MAX_REASON = 300
@@ -50,9 +51,12 @@ class Model:
     id: str
     name: str
     free: bool = False
+    # Whether the provider says that it understands pictures.
+    sees: bool = False
 
 
-Messages = list[dict[str, str]]
+# The content is text, except where a picture is sent.
+Messages = list[dict[str, Any]]
 
 
 class Client:
@@ -74,13 +78,16 @@ class Client:
         self.list_models()
 
     def list_models(self) -> dict[str, list[Model]]:
-        """Return the models of each type."""
+        """Return the models of each type.
+
+        Without the type "picture", every answer model could be one.
+        """
         answer = self._get("/models")
         try:
             ids = sorted({self._model_id(item["id"]) for item in answer["data"]})
         except (KeyError, TypeError, AttributeError) as error:
             raise self._unreadable("a model list") from error
-        found: dict[str, list[Model]] = {model_type: [] for model_type in MODEL_TYPES}
+        found: dict[str, list[Model]] = {"llm": [], "embedding": [], "rerank": []}
         for model in ids:
             if model_type := _type_of(model):
                 found[model_type].append(Model(model, model))
@@ -115,6 +122,19 @@ class Client:
                 raise
             # Many reasoning models refuse a temperature or a penalty instead of ignoring it.
             yield from self._stream("/chat/completions", body)
+
+    def look(self, model: str, instructions: str, text: str, picture: bytes) -> Iterator[str]:
+        """Yield what a model writes about a JPEG picture, in pieces."""
+        parts = [self._picture(b64encode(picture).decode()), {"type": "text", "text": text}]
+        messages: Messages = [
+            {"role": "system", "content": instructions},
+            {"role": "user", "content": parts},
+        ]
+        return self.chat(model, messages, {})
+
+    def _picture(self, data: str) -> dict[str, Any]:
+        """Return a picture as a part of a message."""
+        return {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{data}"}}
 
     def _model_id(self, model: str) -> str:
         return model

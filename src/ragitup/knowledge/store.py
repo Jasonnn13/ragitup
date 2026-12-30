@@ -71,7 +71,8 @@ def update_knowledge_base(
             " table_context = %(table_context)s, part_size = %(part_size)s,"
             " name_weight = %(name_weight)s,"
             " priority = %(priority)s, write_keywords = %(write_keywords)s,"
-            " write_questions = %(write_questions)s, write_summary = %(write_summary)s"
+            " write_questions = %(write_questions)s, write_summary = %(write_summary)s,"
+            " picture_limit = %(picture_limit)s, picture_prompt = %(picture_prompt)s"
             " WHERE id = %(id)s",
             {**settings, "id": knowledge_base_id},
         )
@@ -154,7 +155,8 @@ def get_document(db: Connection, document_id: int) -> Row | None:
         " pdf_reader, read_scans, heading_level, combine_sections, skip_page_edges,"
         " skip_contents,"
         " tables_apart, table_context, part_size, name_weight,"
-        " write_keywords, write_questions, write_summary, language, owner_id, is_public,"
+        " write_keywords, write_questions, write_summary, picture_limit, picture_prompt,"
+        " language, owner_id, is_public,"
         " knowledge_base.name AS knowledge_base_name"
         " FROM document JOIN knowledge_base ON knowledge_base.id = knowledge_base_id"
         " WHERE document.id = %s",
@@ -306,6 +308,32 @@ def forget_extras(db: Connection, document_id: int, keep: list[str]) -> None:
     with db.transaction():
         db.execute(
             "DELETE FROM written_extras WHERE document_id = %s AND key <> ALL(%s)",
+            (document_id, keep),
+        )
+
+
+def list_descriptions(db: Connection, document_id: int) -> dict[str, str]:
+    rows = db.execute(
+        "SELECT key, text FROM described_picture WHERE document_id = %s", (document_id,)
+    )
+    return {row["key"]: row["text"] for row in rows}
+
+
+def save_description(db: Connection, document_id: int, key: str, text: str) -> bool:
+    """Return False if the document was deleted in the meantime."""
+    with db.transaction():
+        saved = db.execute(
+            "INSERT INTO described_picture SELECT id, %s, %s FROM document WHERE id = %s",
+            (key, text, document_id),
+        )
+    return saved.rowcount == 1
+
+
+def forget_descriptions(db: Connection, document_id: int, keep: list[str]) -> None:
+    """Remove what was written about pictures that the document does not have any more."""
+    with db.transaction():
+        db.execute(
+            "DELETE FROM described_picture WHERE document_id = %s AND key <> ALL(%s)",
             (document_id, keep),
         )
 

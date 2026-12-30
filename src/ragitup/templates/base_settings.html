@@ -86,9 +86,20 @@
         <small id="write-questions-help">Such as 3. Questions that the passage answers, compared with what people ask. 0 turns it off.</small>
       </label>
       <label class="check"><input type="checkbox" name="write_summary" {% if form.write_summary %}checked{% endif %}> Write a summary of each passage</label>
+      <h2>Described by the picture model</h2>
+      <p class="soft">Helps to find pictures, diagrams and scans by what they show. {% if picture_model %}{{ picture_model }} gets one request for each picture.{% else %}<strong>An admin has to choose a picture model on the Models page first.</strong>{% endif %}</p>
+      <label>Pictures for each file
+        <input name="picture_limit" type="number" min="0" max="200" value="{{ form.picture_limit }}" aria-describedby="picture-limit-help" required>
+        <small id="picture-limit-help">Such as 20. The first ones of PDF, Word and PowerPoint files, and picture files as a whole. In PDFs, only the thorough reader finds pictures beside text. Charts and shapes drawn in Word or PowerPoint are found if you save the file as a PDF. 0 turns it off.</small>
+      </label>
+      <label>Instructions for pictures
+        <textarea name="picture_prompt" rows="3" maxlength="5000" placeholder="These are wiring diagrams. Name each cable and what it connects." aria-describedby="picture-prompt-help">{{ form.picture_prompt }}</textarea>
+        <small id="picture-prompt-help">Optional. What matters in your pictures.</small>
+      </label>
+      <h2>Language of what models write</h2>
       <label>Language
         <input name="language" value="{{ form.language }}" maxlength="40" placeholder="English" aria-describedby="language-help">
-        <small id="language-help">In which the answer model writes these. Empty means the language of each passage.</small>
+        <small id="language-help">For keywords, questions, summaries and descriptions. Empty means the language of each passage or picture.</small>
       </label>
     </div>
   </details>
@@ -115,6 +126,7 @@
   <h2>Process all files again</h2>
   <p>Applies the current settings to files you already added. Passages you edited, added or turned off by hand are replaced, and the search model is charged again.</p>
   {% if writes %}<p>It sends about {{ "{:,}".format(chunks) }} {{ "request" if chunks == 1 else "requests" }} to the answer model. Passages it already wrote something for are not sent again.</p>{% endif %}
+  {% if base.picture_limit %}<p>Pictures that the picture model already described are not sent again.</p>{% endif %}
   <form method="post" action="/knowledge/{{ base.id }}/process"><button class="quiet">Process all files again</button></form>
 </section>
 {% if base.owner_id == request.state.account.id %}

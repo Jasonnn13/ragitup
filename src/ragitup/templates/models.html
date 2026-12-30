@@ -5,6 +5,7 @@
   "llm": "Writes the answers.",
   "embedding": "Finds passages by meaning. Its price applies to every document you add. Knowledge bases you already have keep theirs.",
   "rerank": "Optional. Puts the best passages first, for better answers.",
+  "picture": "Optional. Describes pictures in files, and pictures that people attach to a question. Few providers say which models can do that, so test it here.",
 } %}
 {% macro provider_list() %}
 <section>
@@ -51,8 +52,8 @@
   <form method="post" action="/models/defaults" class="stack">
     {% for type, label in labels.items() %}
     <label>{{ label }}
-      <select name="{{ type }}" aria-describedby="{{ type }}-help" {% if type != "rerank" %}required{% endif %}>
-        <option value="">{{ "No ranking model" if type == "rerank" else "Choose a model" }}</option>
+      <select name="{{ type }}" aria-describedby="{{ type }}-help" {% if type in ("llm", "embedding") %}required{% endif %}>
+        <option value="">{{ {"rerank": "No ranking model", "picture": "No picture model"}.get(type, "Choose a model") }}</option>
         {{ model_options(available[type], chosen[type], chosen_labels[type]) }}
       </select>
       <small id="{{ type }}-help">{{ help[type] }}{% if not available[type] %} None of your providers offers one.{% endif %}</small>

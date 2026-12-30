@@ -17,9 +17,9 @@
     {% if preview %}<input type="hidden" name="preview" value="1">{% endif %}
     {% if look %}<input type="hidden" name="user">{% endif %}
     {% if assistant.allow_files %}
-    {% set limits %}Up to {{ attachments.MAX_FILES }} files of {{ attachments.MAX_FILE_BYTES // 1024**2 }} MB: PDF, Word, Excel, PowerPoint, web pages, emails and text. Pictures and scans cannot be read.{% endset %}
+    {% set limits %}Up to {{ attachments.MAX_FILES }} files of {{ attachments.MAX_FILE_BYTES // 1024**2 }} MB: PDF, Word, Excel, PowerPoint, web pages, emails and text{% if assistant.reads_pictures %}, and pictures as PNG, JPEG or WebP{% endif %}. Scanned pages cannot be read.{% endset %}
     <label class="attach" title="Attach files. {{ limits }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 11-9.2 9.2a5.6 5.6 0 0 1-8-8l9.3-9.2a3.7 3.7 0 0 1 5.3 5.3l-9.3 9.2a1.9 1.9 0 0 1-2.6-2.6l8.5-8.5"/></svg><span class="hidden">Attach files</span>
-      <input class="hidden" type="file" name="files" accept="{{ attachments.KINDS | join(",") }}" data-most="{{ attachments.MAX_FILES }}" data-largest="{{ attachments.MAX_FILE_BYTES }}" aria-describedby="attach-help" multiple>
+      <input class="hidden" type="file" name="files" accept="{{ attachments.kinds(assistant.reads_pictures) | join(",") }}" data-most="{{ attachments.MAX_FILES }}" data-largest="{{ attachments.MAX_FILE_BYTES }}" aria-describedby="attach-help" multiple>
     </label>
     <span id="attach-help" class="hidden">{{ limits }}</span>
     {% endif %}

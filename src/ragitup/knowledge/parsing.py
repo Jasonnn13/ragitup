@@ -20,6 +20,7 @@ from pathlib import Path, PurePosixPath
 from typing import IO, Any
 
 import docx
+from docx.document import Document
 from docx.table import Table, _Cell
 from docx.text.paragraph import Paragraph
 from openpyxl import load_workbook
@@ -30,11 +31,12 @@ from pptx.shapes.autoshape import Shape
 from pptx.shapes.base import BaseShape
 from pptx.shapes.graphfrm import GraphicFrame
 from pptx.shapes.group import GroupShape
+from pptx.slide import Slide
 from pptx.table import Table as SlideTable
 from pptx.table import _Cell as SlideCell
 from pypdf import PageObject, PdfReader
 
-from ragitup.knowledge.layout import LayoutError, read_layout, read_scans
+from ragitup.knowledge.layout import Box, LayoutError, read_layout, read_scans
 from ragitup.knowledge.webpage import (
     BrokenWebPage,
     WebPage,
@@ -112,6 +114,17 @@ class Block:
         return tuple(enumerate(self.text.rstrip("\n").split("\t")))
 
 
+@dataclass(frozen=True)
+class Place:
+    """Where a picture is in a PDF."""
+
+    page: int
+    # Left, top, right and bottom as parts of the page.
+    box: Box = (0, 0, 1, 1)
+    # Its caption.
+    about: str = ""
+
+
 def read_text(blocks: list[Block]) -> str:
     return "".join(block.text for block in blocks).rstrip("\n")
 
@@ -141,12 +154,17 @@ def page_ranges(text: str) -> list[range]:
 
 
 def read_blocks(
-    path: Path, kind: str, thorough: bool = False, pages: str = "", scans: bool = False
+    path: Path,
+    kind: str,
+    thorough: bool = False,
+    pages: str = "",
+    scans: bool = False,
+    places: list[Place] | None = None,
 ) -> list[Block]:
     """Read a file. Thorough finds headings, columns and tables in a PDF, but takes longer.
 
     pages chooses pages of a PDF. Empty means all of them. With scans, the text in the pictures of
-    pages without any other text is read too.
+    pages without any other text is read too. Adds the pictures of a PDF to places.
     """
     if path.stat().st_size == 0:
         raise UnreadableFile("This file is empty.")
@@ -162,7 +180,7 @@ def read_blocks(
     }
     if kind == "pdf":
         chosen = page_ranges(pages) if pages else []
-        found = _read_pdf(path, chosen, thorough, scans)
+        found = _read_pdf(path, chosen, thorough, scans, [] if places is None else places)
     else:
         found = readers[kind](path)
     blocks = list(_limited(found))
@@ -181,22 +199,40 @@ def _limited(blocks: Iterable[Block]) -> Iterator[Block]:
         yield block
 
 
-def _read_pdf(path: Path, chosen: list[range], thorough: bool, scans: bool) -> Iterator[Block]:
+def _read_pdf(
+    path: Path, chosen: list[range], thorough: bool, scans: bool, places: list[Place]
+) -> Iterator[Block]:
     # The fast reader refuses unusable files with a clear reason, and knows which pages exist.
     scanned: list[int] = []
     blocks = list(_limited(_read_pdf_text(path, chosen, scanned)))
+    only_pictures = set(scanned)
     if not scans:
         scanned = []
     pages = {block.page for block in blocks}.difference(scanned)
+    items: list[dict[str, Any]] = []
     try:
         if thorough and pages:
-            blocks = _found(read_layout(path, min(pages), max(pages)))
+            items = [
+                item for item in read_layout(path, min(pages), max(pages)) if item["page"] in pages
+            ]
+            blocks = _found(items)
         blocks = [block for block in blocks if block.page in pages]
         if scanned:
             tables = max((block.table for block in blocks), default=0)
-            blocks += _found(read_scans(path, scanned), tables)
+            found = read_scans(path, scanned)
+            blocks += _found(found, tables)
+            items += found
     except LayoutError as error:
         raise UnreadableFile(str(error)) from error
+    # A page on which nothing could be read is a picture as a whole.
+    only_pictures.difference_update(block.page for block in blocks if block.text.strip())
+    places += [Place(page) for page in only_pictures]
+    places += [
+        Place(item["page"], tuple(item["picture"]), item["about"])
+        for item in items
+        if "picture" in item and item["page"] not in only_pictures
+    ]
+    places.sort(key=lambda place: place.page)
     yield from sorted(blocks, key=lambda block: block.page)
 
 
@@ -214,7 +250,7 @@ def _found(items: list[dict[str, Any]], tables: int = 0) -> list[Block]:
         if "cells" in item:
             cells = [(column, text) for column, text in item["cells"]]
             blocks.append(_row(cells, tables + item["table"], item["page"], item["contents"]))
-        else:
+        elif "text" in item:
             blocks.append(Block(item["text"] + "\n", item["page"], item["heading"]))
     return blocks
 
@@ -258,18 +294,22 @@ def _has_picture(page: PageObject) -> bool:
     return bool(resources is not None and resources.get_object().get("/XObject"))
 
 
+def open_word(path: Path) -> Document:
+    with tempfile.TemporaryFile() as copy:
+        _copy_archive(path, copy, "Word")
+        return docx.Document(copy)
+
+
 def _read_docx(path: Path) -> Iterator[Block]:
     try:
-        with tempfile.TemporaryFile() as copy:
-            _copy_archive(path, copy, "Word")
-            document = docx.Document(copy)
+        document = open_word(path)
         tables = 0
         for block in document.iter_inner_content():
             if isinstance(block, Table):
                 tables += 1
                 yield from _read_table(block, tables)
             else:
-                level = _heading_level(block)
+                level = heading_level(block)
                 contents = (
                     block.style is not None and "toc" in (block.style.name or "").lower().split()
                 )
@@ -280,7 +320,7 @@ def _read_docx(path: Path) -> Iterator[Block]:
         raise UnreadableFile("This Word file is damaged and cannot be read.") from error
 
 
-def _heading_level(paragraph: Paragraph) -> int:
+def heading_level(paragraph: Paragraph) -> int:
     """Return the level of Word's own heading styles and of styles based on them, or 0."""
     style = paragraph.style
     for _ in range(10):  # A damaged file could name two styles as each other's base.
@@ -442,28 +482,39 @@ def _cell_text(cell: Any) -> str:
     return " ".join(str(value).split())
 
 
+def shown_slides(path: Path) -> Iterator[tuple[int, Slide]]:
+    """Return each slide that is shown, with its number."""
+    with tempfile.TemporaryFile() as copy:
+        _copy_archive(path, copy, "PowerPoint")
+        slides = Presentation(copy).slides
+    if len(slides) > MAX_PAGES:
+        raise UnreadableFile(TOO_LONG)
+    seen = set()
+    for page, slide in enumerate(slides, 1):
+        # A damaged file can list one large slide thousands of times.
+        if slide.part.partname in seen:
+            continue
+        seen.add(slide.part.partname)
+        # Like a hidden sheet, a hidden slide must not get into answers unnoticed.
+        if slide._element.get("show") not in {"0", "false"}:
+            yield page, slide
+
+
+def title_of(slide: Slide) -> str:
+    title = slide.shapes.title
+    return "" if title is None else " ".join(title.text_frame.text.split())
+
+
 def _read_pptx(path: Path) -> Iterator[Block]:
     """Return the title, text, tables and notes of each slide that is shown."""
     try:
-        with tempfile.TemporaryFile() as copy:
-            _copy_archive(path, copy, "PowerPoint")
-            slides = Presentation(copy).slides
-        if len(slides) > MAX_PAGES:
-            raise UnreadableFile(TOO_LONG)
         tables = 0
         seen = set()
-        for page, slide in enumerate(slides, 1):
-            # A damaged file can list one large slide thousands of times.
-            if slide.part.partname in seen:
-                continue
-            seen.add(slide.part.partname)
-            # Like a hidden sheet, a hidden slide must not get into answers unnoticed.
-            if slide._element.get("show") in {"0", "false"}:
-                continue
+        for page, slide in shown_slides(path):
             title = slide.shapes.title
-            if title is not None and (text := " ".join(title.text_frame.text.split())):
+            if text := title_of(slide):
                 yield Block(text + "\n", page, heading=True, level=1)
-            for shape in _shapes(slide.shapes):
+            for shape in shapes_of(slide.shapes):
                 if isinstance(shape, GraphicFrame) and shape.has_table:
                     tables += 1
                     yield from _slide_table(shape.table, tables, page)
@@ -480,12 +531,12 @@ def _read_pptx(path: Path) -> Iterator[Block]:
         raise UnreadableFile("This PowerPoint file is damaged and cannot be read.") from error
 
 
-def _shapes(shapes: Iterable[BaseShape]) -> Iterator[BaseShape]:
+def shapes_of(shapes: Iterable[BaseShape]) -> Iterator[BaseShape]:
     """Return the shapes, also those in groups, without dates, footers and slide numbers."""
     repeated = {PP_PLACEHOLDER.DATE, PP_PLACEHOLDER.FOOTER, PP_PLACEHOLDER.SLIDE_NUMBER}
     for shape in shapes:
         if isinstance(shape, GroupShape):
-            yield from _shapes(shape.shapes)
+            yield from shapes_of(shape.shapes)
         elif not shape.is_placeholder or shape.placeholder_format.type not in repeated:
             yield shape
 

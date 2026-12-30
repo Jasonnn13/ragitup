@@ -1,6 +1,7 @@
 import re
 import time
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
@@ -9,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from ragitup.accounts import service
 from ragitup.config import Config
+from ragitup.db import Row
 from ragitup.web import MAX_BODY_BYTES
 from tests.conftest import ADMIN, join, link_token, stored_data
 
@@ -177,6 +179,46 @@ def test_other_names_are_not_paused(admin: TestClient) -> None:
         assert "Too many failed attempts" in admin.post("/login", data=form).text
     assert admin.post("/login", data=ADMIN).status_code == 303
     assert ben.get("/").status_code == 200
+
+
+@pytest.mark.parametrize("name", ["ada\0", "a\0da", "ada\u200b", "ada" + " " * 80 + "x"])
+def test_other_spellings_do_not_avoid_the_pause(admin: TestClient, name: str) -> None:
+    for _ in range(service.MAX_FAILURES):
+        admin.post("/login", data={"username": "ada", "password": "wrong"})
+    response = admin.post("/login", data={**ADMIN, "username": name})
+    assert response.status_code == 400
+    assert "not correct" in response.text
+
+
+@pytest.mark.parametrize("action", ["off", "link", "delete"])
+def test_access_that_ends_during_the_password_check_stays_ended(
+    admin: TestClient, monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    ben = join(admin, "Ben")
+    check = service._check_password
+
+    def slow_check(*args: Any) -> Row | None:
+        account = check(*args)
+        if action == "off":
+            admin.post("/accounts/2", data={"action": "off"})
+        elif action == "delete":
+            admin.post("/accounts/2/delete")
+        else:
+            token = link_token(admin.post("/accounts/2/link").text)
+            other = TestClient(admin.app, follow_redirects=False)
+            other.post("/join", data={"token": token, "password": "chosen after a reset"})
+        return account
+
+    old = "password of Ben"
+    monkeypatch.setattr(service, "_check_password", slow_check)
+    if action == "link":
+        # Someone who still holds a session cannot undo the reset either.
+        changed = ben.post("/account", data={"current": old, "password": "chosen by a thief"})
+        assert changed.status_code == 400
+        assert ben.get("/").status_code == 303
+    response = ben.post("/login", data={"username": "Ben", "password": old})
+    assert response.status_code == 400
+    assert ben.get("/").status_code == 303
 
 
 def test_guard_remembers_a_limited_number_of_names(monkeypatch: pytest.MonkeyPatch) -> None:

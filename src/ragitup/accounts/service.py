@@ -20,6 +20,7 @@ MAX_FAILURES = 5
 PAUSE_SECONDS = 30
 # Checking a password takes so long that nobody can push a name off this list to try it again.
 MAX_NAMES = 10_000
+WRONG_SIGN_IN = "The username or password is not correct."
 
 _hasher = PasswordHasher()
 # Checked when the username is unknown, so the response time does not reveal which names exist.
@@ -33,37 +34,33 @@ class AccountError(Exception):
 class SignInGuard:
     """Slows down password guessing: one check at a time, and a pause after repeated failures.
 
-    Failures count for a username, because Docker hides the visitors' addresses. Names that do
+    Failures count for an account, because Docker hides the visitors' addresses. Names that do
     not exist are treated the same, so a pause does not reveal which ones do.
     """
 
     def __init__(self) -> None:
         self.lock = threading.Lock()
-        # The number of failures of each name, and until when it is paused.
-        self._names: dict[str, tuple[int, float]] = {}
+        # The number of failures of each account ID or unknown name, and until when it is paused.
+        self._names: dict[int | str, tuple[int, float]] = {}
 
-    def check(self, username: str) -> None:
-        _, paused_until = self._names.get(_key(username), (0, 0.0))
+    def check(self, name: int | str) -> None:
+        _, paused_until = self._names.get(name, (0, 0.0))
         if time.monotonic() < paused_until:
             raise AccountError(
                 f"Too many failed attempts. Wait {PAUSE_SECONDS} seconds, then try again."
             )
 
-    def add_failure(self, username: str) -> None:
-        failures, _ = self._names.pop(_key(username), (0, 0.0))
+    def add_failure(self, name: int | str) -> None:
+        failures, _ = self._names.pop(name, (0, 0.0))
         if failures + 1 >= MAX_FAILURES:
-            self._names[_key(username)] = 0, time.monotonic() + PAUSE_SECONDS
+            self._names[name] = 0, time.monotonic() + PAUSE_SECONDS
         else:
-            self._names[_key(username)] = failures + 1, 0.0
+            self._names[name] = failures + 1, 0.0
         if len(self._names) > MAX_NAMES:
             del self._names[next(iter(self._names))]
 
-    def forget(self, username: str) -> None:
-        self._names.pop(_key(username), None)
-
-
-def _key(username: str) -> str:
-    return username.strip()[:MAX_USERNAME].lower()
+    def forget(self, name: int | str) -> None:
+        self._names.pop(name, None)
 
 
 def create_admin(db: Connection, username: str, password: str) -> str | None:
@@ -110,10 +107,11 @@ def change_password(
     db: Connection, guard: SignInGuard, account: Row, current: str, new: str
 ) -> str:
     """Set a new password, sign out everywhere else and return a new session token."""
-    if _check_password(db, guard, account["username"], current) is None:
+    checked = _check_password(db, guard, account["username"], current)
+    if checked is None:
         raise AccountError("The current password is not correct.")
     password_hash = _new_hash(new)
-    with db.transaction():
+    with _unchanged(db, account["username"], checked):
         return _replace_password(db, account["id"], password_hash)
 
 
@@ -148,34 +146,53 @@ def _with_an_admin(db: Connection) -> Iterator[None]:
 
 def sign_in(db: Connection, guard: SignInGuard, username: str, password: str) -> str:
     """Check the password and return a new session token."""
-    account = _check_password(db, guard, username, password)
+    username = username.strip()
+    account = _check_password(db, guard, username, password) if _is_username(username) else None
     if account is None:
-        raise AccountError("The username or password is not correct.")
-    if account["disabled"]:
-        raise AccountError("This account is turned off. Ask an admin to turn it on again.")
-    return _start_session(db, account["id"])
+        raise AccountError(WRONG_SIGN_IN)
+    with _unchanged(db, username, account):
+        return _start_session(db, account["id"])
+
+
+@contextmanager
+def _unchanged(db: Connection, username: str, checked: Row) -> Iterator[None]:
+    """Refuse if an admin or a new password ended this access while the password was checked."""
+    with db.transaction():
+        store.lock_accounts(db)
+        account = store.find_account(db, username)
+        if account is None or account["password_hash"] != checked["password_hash"]:
+            raise AccountError(WRONG_SIGN_IN)
+        if account["disabled"]:
+            raise AccountError("This account is turned off. Ask an admin to turn it on again.")
+        yield
 
 
 def _check_password(db: Connection, guard: SignInGuard, username: str, password: str) -> Row | None:
     with guard.lock:
-        guard.check(username)
-        account = store.find_account(db, username.strip())
+        account = store.find_account(db, username)
+        # The ID, so that every way to write a name counts as the same account.
+        name = account["id"] if account else username.lower()
+        guard.check(name)
         # An account that nobody has used yet has no password.
         known = account["password_hash"] if account else None
         try:
             _hasher.verify(known or _UNKNOWN_ACCOUNT_HASH, password[: MAX_PASSWORD + 1])
         except VerifyMismatchError:
-            guard.add_failure(username)
+            guard.add_failure(name)
             return None
-        guard.forget(username)
+        guard.forget(name)
     return account if known else None
 
 
 def _valid_username(username: str) -> str:
     username = username.strip()
-    if not username or len(username) > MAX_USERNAME or not username.isprintable():
+    if not _is_username(username):
         raise AccountError(f"Enter a username of 1 to {MAX_USERNAME} characters.")
     return username
+
+
+def _is_username(username: str) -> bool:
+    return 0 < len(username) <= MAX_USERNAME and username.isprintable()
 
 
 def _new_hash(password: str) -> str:

@@ -271,4 +271,5 @@ def ask(client: TestClient, question: str, **settings: str) -> str:
 
 
 def passages(page: str) -> list[str]:
+    assert 'role="alert"' not in page, page
     return re.findall(r'<p class="passage">(.*?)</p>', page, re.DOTALL)

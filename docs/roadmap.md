@@ -253,8 +253,8 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **More websites and Notion files**
 
-- [ ] Websites without a sitemap, by following links up to a limit
-- [ ] Files attached to Notion pages
+- [X] Websites without a sitemap, by following links up to a limit ([0037](decisions/0037-follow-links-of-one-website.md))
+- [X] Files attached to Notion pages ([0038](decisions/0038-notion-files-as-documents.md))
 
 **More sources**
 

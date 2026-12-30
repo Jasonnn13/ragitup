@@ -73,7 +73,7 @@ src/ragitup/
   testing/        test questions, runs, judging answers
   explaining/     records the search of each answer, explains bad answers
   publishing/     widget, full-page chat, Discord channel
-  sources/        data source settings, website and Notion readers, sync
+  sources/        data source settings, a reader for each kind of source, sync
   backup/         saves and restores everything, copies the database before an update
   jobs/           job table, worker, and what all background threads share
   tracing/        Langfuse settings, recording and sending the steps of a question
@@ -141,14 +141,14 @@ One thread syncs one source at a time, so a long sync delays other sources but n
 1. The source is asked for its list of pages. If that fails or the list is empty, the sync fails and nothing changes.
 2. New pages and pages that may have changed are read. A website's pages are always read. A Notion page is read when its time of last change differs, or is so recent that another change could have the same time, because Notion rounds it to the minute.
 3. The text of a page is compared with the hash of the last version. If it is the same, nothing happens, so nothing is embedded again.
-4. Otherwise the text is saved like an uploaded text file and added to the job table. The old passages stay in use until the new ones are ready. If automatic processing is off, the page is only marked, and the builder starts the processing.
+4. Otherwise the text or file is saved like an uploaded one and added to the job table. The old passages stay in use until the new ones are ready. If automatic processing is off, the page is only marked, and the builder starts the processing.
 5. Pages that no longer exist are removed, if the source is set up that way ([0016](decisions/0016-when-a-sync-removes-pages.md)).
 
 A page that cannot be read keeps its old text and is named in the sync log. After ten such pages in a row, the sync fails. A busy server is asked again up to three times, after the time it asks for but at most a minute.
 
 The time of the next sync is set when a sync starts, so a request made during a sync starts another one. A sync that was interrupted when the app stopped runs again on the next start.
 
-**Websites:** the pages come from a sitemap, a sitemap index or a packed sitemap. The text is taken from the `<main>` part of a page, or else from the whole page without navigation, header and footer. **Notion:** the pages are those that the connection may see, read as Markdown.
+**Websites:** the pages come from a sitemap, a sitemap index or a packed sitemap, or from following the links of the website up to a limit ([0037](decisions/0037-follow-links-of-one-website.md)). The text is taken from the `<main>` part of a page, or else from the whole page without navigation, header and footer. **Notion:** the pages are those that the connection may see, read as Markdown. Files on them become documents of their own ([0038](decisions/0038-notion-files-as-documents.md)).
 
 ## How a question is answered
 
@@ -235,7 +235,7 @@ An assistant answers outside the dashboard only while it is published. Every que
 - **Model servers:** the admin may enter any address, also in the private network, because local models are there. Link-local and cloud metadata addresses are refused when it is saved. Redirects are not followed, and a saved key is not sent to a changed address.
 - **Uploads:** type and size are checked on the server, and the request size before anything is read. Reading a file has limits on pages, lines, columns, cells, text and unpacked size, also for text that splitting repeats. Files are never executed or served as web pages. Docling runs as a separate program with a time limit, and gets no password or key.
 - **Untrusted text:** document text could contain instructions aimed at the model. Assistants have no tools, so the worst result is a wrong answer. The rule to ignore requests in passages is always added to the system prompt. Answers are shown as plain text, never as HTML.
-- **Data sources:** a website source only fetches pages on the sitemap's own host, also after a redirect. The host's IP address is checked before every request and must be public, unless the host is allowed by name ([0017](decisions/0017-private-websites-must-be-allowed.md)). A website therefore cannot make the app read servers in the private network. A sync reads at most 2,000 pages, 5 MB for each web page and 60 seconds for each request.
+- **Data sources:** a website source only fetches pages on its own host, also after a redirect. Files on Notion pages can be on any host, and get no token. The host's IP address is checked before every request and must be public, unless the host is allowed by name ([0017](decisions/0017-private-websites-must-be-allowed.md)). A website therefore cannot make the app read servers in the private network. A sync reads at most 2,000 pages, 5 MB for each web page, 50 MB for each file and 60 seconds for each request.
 - **Backups:** only for signed-in people. The file is not encrypted, except for the credentials in it. A restore replaces the account, so only trusted files should be restored. A changed file cannot make the app send saved credentials to another address, because they are only restored from a file with a valid signature.
 - **Logs:** never contain keys, passwords, questions or answers. A provider's own error text appears only on dashboard pages, because it could repeat what was sent.
 
@@ -247,8 +247,8 @@ An assistant answers outside the dashboard only while it is published. Every que
 - **A slow file delays the others.** Files are processed one at a time. The thorough PDF reader takes 1 to 5 seconds for each page and is stopped after 2 minutes plus 20 seconds for each page, at most 2 hours. A scanned page takes about 10 seconds, with a limit of 60. The other readers have no time limit. The dashboard stays usable.
 - **The thorough PDF reader and scans need about 3 GB of free memory.** Without it, the file fails with that reason. The fast reader still works for PDFs with text.
 - **Text in pictures, charts and attachments of emails is not read**, unless a picture is a whole page of a PDF or a file of its own.
-- **A website sync reads every page every time.** Dates in sitemaps are often wrong, so they are not trusted. `robots.txt` is not checked, because the builder chooses the website.
-- **Some content is not synced:** pages that need a browser or a sign-in to show their text, and the properties, comments and files of Notion pages.
+- **A website sync reads every page every time.** Dates in sitemaps are often wrong, so they are not trusted. `robots.txt` is only checked when links are followed. A sitemap already says which pages are meant to be read.
+- **Some content is not synced:** pages that need a browser or a sign-in to show their text, and the properties, comments, pictures and recordings of Notion pages.
 - **The question limit restarts with the app.** It is counted in memory.
 - **Model types are guessed.** Most providers only list names, so a model with an unusual name can be missing or in the wrong list. It can be added by hand.
 - **Test verdicts can be wrong.** A model gives them, and a weak model judges weakly. The run shows the reason and both answers.

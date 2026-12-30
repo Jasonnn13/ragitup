@@ -1,0 +1,23 @@
+# 0037: Following links stays on one website and has a limit
+
+- **Status:** accepted
+- **Context:** Many small websites have no sitemap. Their pages can be found by following links, but links can lead anywhere, and calendars or shops can have links without end.
+- **Decision:**
+  - A website without a sitemap is a kind of source of its own, with a first page and a number of pages to read at most (200 unless changed, never over 2,000).
+  - Pages are read in the order of their distance from the first page, one at a time. Only links to the same host are followed, and only to addresses that begin with the chosen part.
+  - `robots.txt` is respected, and links marked `nofollow` are not followed.
+  - A page is read once, even if several addresses lead to it or show the same text.
+  - A sync stops looking after three requests for each page that it may read.
+  - A page that no link leads to any more is asked for directly, and stays while it exists and the limit has room. Pages beyond the limit are removed.
+- **Why:**
+  - The builder sees what will be read before it costs money: near pages first, and a number they chose.
+  - A sitemap says which pages are meant to be read. A link does not, so the wishes of the website count here.
+  - One broken page in the middle must not remove the pages behind it, as in [0016](0016-when-a-sync-removes-pages.md). Keeping pages beyond the limit, as 0016 does for sitemaps, would let a knowledge base grow over the limit with each sync.
+- **Rejected alternatives:**
+  - **Following links automatically if there is no sitemap:** a mistyped address would quietly read something else.
+  - **Limiting how many links deep to go:** harder to understand than a number of pages, and says little about the cost.
+  - **A crawler library such as Scrapy:** a large dependency with its own way to run, for about 150 lines.
+- **Consequences:**
+  - The first sync can take several minutes, and it delays other sources.
+  - Pages that need a browser to show their links are not found.
+  - Files such as PDFs that a page links to are not read.

@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current phase: 9, More content.** Status: in progress. The stack is described in [architecture.md](architecture.md).
+**Current phase: 10, People and API.** Status: in progress. The stack is described in [architecture.md](architecture.md).
 
 Phases 1 to 5 make up the first version: one complete path from content to a published assistant. The [open tests](#open-tests) need real accounts or people. The reasons behind the project are in [IDEA.md](../IDEA.md).
 
@@ -14,11 +14,11 @@ Phases 1 to 5 make up the first version: one complete path from content to a pub
 | 6. More models          | Any common model provider works, and answers can be followed in Langfuse                     | Done, except for open tests |
 | 7. Quality and upkeep   | A builder can measure answers, find out why one is bad, and keep the data tidy and safe      | Done, except for open tests |
 | 8. Better answers       | Documents are split along their own structure, and search finds the right passage more often | Done, except for open tests |
-| 9. More content         | More file types and data sources                                                             | Current                     |
-| 10. People and API      | Several people build together, and other programs can ask questions                          |                             |
+| 9. More content         | More file types and data sources                                                             | Done, except for open tests |
+| 10. People and API      | Several people build together, and other programs can ask questions                          | Current                     |
 | 11. Channels and extras | More places to chat and more ways to answer                                                  |                             |
 
-A phase starts only when the previous one meets its exit criteria and the project owner agrees. The owner agreed to start phases 6 to 9 with these tests open.
+A phase starts only when the previous one meets its exit criteria and the project owner agrees. The owner agreed to start phases 6 to 10 with these tests open.
 
 ### Open tests
 
@@ -31,6 +31,7 @@ A phase starts only when the previous one meets its exit criteria and the projec
 - [ ] Phase 6: send a question to a real Langfuse project
 - [ ] Phase 7: let a real model judge test answers
 - [ ] Phase 8: search with the new settings, and write keywords, questions and summaries, with real models
+- [ ] Phase 9: sync a real mailbox, Google Drive folder, Slack workspace and Notion page with files
 
 ## New design
 
@@ -262,7 +263,6 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 - [X] A folder of a mailbox, over IMAP ([0040](decisions/0040-emails-over-imap.md))
 - [X] A Google Drive folder ([0041](decisions/0041-google-drive-with-a-service-account.md))
 - [X] Slack channels ([0042](decisions/0042-slack-by-channel-and-day.md))
-- [ ] Try email, Google Drive and Slack with real accounts. The tests use stand-ins
 
 **Exit criteria**
 
@@ -272,11 +272,52 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 - Each new source adds, updates and removes content in a test sync.
 - After the update, existing knowledge bases give the same search results.
 
+## Phase 10: People and API
+
+**Goal:** several people build together without seeing each other's private content, and other programs can use the knowledge.
+
+**Accounts**
+
+- [ ] Two roles: admins manage accounts, models, Langfuse and backups, and builders work with knowledge and assistants
+- [ ] Add a person with a link that works once, with which they choose their own password. The same kind of link resets a password
+- [ ] Turn accounts off and on, delete them, and hand their content to someone else
+- [ ] Change your own password, and sign out everywhere
+- [ ] Failed sign-ins pause only the account they were for
+
+**Sharing**
+
+- [ ] An owner for each knowledge base and assistant, and a choice between "Only me" and "Team"
+- [ ] Description, language and picture of a knowledge base
+
+**API for assistants**
+
+- [ ] Keys for one assistant or one knowledge base each, shown once, with an optional end date, that can be revoked
+- [ ] Ask an assistant in the format of OpenAI, at once or streamed, with its sources
+- [ ] Questions from the API among the other questions of an assistant
+- [ ] A page with examples to copy
+
+**API for knowledge**
+
+- [ ] Search a knowledge base
+- [ ] Add, list and delete files, and see when they are ready
+
+**Search page**
+
+- [ ] Search several knowledge bases without an assistant, with the settings of the test search
+- [ ] A summary with sources and related searches, both written by the answer model if wanted
+
+**Exit criteria**
+
+- For every page and action, a test tries it signed out, as someone without access, as someone with access and as an admin. Nobody gets private content of others.
+- Turning an account off ends its sessions and API keys at once.
+- OpenAI's own Python library gets an answer, at once and streamed, after changing only the address, key and model name.
+- A file added through the API is found by a search through the API. A key opens nothing but its own assistant or knowledge base.
+- After the update, the existing account is an admin that owns everything, and published assistants keep working.
+
 ## Later phases
 
 Their tasks and exit criteria are agreed when they start.
 
-- **10. People and API:** accounts, team sharing, description, language and picture of a knowledge base, public API, search page
 - **11. Channels and extras:** Telegram, more widget options, voice, web search, agentic mode, files in the chat
 
 ## Backlog
@@ -288,6 +329,9 @@ Not scheduled. An item moves into a phase only by agreement. The full list of se
 - **Data sources:** code, issues and wikis on GitHub, files in Slack, Microsoft 365 mailboxes, properties of Notion database entries, databases and the other RAGFlow sources
 - **Chat apps:** WhatsApp, Lark, DingTalk, WeCom and QQ
 - **Knowledge:** a page with all files, tags, metadata with filters, own patterns for headings, the first passage as context for all others
+- **People:** several teams, a role that can only ask and search, sign-in through a company account
+- **Search page:** a mind map of the results
+- **API:** creating and changing assistants, knowledge bases and passages
 - **Other:** ready-made Docker image
 
 ## Not planned

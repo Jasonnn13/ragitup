@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "face.html" import face %}
 {% block title %}Knowledge{% endblock %}
+{% block below %}{% set tab = "Knowledge bases" %}{% include "knowledge_tabs.html" %}{% endblock %}
 {% block content %}
 <div class="with-margin">
   <div>

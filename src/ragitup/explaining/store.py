@@ -68,8 +68,9 @@ def find_similar(
     """
     # shortcut: reads every passage, which takes 4 to 10 seconds for 100,000. Add a word index then.
     return db.execute(
-        "SELECT chunk.id, chunk.text, point_id, enabled, revision, document_id, knowledge_base_id,"  # noqa: S608
-        " document.name AS document_name, knowledge_base.name AS knowledge_base_name,"
+        "SELECT chunk.id, chunk.text, point_id, chunk.enabled, revision, document_id,"  # noqa: S608
+        " knowledge_base_id, document.enabled AS file_enabled, document.name AS document_name,"
+        " knowledge_base.name AS knowledge_base_name,"
         " EXISTS (SELECT 1 FROM assistant_knowledge AS assigned"
         " WHERE assigned.assistant_id = %(assistant)s"
         " AND assigned.knowledge_base_id = document.knowledge_base_id) AS assigned"

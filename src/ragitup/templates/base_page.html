@@ -7,7 +7,7 @@
 {% block below %}
 {% set root = "/knowledge/" ~ base.id %}
 <nav class="tabs" aria-label="Knowledge base">
-  {% for url, label in [(root, "Files"), (root ~ "/sources", "Sources"), (root ~ "/test", "Test search"), (root ~ "/settings", "Settings"), (root ~ "/api", "API")] %}
+  {% for url, label in [(root, "Files"), (root ~ "/labels", "Labels"), (root ~ "/sources", "Sources"), (root ~ "/test", "Test search"), (root ~ "/settings", "Settings"), (root ~ "/api", "API")] %}
   <a href="{{ url }}" {% if tab == label %}aria-current="page"{% endif %}>{{ label }}</a>
   {% endfor %}
 </nav>

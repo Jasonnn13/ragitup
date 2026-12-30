@@ -1,0 +1,5 @@
+<nav class="tabs" aria-label="Knowledge">
+  {% for url, label in [("/knowledge", "Knowledge bases"), ("/files", "All files")] %}
+  <a href="{{ url }}" {% if tab == label %}aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>

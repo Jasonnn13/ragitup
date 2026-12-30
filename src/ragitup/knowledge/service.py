@@ -24,10 +24,19 @@ from ragitup.forms import (
 )
 from ragitup.jobs import store as jobs
 from ragitup.jobs.worker import JobFailed
-from ragitup.knowledge import chunking, cleaning, enriching, headings, parsing, store
+from ragitup.knowledge import (
+    chunking,
+    cleaning,
+    enriching,
+    headings,
+    labelling,
+    parsing,
+    store,
+)
 from ragitup.knowledge.store import Extras
 from ragitup.providers import service as providers
 from ragitup.providers.client import ProviderError
+from ragitup.providers.models import Models
 from ragitup.providers.store import get_default_models
 from ragitup.retrieval.index import Entry, Index, IndexUnavailable
 from ragitup.sharing import is_owner
@@ -36,6 +45,7 @@ from ragitup.tracing.tracer import Tracer
 logger = logging.getLogger(__name__)
 
 MAX_FILE_BYTES = 50 * 1024 * 1024
+MAX_FILE_NAME = 255
 MAX_CHUNK_CHARACTERS = 20_000
 NAME_TAKEN = "There is already a knowledge base with this name."
 PARSERS = {
@@ -190,7 +200,7 @@ def add_file(
     db: Connection, tools: Tools, knowledge_base_id: int, filename: str, content: BinaryIO
 ) -> int:
     """Save an uploaded file, to be processed soon. Return its ID."""
-    name = PurePath(filename.replace("\\", "/")).name[-255:]
+    name = PurePath(filename.replace("\\", "/")).name[-MAX_FILE_NAME:]
     kind = parsing.KINDS.get(PurePath(name).suffix.lower())
     if kind is None:
         raise FormError(
@@ -225,7 +235,7 @@ def save_page(
     details = {
         "source_id": page.source_id,
         "external_id": page.external_id,
-        "name": title[:255],
+        "name": title[:MAX_FILE_NAME],
         "kind": page.kind,
         "size": len(data),
         "url": page.url,
@@ -271,11 +281,33 @@ def choose_pages(db: Connection, document: Row, pages: str) -> None:
         jobs.enqueue(db, document["id"])
 
 
-def delete_document(db: Connection, tools: Tools, document: Row) -> None:
+def rename_document(db: Connection, document: Row, name: str) -> None:
+    """Rename an uploaded file. It keeps its ending, which tells what type of file it is."""
+    if document["source_id"]:
+        raise FormError("This name comes from the data source. Change it there.")
+    name, ending = " ".join(name.split()), PurePath(document["name"]).suffix
+    if not name.lower().endswith(ending.lower()):
+        name += ending
+    if name.lower() == ending.lower() or len(name) > MAX_FILE_NAME:
+        raise FormError(f"Enter a name of 1 to {MAX_FILE_NAME} characters.")
+    store.rename_document(db, document["id"], name)
+
+
+def download_name(document: Row) -> str:
+    """Return a name with an ending that fits the file. Pages of data sources have none."""
+    name: str = document["name"]
+    kind: str = document["kind"]
+    if parsing.KINDS.get(PurePath(name).suffix.lower()) == kind:
+        return name
+    return name + next(ending for ending, one in parsing.KINDS.items() if one == kind)
+
+
+def delete_documents(db: Connection, tools: Tools, model: str, document_ids: list[int]) -> None:
+    """Delete documents of one knowledge base, which uses this search model."""
     tools.files.check()
-    tools.index.remove_document(document["embedding_model"], document["id"])
-    store.delete_document(db, document["id"])
-    remove_files(tools, [document["id"]])
+    tools.index.remove_documents(model, document_ids)
+    store.delete_documents(db, document_ids)
+    remove_files(tools, document_ids)
 
 
 def remove_files(tools: Tools, document_ids: list[int]) -> None:
@@ -306,11 +338,17 @@ def process_document(db: Connection, tools: Tools, document_id: int) -> None:
         if document["skip_contents"]:
             blocks = cleaning.without_contents(blocks)
         texts, note = _split(document, blocks)
-        extras, missing = enriching.write_extras(
-            db, lambda: providers.open_saved(db, tools.vault, tools.http), document, texts
-        )
-        note = " ".join(filter(None, (note, missing))) or None
+
+        def open_models() -> Models:
+            return providers.open_saved(db, tools.vault, tools.http)
+
+        extras, missing = enriching.write_extras(db, open_models, document, texts)
         chunks, entries = _embedded(db, tools, document, document_id, texts, extras)
+        # Later than the search model, whose problems would repeat this request. No block is
+        # empty, so these have enough text.
+        start = parsing.read_text(blocks[: labelling.MAX_TEXT])
+        unlabelled = labelling.write_labels(db, open_models, document, start)
+        note = " ".join(filter(None, (note, missing, unlabelled))) or None
         tools.index.add(model, document["knowledge_base_id"], entries)
         saved = store.replace_chunks(db, document_id, chunks, note)
     except parsing.UnreadableFile as error:

@@ -1,0 +1,24 @@
+# 0052: Labels are defined for each knowledge base, with one value for each file
+
+- **Status:** accepted
+- **Context:** Builders with hundreds of files need to find, group and later search them by department, owner or validity. In RAGFlow, a person adds names, types and values to each file by hand, and its guide asks them to keep these consistent. For values from a model, the dataset defines fields with a type and allowed values.
+- **Decision:**
+  - A knowledge base defines up to 20 labels. Each is a choice from a list, text, a date or a number. A file has at most one value for each label.
+  - The app checks every value and saves it in one form, such as `2026-12-31`. A choice cannot be removed while a file has it, and the kind of a label cannot change.
+  - If the builder turns it on, the answer model fills in a label while a file is processed. It gets one request for each file, with the first 12,000 characters, and replies with lines of text.
+  - The app remembers who wrote a value. The model may replace only its own values. A value that a person removed stays empty.
+  - Labels are kept in PostgreSQL only. So is the mark that a file is turned off: each search passes the IDs of these files to Qdrant, which leaves them out.
+- **Why:**
+  - Fixed kinds and choices make a filter reliable. "Valid until" can be compared with today only if every value is a date.
+  - Lines of text work with every model, as for the extras of a passage ([0034](0034-write-extras-in-one-request.md)).
+  - What a file is about is nearly always at its start, and one short request is cheap for a long file.
+  - Because nothing is copied to Qdrant, a change counts from the next question, and no entry has to be written again.
+- **Rejected alternatives:**
+  - **Free names and values for each file, as in RAGFlow's manual metadata:** nothing to set up, but one department can end up in three spellings, which stays unnoticed until a filter misses a file.
+  - **Several values for each label:** useful for topics, but it makes the form, the filter and the rule for a person's choice harder. Several labels can be used instead.
+  - **Labels in every Qdrant entry:** faster with very many files, but each change would have to be written to all passages of a file, and could fail halfway.
+  - **The model reads the whole file:** a long file would cost many requests.
+- **Consequences:**
+  - A new label is empty for files that are already there, until they are processed again or a person fills it in.
+  - The model can be wrong, and text in a file can influence it. The page of a file shows which values it wrote.
+  - The list of files that are turned off is sent with every search. This is fine for thousands of files, but not for millions.

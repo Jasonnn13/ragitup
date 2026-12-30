@@ -1,18 +1,20 @@
 from collections.abc import AsyncIterator
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import Annotated, Any
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import RedirectResponse, Response
-from starlette.datastructures import UploadFile
+from fastapi.responses import FileResponse, RedirectResponse, Response
+from starlette.background import BackgroundTask
+from starlette.datastructures import FormData, UploadFile
 
 from ragitup.accounts.routes import SignedIn, require_account
 from ragitup.db import Connection, Row
 from ragitup.files import FilesUnavailable
 from ragitup.forms import FormError
-from ragitup.knowledge import parsing, service, store
+from ragitup.knowledge import label_store, labels, listing, parsing, service, store
 from ragitup.knowledge.enriching import writes_extras
+from ragitup.knowledge.listing import SORTS, STATUSES, Filter, label_choices, list_files
 from ragitup.knowledge.service import Tools
 from ragitup.knowledge.store import Extras
 from ragitup.providers import service as providers
@@ -24,7 +26,6 @@ from ragitup.sharing import opened, owned_by
 from ragitup.web import MAX_UPLOAD_BYTES, Db, templates
 
 PAGE_SIZE = 25
-FILES_PER_PAGE = 100
 PROBLEMS = (FormError, ProviderError, IndexUnavailable)
 TEST_DEFAULTS = {"threshold": "20", "keyword_weight": "30", "candidates": "64", "top_n": "8"}
 
@@ -48,6 +49,23 @@ def get_tools(request: Request) -> Tools:
     return tools
 
 
+def get_filter(
+    q: str = "", status: str = "", sort: str = "", base: str = "", label: str = ""
+) -> Filter:
+    """Read the choices above a list of files. An address may have been changed by hand."""
+    return Filter(
+        q=q.strip()[:255],
+        status=status if status in STATUSES else "",
+        sort=sort if sort in SORTS else "new",
+        base=int(base) if base.isascii() and base.isdigit() and len(base) < 19 else 0,
+        label=label if "=" in label else "",
+    )
+
+
+def get_page(page: int = 1) -> int:
+    return min(max(page, 1), 1_000_000)
+
+
 async def get_uploads(
     request: Request, signed_in: Annotated[None, Depends(require_account)]
 ) -> AsyncIterator[list[UploadFile]]:
@@ -56,11 +74,21 @@ async def get_uploads(
         yield [item for item in form.getlist("files") if isinstance(item, UploadFile)]
 
 
+async def get_form(
+    request: Request, signed_in: Annotated[None, Depends(require_account)]
+) -> FormData:
+    """Read a form whose fields depend on the labels of a knowledge base."""
+    return await request.form()
+
+
 Base = Annotated[Row, Depends(get_base)]
 Document = Annotated[Row, Depends(get_document)]
 Chunk = Annotated[Row, Depends(get_chunk)]
+Wanted = Annotated[Filter, Depends(get_filter)]
+PageNumber = Annotated[int, Depends(get_page)]
 ToolsDep = Annotated[Tools, Depends(get_tools)]
 Uploads = Annotated[list[UploadFile], Depends(get_uploads)]
+Fields = Annotated[FormData, Depends(get_form)]
 Text = Annotated[str, Form()]
 
 
@@ -87,13 +115,32 @@ def create_base(
 
 
 @router.get("/knowledge/{base_id}")
-def show_files(request: Request, db: Db, base: Base, page: int = 1) -> Response:
-    return _files_page(request, db, base, page=page)
+def show_files(request: Request, db: Db, base: Base, wanted: Wanted, page: PageNumber) -> Response:
+    return _files_page(request, db, base, wanted, page)
 
 
 @router.get("/knowledge/{base_id}/files")
-def show_file_list(request: Request, db: Db, base: Base, page: int = 1) -> Response:
-    context = {"base": base, **_file_list(db, base, page)}
+def show_file_list(
+    request: Request, db: Db, base: Base, wanted: Wanted, page: PageNumber
+) -> Response:
+    context = _file_list(request, db, wanted, page, base)
+    return templates.TemplateResponse(request, "file_list.html", context)
+
+
+@router.get("/files")
+def show_all_files(request: Request, db: Db, wanted: Wanted, page: PageNumber) -> Response:
+    context = {
+        **_file_list(request, db, wanted, page),
+        "bases": store.list_knowledge_bases(db, request.state.account["id"]),
+        "choices": label_choices(db, request.state.account["id"]),
+        "section": "/knowledge",
+    }
+    return templates.TemplateResponse(request, "all_files.html", context)
+
+
+@router.get("/files/list")
+def show_all_files_list(request: Request, db: Db, wanted: Wanted, page: PageNumber) -> Response:
+    context = _file_list(request, db, wanted, page)
     return templates.TemplateResponse(request, "file_list.html", context)
 
 
@@ -111,6 +158,47 @@ def add_files(request: Request, db: Db, tools: ToolsDep, base: Base, files: Uplo
     if problems or not files:
         return _files_page(request, db, base, problems=problems or ["Choose at least one file."])
     return _go(f"/knowledge/{base['id']}")
+
+
+@router.post("/knowledge/{base_id}/chosen")
+def change_chosen_files(
+    request: Request,
+    db: Db,
+    tools: ToolsDep,
+    base: Base,
+    wanted: Wanted,
+    page: PageNumber,
+    form: Fields,
+) -> Response:
+    """Do the same with several files, then show the same part of the list again."""
+    given = [str(item) for item in form.getlist("file")]
+    ids = [int(item) for item in given if item.isascii() and item.isdigit() and len(item) < 19]
+    chosen, action = store.among(db, base["id"], ids), form.get("action")
+    try:
+        if not chosen:
+            raise FormError("Choose at least one file.")
+        if action in {"enable", "disable"}:
+            store.set_documents_enabled(db, chosen, action == "enable")
+        elif action == "process":
+            service.process_again(db, chosen)
+            request.app.state.worker.wake()
+        elif action == "label":
+            values = labels.read_values(label_store.list_labels(db, base["id"]), form)
+            # What is left empty stays as it is.
+            values = {label_id: value for label_id, value in values.items() if value}
+            if not values:
+                raise FormError("Fill in at least one label.")
+            label_store.set_values(db, chosen, values)
+        elif action == "delete":
+            service.delete_documents(db, tools, base["embedding_model"], chosen)
+        else:
+            raise HTTPException(400)
+    except FormError as error:
+        return _files_page(request, db, base, wanted, page, [str(error)])
+    except (IndexUnavailable, FilesUnavailable) as error:
+        return _files_page(request, db, base, wanted, page, [f"{error} Nothing was deleted."])
+    query = f"&{wanted.query}" if wanted.query else ""
+    return _go(f"/knowledge/{base['id']}?page={page}{query}")
 
 
 @router.post("/knowledge/{base_id}/process")
@@ -289,10 +377,56 @@ def choose_pages(request: Request, db: Db, document: Document, pages: Text = "")
     return _go(f"/knowledge/{document['knowledge_base_id']}")
 
 
+@router.post("/documents/{document_id}/name")
+def rename_document(request: Request, db: Db, document: Document, name: Text = "") -> Response:
+    try:
+        service.rename_document(db, document, name)
+    except FormError as error:
+        return _document_page(request, db, document, error=str(error), new_name=name)
+    return _go(f"/documents/{document['id']}")
+
+
+@router.post("/documents/{document_id}/labels")
+def save_labels(request: Request, db: Db, document: Document, form: Fields) -> Response:
+    try:
+        known = label_store.list_labels(db, document["knowledge_base_id"])
+        labels.change_values(db, document["id"], labels.read_values(known, form))
+    except FormError as error:
+        return _document_page(request, db, document, error=str(error), entered=form)
+    return _go(f"/documents/{document['id']}")
+
+
+@router.post("/documents/{document_id}/state")
+def switch_document(db: Db, document: Document, action: Text = "") -> Response:
+    if action not in {"enable", "disable"}:
+        raise HTTPException(400)
+    store.set_documents_enabled(db, [document["id"]], action == "enable")
+    return _go(f"/documents/{document['id']}")
+
+
+@router.get("/documents/{document_id}/download")
+def download_document(request: Request, db: Db, tools: ToolsDep, document: Document) -> Response:
+    copy = tools.files.open(document["id"])
+    try:
+        path = copy.__enter__()
+    except FileNotFoundError:
+        problem = "The saved file is missing. Delete it here and add it again."
+        return _document_page(request, db, document, error=problem)
+    except FilesUnavailable as error:
+        return _document_page(request, db, document, error=str(error))
+    # Never shown in the browser, because a web page in it could act for the person signed in.
+    return FileResponse(
+        path,
+        media_type="application/octet-stream",
+        filename=service.download_name(document),
+        background=BackgroundTask(copy.__exit__, None, None, None),
+    )
+
+
 @router.post("/documents/{document_id}/delete")
 def delete_document(request: Request, db: Db, tools: ToolsDep, document: Document) -> Response:
     try:
-        service.delete_document(db, tools, document)
+        service.delete_documents(db, tools, document["embedding_model"], [document["id"]])
     except (IndexUnavailable, FilesUnavailable) as error:
         return _document_page(request, db, document, error=f"{error} Nothing was deleted.")
     return _go(f"/knowledge/{document['knowledge_base_id']}")
@@ -372,15 +506,23 @@ def _bases_page(request: Request, db: Connection, **context: Any) -> Response:
     return templates.TemplateResponse(request, "knowledge.html", context, status_code=status)
 
 
-def _file_list(db: Connection, base: Row, page: int) -> dict[str, Any]:
-    page = min(max(page, 1), 1_000_000)
-    total = len(store.list_document_ids(db, base["id"]))
+def _file_list(
+    request: Request, db: Connection, wanted: Filter, page: int, base: Row | None = None
+) -> dict[str, Any]:
+    """Return what the list of files shows, for one knowledge base or for all of them."""
+    if base:
+        wanted = replace(wanted, base=base["id"])
+    documents, total = list_files(db, request.state.account["id"], wanted, page)
     return {
-        "documents": store.list_documents(
-            db, base["id"], FILES_PER_PAGE, (page - 1) * FILES_PER_PAGE
-        ),
+        "base": base,
+        "documents": documents,
+        "total": total,
+        # The address of one knowledge base already names it.
+        "wanted": replace(wanted, base=0) if base else wanted,
+        "statuses": STATUSES,
+        "sorts": SORTS,
         "page": page,
-        "pages": max(1, -(-total // FILES_PER_PAGE)),
+        "pages": max(1, -(-total // listing.FILES_PER_PAGE)),
     }
 
 
@@ -388,13 +530,15 @@ def _files_page(
     request: Request,
     db: Connection,
     base: Row,
+    wanted: Filter = Filter(),  # noqa: B008
     page: int = 1,
     problems: list[str] | None = None,
 ) -> Response:
     context = {
-        "base": base,
-        **_file_list(db, base, page),
+        **_file_list(request, db, wanted, page, base),
         "problems": problems or [],
+        "choices": label_choices(db, request.state.account["id"], base["id"]),
+        "labels": label_store.list_labels(db, base["id"]),
         "assistants": store.list_users(db, base, request.state.account["id"]),
         "parsers": service.PARSERS,
         "search_model": model_label(db, base["embedding_model"]),
@@ -452,6 +596,8 @@ def _document_page(
     context |= {
         "document": document,
         "writes": writes_extras(document),
+        "labels": label_store.list_labels(db, document["knowledge_base_id"]),
+        "values": label_store.list_values(db, document["id"]),
         "chunks": chunks,
         "total": total,
         "q": q.strip(),

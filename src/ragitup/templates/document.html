@@ -1,10 +1,12 @@
 {% extends "base.html" %}
+{% from "label_field.html" import label_field %}
 {% block title %}{{ document.name }}{% endblock %}
 {% block above %}<p class="above"><a href="/knowledge/{{ document.knowledge_base_id }}">{{ document.knowledge_base_name }}</a></p>{% endblock %}
 {% block content %}
 {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
 {% if document.outdated %}<p class="message">The source has a newer text than these passages. Process it again to use it.</p>
 {% elif document.status != "ready" %}<p class="message">{{ document.error or "This file is still being read. Reload the page in a moment." }}</p>{% endif %}
+{% if not document.enabled %}<p class="message">This file is turned off, so search ignores all of its passages.</p>{% endif %}
 <div class="with-margin">
 <div>
 <p class="soft">{{ total }} {{ "passage" if total == 1 else "passages" }}{% if q %} with “{{ q }}”{% endif %}</p>
@@ -77,8 +79,34 @@
 {% if document.source_id %}
 <p>This {{ 'page' if document.kind == 'txt' else 'file' }} comes from a <a href="/sources/{{ document.source_id }}">data source</a>. {% if document.url %}<a href="{{ document.url }}" target="_blank" rel="noreferrer">Open the original</a>{% endif %}</p>
 {% endif %}
+{% if labels %}
+<section>
+  <h2>Labels</h2>
+  <form method="post" action="/documents/{{ document.id }}/labels" class="stack">
+    {% for label in labels %}
+    {% set known = values.get(label.id) %}
+    {% set shown = entered["label-%s" % label.id] if entered else known.value if known else "" %}
+    {% call label_field(label, shown, "None") %}{% if known and known.written %}<small>Written by the answer model.</small>{% endif %}{% endcall %}
+    {% endfor %}
+    <button class="quiet">Save labels</button>
+  </form>
+</section>
+{% endif %}
 <section>
   <h2>This file</h2>
+  <div class="actions">
+    <form method="post" action="/documents/{{ document.id }}/state"><button class="quiet" name="action" value="{{ "disable" if document.enabled else "enable" }}">{{ "Turn off" if document.enabled else "Turn on" }}</button></form>
+    <a class="button quiet small" href="/documents/{{ document.id }}/download">Download</a>
+  </div>
+  {% if not document.source_id %}
+  <form method="post" action="/documents/{{ document.id }}/name" class="stack">
+    <label>Name
+      <input name="name" value="{{ document.name if new_name is not defined else new_name }}" maxlength="255" aria-describedby="name-help" required>
+      <small id="name-help">New answers show the new name at once.{% if document.name_weight %} The search uses it after you process the file again.{% endif %}</small>
+    </label>
+    <button class="quiet">Rename</button>
+  </form>
+  {% endif %}
   <p>Processing it again replaces passages you edited, added or turned off by hand.{% if document.source_id %} The same happens when it changes at its source.{% endif %}{% if writes %} The answer model gets one request for each passage that it has not written anything for yet.{% endif %}</p>
   <form method="post" action="/documents/{{ document.id }}/process"><button class="quiet">Process again</button></form>
   {% if document.kind == "pdf" %}
@@ -92,7 +120,7 @@
   {% endif %}
   <details>
     <summary>Delete this file</summary>
-    <p>This deletes “{{ document.name }}” and its passages. {% if document.source_id %}It comes back with the next sync if it still exists at the source.{% else %}It cannot be undone.{% endif %}</p>
+    <p>This deletes “{{ document.name }}” and its passages. {% if document.source_id %}It comes back with the next sync if it still exists at the source, so turn it off instead if search should not use it.{% else %}It cannot be undone.{% endif %}</p>
     <form method="post" action="/documents/{{ document.id }}/delete"><button class="danger">Delete file</button></form>
   </details>
 </section>

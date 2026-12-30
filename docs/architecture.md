@@ -73,7 +73,7 @@ src/ragitup/
   addresses.py    checks the address of a service that the admin connects
   accounts/       first-time setup, sign-in, sessions, and the page where admins manage accounts
   providers/      provider connections, default models, one client per API format
-  knowledge/      knowledge bases, files, parsing, PDF layout, web pages, cleaning, splitting, chunk editing
+  knowledge/      knowledge bases, files, labels, parsing, PDF layout, web pages, cleaning, splitting, chunk editing
   retrieval/      Qdrant index, keyword scores, hybrid search and reranking
   assistants/     assistant settings, prompts, answers, conversations
   testing/        test questions, runs, judging answers
@@ -105,7 +105,8 @@ PostgreSQL is the source of truth:
 | `provider`, `provider_model` | Connections with their address and encrypted key, and models added by hand |
 | `default_model` | The default for each model type. Models are stored as `<connection ID>:<model>` everywhere ([0019](decisions/0019-models-named-with-their-connection.md)) |
 | `knowledge_base` | Owner, private or public, name, embedding model, parsing and chunking settings |
-| `document` | File or synced page, its type, status and error. A synced page also has its source, its address, a hash of its text and a mark if the text is not processed yet |
+| `document` | File or synced page, its type, status and error, and whether it is turned off. A synced page also has its source, its address, a hash of its text and a mark if the text is not processed yet |
+| `label`, `document_label` | The labels of a knowledge base, and the value of each file with a mark if the LLM wrote it ([0052](decisions/0052-labels-on-files.md)) |
 | `chunk` | Text, position in the document, enabled flag, the ID of its Qdrant entry, and the keywords, questions and summary that the LLM wrote for it |
 | `chunk_part` | Small parts of a chunk and what the LLM wrote for it, each with a Qdrant entry of its own that leads to the chunk |
 | `written_extras` | What the LLM already wrote for a text of a document, so that it is not asked twice |
@@ -136,9 +137,10 @@ Uploaded files and the text of synced pages are stored in one SeaweedFS bucket, 
 4. The blocks are split into chunks in the way chosen for the knowledge base: by length, question, heading, table row, page or slide, or not at all ([0030](decisions/0030-split-by-kind-of-document.md)). Chunk size is in tokens, estimated as four characters each. A file without headings or tables is split by length, and the file list says so. A long table gets chunks of its own, each with the column names.
 5. If the knowledge base is set up that way, the LLM writes keywords, questions and a summary for each chunk, in one request with four at the same time ([0034](decisions/0034-write-extras-in-one-request.md)). If it fails, the document goes on without them, and the file list says so.
 6. Chunks are sent to the embedding model in batches. If the knowledge base has a size for small passages, their parts are sent too ([0032](decisions/0032-search-small-passages-too.md)), and so is what the LLM wrote. The vector of the file name is mixed into each one with the file name weight.
-7. The new entries are written to Qdrant.
-8. One database transaction replaces the document's old chunks with the new ones and marks it "ready".
-9. The old Qdrant entries are deleted.
+7. If the knowledge base has labels that the LLM fills in, it gets one request with the start of the file. It never replaces what a person chose. If it fails, the document goes on, and the file list says so.
+8. The new entries are written to Qdrant.
+9. One database transaction replaces the document's old chunks with the new ones and marks it "ready".
+10. The old Qdrant entries are deleted.
 
 Search ignores any Qdrant entry that no current, enabled chunk in PostgreSQL points to. A failure between these steps therefore never shows half a document or outdated text. Editing a chunk works the same way: it gets a new Qdrant entry, and the old one is removed.
 
@@ -174,7 +176,7 @@ The time of the next sync is set when a sync starts, so a request made during a 
 1. For a follow-up question, multi-turn optimization can rewrite it to stand on its own. This is one extra call to the LLM. Up to six earlier questions of the conversation are taken into account.
 2. If the assistant is set up that way, the LLM gives keywords for the question and translates it, in one extra call ([0033](decisions/0033-help-with-the-question.md)).
 3. The question and its translations are embedded with the model of each assigned knowledge base.
-4. Qdrant returns candidates from a keyword search and a vector search, filtered to enabled chunks in those knowledge bases. The app then checks them against PostgreSQL, and replaces small parts by the chunks they belong to.
+4. Qdrant returns candidates from a keyword search and a vector search, filtered to enabled chunks in those knowledge bases, without the files that are turned off. The app then checks them against PostgreSQL, and replaces small parts by the chunks they belong to.
 5. Both scores are scaled from 0 to 1 and combined: `keyword weight × keyword score + (1 − keyword weight) × vector score`. If a rerank model is set, its score replaces the vector score.
 6. Chunks below the similarity threshold are dropped, and the best Top N are kept. The priority of a knowledge base is added only to put them in order, so it never makes a bad chunk good enough.
 7. If people attached files to the conversation, all of their text follows as more numbered passages.
@@ -235,7 +237,7 @@ The builder enters what the answer should have said. No model is asked ([0026](d
 
 | Step | Went wrong if |
 | --- | --- |
-| The text is in the assistant's knowledge | No passage contains it, its knowledge base is not assigned, it is turned off, or it was added or changed after the answer |
+| The text is in the assistant's knowledge | No passage contains it, its knowledge base is not assigned, it or its file is turned off, or it was added or changed after the answer |
 | The search found it | It was not among the compared passages |
 | It scored high enough | It was below the lowest score, or behind the passages that were returned |
 | The answer model used it | It was given to the model, but the answer says something else, or a filter model left it out |
@@ -301,7 +303,7 @@ A streamed answer starts with the first piece of text. A problem before it gets 
 - **Telegram:** anyone on Telegram can find a bot by its username, so a connected assistant is open to people outside the private network. The Publish page warns about this. The token is part of every address of Telegram, so requests are not logged.
 - **Shared content:** everyone who can use an assistant can get answers from all of its knowledge. The pages for email and Slack warn about this, because the people who wrote there may not expect it.
 - **Uploads:** type and size are checked on the server, and the request size before anything is read. Reading a file has limits on pages, lines, columns, cells, text and unpacked size, also for text that splitting repeats. Files are never executed or served as web pages. Docling runs as a separate program with a time limit, and gets no password or key.
-- **Untrusted text:** document text could contain instructions aimed at the model. The most that a model can do is choose the words of more searches in the assistant's own knowledge, up to a limit, so the worst result is a wrong answer. The rule to ignore requests in passages is always added to the system prompt. Answers are shown as plain text, never as HTML.
+- **Untrusted text:** document text could contain instructions aimed at the model. The most that a model can do is choose the words of more searches in the assistant's own knowledge, up to a limit, so the worst result is a wrong answer, or a wrong label on the file itself. The rule to ignore requests in passages is always added to the system prompt. Answers are shown as plain text, never as HTML.
 - **Web search:** only the question leaves the app. Links to web pages must start with `http://` or `https://`. The app does not open them itself, because Tavily sends their text. Visitors do not see why a search failed.
 - **Data sources:** a website source only fetches pages on its own host, also after a redirect. Files on Notion pages can be on any host, and get no token. A saved token or password has to be entered again when the address, folder or account of a source changes, or its limit is raised. The tokens of GitHub, Google Drive and Slack are sent only to the fixed addresses of these services. Mail servers are reached only over an encrypted connection with a valid certificate. The IP address of a website, file or mail server is checked before every request and must be public, unless it is allowed by name ([0017](decisions/0017-private-websites-must-be-allowed.md)). A website therefore cannot make the app read servers in the private network. A sync reads at most 2,000 pages, 5 MB for each web page, 50 MB for each file and 60 seconds for each request.
 - **Backups:** only for admins. The file is not encrypted, except for the credentials in it. A restore replaces all accounts, so only trusted files should be restored. A changed file cannot make the app send saved credentials to another address, because they are only restored from a file with a valid signature.

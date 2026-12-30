@@ -103,6 +103,15 @@ def list_document_ids(db: Connection, knowledge_base_id: int) -> list[int]:
     return [row["id"] for row in rows]
 
 
+def among(db: Connection, knowledge_base_id: int, document_ids: list[int]) -> list[int]:
+    """Return those of the documents that are in this knowledge base."""
+    rows = db.execute(
+        "SELECT id FROM document WHERE knowledge_base_id = %s AND id = ANY(%s)",
+        (knowledge_base_id, document_ids),
+    )
+    return [row["id"] for row in rows]
+
+
 def list_documents(db: Connection, knowledge_base_id: int, limit: int, offset: int) -> list[Row]:
     return db.execute(
         "SELECT document.*, (SELECT count(*) FROM chunk WHERE document_id = document.id) AS chunks"
@@ -207,9 +216,19 @@ def set_status(db: Connection, document_id: int, status: str, error: str | None 
         )
 
 
-def delete_document(db: Connection, document_id: int) -> None:
+def rename_document(db: Connection, document_id: int, name: str) -> None:
     with db.transaction():
-        db.execute("DELETE FROM document WHERE id = %s", (document_id,))
+        db.execute("UPDATE document SET name = %s WHERE id = %s", (name, document_id))
+
+
+def set_documents_enabled(db: Connection, document_ids: list[int], enabled: bool) -> None:
+    with db.transaction():
+        db.execute("UPDATE document SET enabled = %s WHERE id = ANY(%s)", (enabled, document_ids))
+
+
+def delete_documents(db: Connection, document_ids: list[int]) -> None:
+    with db.transaction():
+        db.execute("DELETE FROM document WHERE id = ANY(%s)", (document_ids,))
 
 
 @dataclass(frozen=True)

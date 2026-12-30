@@ -1,0 +1,69 @@
+{% extends "base_page.html" %}
+{% set tab = "Labels" %}
+{% macro fields(label, choice) %}
+    <label>Name
+      <input name="name" value="{{ label.name }}" maxlength="100" placeholder="Department" required>
+    </label>
+    {{ caller() if caller }}
+    {% if choice %}
+    <label class="options">Choices, one on each line
+      <textarea name="options" rows="4" placeholder="Finance&#10;HR&#10;IT">{{ label.options }}</textarea>
+    </label>
+    {% endif %}
+    <label>Description
+      <textarea name="description" rows="2" maxlength="500" placeholder="Which department is responsible for this file">{{ label.description }}</textarea>
+      <small>Optional. The answer model reads it too.</small>
+    </label>
+    <label class="check"><input type="checkbox" name="written" {% if label.written %}checked{% endif %}> Let the answer model fill it in</label>
+{% endmacro %}
+{% block content %}
+{% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
+<div class="with-margin">
+  <div>
+    {% if labels %}
+    <ul class="entries">
+      {% for label in labels %}
+      <li>
+        <div class="what">
+          <h3>{{ label.name }}</h3>
+          <p class="soft">{{ kinds[label.kind] }}{% if label.options %}: {{ label.options.splitlines() | join(", ") }}{% endif %}</p>
+          <p class="soft">{{ "{:,}".format(label.files) }} {{ "file has" if label.files == 1 else "files have" }} it{% if label.written %}. The answer model fills it in{% endif %}</p>
+          <details {% if label.id in edited %}open{% endif %}>
+            <summary>Change</summary>
+            <form method="post" action="/labels/{{ label.id }}" class="stack">
+              {{ fields(edited[label.id] if label.id in edited else label, label.kind == "choice") }}
+              <button>Save label</button>
+            </form>
+            <details>
+              <summary>Delete this label</summary>
+              <p>This also removes its value from {{ "{:,}".format(label.files) }} {{ "file" if label.files == 1 else "files" }}. It cannot be undone.</p>
+              <form method="post" action="/labels/{{ label.id }}/delete"><button class="danger">Delete label</button></form>
+            </details>
+          </details>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    <section>
+      <h2>New label</h2>
+      <form method="post" action="/knowledge/{{ base.id }}/labels" class="stack new-label">
+        {% call fields(new, True) %}
+        <label>Contains
+          <select name="kind">
+            {% for value, text in kinds.items() %}<option value="{{ value }}" {% if value == new.kind %}selected{% endif %}>{{ text }}</option>{% endfor %}
+          </select>
+        </label>
+        {% endcall %}
+        <button>Add label</button>
+      </form>
+    </section>
+  </div>
+  <aside class="margin">
+    <p>Labels say something about a whole file, such as its department or how long it is valid. Use them to find files in a long list.</p>
+    <p>Give a file its labels on its own page, or choose several in the list of files.</p>
+    <h2>Filled in by the answer model</h2>
+    <p>The model reads the start of each new file, in one request for all labels. For files that are already here, process them again. It never replaces a value that a person chose.</p>
+  </aside>
+</div>
+{% endblock %}

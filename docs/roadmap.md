@@ -37,6 +37,7 @@ A phase starts only when the previous one meets its exit criteria and the projec
 - [ ] Phase 11: use a real Telegram bot, in a direct chat and mentioned in a group
 - [ ] Phase 11: search the web with a real Tavily key and a real answer model
 - [ ] Phase 11: give thorough answers with a real answer model and a real filter model
+- [ ] Phase 12: let a real answer model fill in labels
 
 ## New design
 
@@ -369,11 +370,11 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Files and labels**
 
-- [ ] Find files by name, status and label, and sort them. Rename and download a file, and turn it off without deleting it
-- [ ] Choose several files, then label, process, turn off or delete them together
-- [ ] Labels of a knowledge base, such as "Department" or "Valid until", as text, a number, a date or a choice from a list
-- [ ] Labels filled in by the answer model if the builder turns it on. Labels that a person wrote are never replaced
-- [ ] A page with the files of all knowledge bases that the account can open
+- [X] Find files by name, status and label, and sort them. Rename and download a file, and turn it off without deleting it
+- [X] Choose several files, then label, process, turn off or delete them together
+- [X] Labels of a knowledge base, such as "Department" or "Valid until", as text, a number, a date or a choice from a list
+- [X] Labels filled in by the answer model if the builder turns it on. Labels that a person wrote are never replaced
+- [X] A page with the files of all knowledge bases that the account can open
 
 **Searching by label**
 

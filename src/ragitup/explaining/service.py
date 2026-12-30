@@ -171,6 +171,12 @@ def _follow(
                 " which this assistant does not use."
             )
             return MISSING, reason, [Fix("Assign the knowledge base.", "Open Settings", settings)]
+        if not passage["file_enabled"]:
+            reason = (
+                f"The file “{passage['document_name']}” is turned off, so the search ignores it."
+            )
+            url = f"/documents/{passage['document_id']}"
+            return MISSING, reason, [Fix("Turn it on.", "Open file", url)]
         if not passage["enabled"]:
             reason = "The passage is turned off, so the search ignores it."
             return MISSING, reason, [Fix("Turn it on.", "Open passage", _url(passage))]

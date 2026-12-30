@@ -95,7 +95,7 @@ def test_every_value_is_copied(old_file: Path, db: Connection) -> None:
                 if table in {"knowledge_base", "assistant"}:
                     row |= {"owner_id": 1, "is_public": False}
                 if table == "document":
-                    row["pages"] = ""
+                    row |= {"pages": "", "enabled": True}
                 if table == "source":
                     row |= {"page_limit": 2000, "account": ""}
                 if table == "assistant":

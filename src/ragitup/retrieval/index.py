@@ -103,9 +103,7 @@ class Index:
         self._delete(model, models.FilterSelector(filter=condition))
 
     def remove_documents(self, model: str, document_ids: list[int]) -> None:
-        condition = models.FieldCondition(
-            key="document_id", match=models.MatchAny(any=document_ids)
-        )
+        condition = _one_of("document_id", document_ids)
         self._delete(model, models.FilterSelector(filter=models.Filter(must=[condition])))
 
     def remove_knowledge_base(self, model: str, knowledge_base_id: int) -> None:
@@ -120,21 +118,24 @@ class Index:
         vector: list[float],
         limit: int,
         parts: bool = False,
+        without: Sequence[int] = (),
     ) -> dict[str, float]:
         """Return entries found by meaning or by keyword, with their vector similarity.
 
         They are either whole passages or parts, so many parts of one passage leave enough room.
+        Entries of the documents in without are not found.
         """
         is_part = models.FieldCondition(key="part", match=models.MatchValue(value=True))
         allowed = models.Filter(
             must=[
-                models.FieldCondition(
-                    key="knowledge_base_id", match=models.MatchAny(any=knowledge_base_ids)
-                ),
+                _one_of("knowledge_base_id", knowledge_base_ids),
                 models.FieldCondition(key="enabled", match=models.MatchValue(value=True)),
                 *([is_part] if parts else []),
             ],
-            must_not=[] if parts else [is_part],
+            must_not=[
+                *([] if parts else [is_part]),
+                *([_one_of("document_id", without)] if without else []),
+            ],
         )
         name = self._collection(model)
         with _reported():
@@ -202,3 +203,7 @@ class Index:
 
 def _equals(field: str, value: int) -> models.Condition:
     return models.FieldCondition(key=field, match=models.MatchValue(value=value))
+
+
+def _one_of(field: str, values: Sequence[int]) -> models.Condition:
+    return models.FieldCondition(key=field, match=models.MatchAny(any=list(values)))

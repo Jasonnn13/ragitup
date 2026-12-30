@@ -13,8 +13,9 @@ from fastapi.testclient import TestClient
 from ragitup.assistants import comparing
 from ragitup.assistants.comparing import Compared
 from ragitup.assistants.store import get_assistant
-from tests.conftest import Outside, chat_events, join, openrouter
+from tests.conftest import FORM, Outside, chat_events, join, openrouter
 from tests.test_assistants import chat_requests
+from tests.test_testing import TEST, TESTS, add, run, words
 
 PAGE = "/assistants/1/compare"
 QUESTION = "How many vacation days?"
@@ -37,7 +38,11 @@ class Several:
             listed = [{"id": name, "name": name.title()} for name in self.models]
             return httpx.Response(200, json={"data": listed})
         if path.endswith("/chat/completions"):
-            return self.models[json.loads(request.content)["model"]]()
+            sent = json.loads(request.content)
+            if "<given_answer>" in (text := sent["messages"][-1]["content"]):
+                expected, given = re.findall(r"_answer>\n(.*?)\n</", text, re.DOTALL)
+                return says("CORRECT" if expected in given else "WRONG")
+            return self.models[sent["model"]]()
         return openrouter(request)
 
 
@@ -216,3 +221,38 @@ def test_private_assistant_stays_closed(assistant: TestClient, several: Several)
 def test_page_without_an_answer_says_why(assistant: TestClient, outside: Outside) -> None:
     outside.reply = lambda request: httpx.Response(503)
     assert "HTTP 503" in assistant.get(PAGE).text
+
+
+def test_tests_run_with_another_model(
+    assistant: TestClient, outside: Outside, several: Several
+) -> None:
+    several.models["acme/small"] = lambda: says("30 days [1].")
+    add(assistant)
+    assert "1:acme/small" not in assistant.get(TESTS).text
+    field = assistant.get(f"{TESTS}/models").text
+    assert '<option value="1:acme/small">' in field
+    assert "As the assistant: acme/chat (OpenRouter)" in field
+
+    page = run(assistant)
+    assert "acme/chat (OpenRouter)" in page
+    assert "1 of 1 answers correct" in page
+    outside.requests.clear()
+    page = run(assistant, llm="1:acme/small")
+    assert "acme/small (OpenRouter)" in page
+    assert "0 of 1 answers correct" in page
+    # The answer is from the chosen model, and the assistant's own one still judges.
+    assert [item["model"] for item in chat_requests(outside)] == ["acme/small", "acme/chat"]
+    assert '"1:acme/small" selected' not in assistant.get("/assistants/1/settings").text
+    grid = words(assistant.get(TESTS).text)
+    assert "small" in grid.split("Question")[-1]
+
+
+@pytest.mark.parametrize("model", ["1:acme/embed", "9:acme/chat", "acme/chat"])
+def test_tests_run_only_with_an_offered_model(
+    assistant: TestClient, several: Several, model: str
+) -> None:
+    add(assistant)
+    response = assistant.post(f"{TESTS}/runs", data={"llm": model})
+    assert response.status_code == 400
+    assert 'role="alert"' in response.text
+    assert "/runs/1" not in assistant.get(TESTS).text

@@ -1,10 +1,10 @@
 {% extends "assistant_page.html" %}
-{% from "test_score.html" import score %}
+{% from "test_score.html" import score, title %}
 {% set tab = "Tests" %}
 {% block content %}
 <div class="with-margin">
   <div>
-    <h2>Run of {{ run.started }} UTC{% if run.thorough %}, with thorough answers{% endif %}{% if run.search_web %}, with the web{% endif %}</h2>
+    <h2>Run of {{ title(run, model_names) }}</h2>
     <ul class="results">
       {% for result in results %}
       <li id="result-{{ result.id }}">

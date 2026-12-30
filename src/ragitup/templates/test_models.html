@@ -1,0 +1,10 @@
+{% from "model_options.html" import model_options %}
+{# The page itself shows this without the models, which are loaded afterwards. #}
+<label>Answer model
+  <select name="llm" autocomplete="off" aria-describedby="llm-help">
+    <option value="">As the assistant{% if used %}: {{ used }}{% endif %}</option>
+    {% if models %}{{ model_options(models, "", "") }}{% endif %}
+  </select>
+  <small id="llm-help">Another model changes only this run. The assistant's own model still checks the answers.</small>
+</label>
+{% for problem in problems %}<p class="soft">{{ problem }}</p>{% endfor %}

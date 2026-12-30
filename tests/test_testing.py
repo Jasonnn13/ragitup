@@ -46,7 +46,7 @@ def run(client: TestClient, **choice: str) -> str:
     """Run all tests, wait for the end, and return the page of the latest run."""
     assert client.post(f"{TESTS}/runs", data=choice).status_code == 303
     deadline = time.monotonic() + 15
-    while "hx-get" in (page := client.get(f"{TESTS}/runs").text):
+    while "load delay" in (page := client.get(f"{TESTS}/runs").text):
         assert time.monotonic() < deadline, page
         time.sleep(0.05)
     path = re.findall(r'href="([^"]+/runs/\d+)"', page)[0]

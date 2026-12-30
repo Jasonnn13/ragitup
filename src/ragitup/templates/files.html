@@ -1,6 +1,6 @@
 {% extends "base_page.html" %}
 {% set tab = "Files" %}
-{% block head %}<script src="/static/htmx.min.js" defer></script>{% endblock %}
+{% block head %}<script src="/static/htmx.min.js" defer></script><script src="/static/files.js" defer></script>{% endblock %}
 {% block content %}
 <div class="with-margin">
   <div>
@@ -13,6 +13,7 @@
       <button>Add files</button>
     </form>
     {% include "file_filter.html" %}
+    {% include "chosen_files.html" %}
     {% include "file_list.html" %}
   </div>
   <aside class="margin">

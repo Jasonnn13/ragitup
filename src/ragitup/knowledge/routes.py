@@ -6,7 +6,7 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from starlette.background import BackgroundTask
-from starlette.datastructures import UploadFile
+from starlette.datastructures import FormData, UploadFile
 
 from ragitup.accounts.routes import SignedIn, require_account
 from ragitup.db import Connection, Row
@@ -71,6 +71,13 @@ async def get_uploads(
         yield [item for item in form.getlist("files") if isinstance(item, UploadFile)]
 
 
+async def get_form(
+    request: Request, signed_in: Annotated[None, Depends(require_account)]
+) -> FormData:
+    """Read a form whose fields depend on the labels of a knowledge base."""
+    return await request.form()
+
+
 Base = Annotated[Row, Depends(get_base)]
 Document = Annotated[Row, Depends(get_document)]
 Chunk = Annotated[Row, Depends(get_chunk)]
@@ -78,6 +85,7 @@ Wanted = Annotated[Filter, Depends(get_filter)]
 PageNumber = Annotated[int, Depends(get_page)]
 ToolsDep = Annotated[Tools, Depends(get_tools)]
 Uploads = Annotated[list[UploadFile], Depends(get_uploads)]
+Fields = Annotated[FormData, Depends(get_form)]
 Text = Annotated[str, Form()]
 
 
@@ -146,6 +154,40 @@ def add_files(request: Request, db: Db, tools: ToolsDep, base: Base, files: Uplo
     if problems or not files:
         return _files_page(request, db, base, problems=problems or ["Choose at least one file."])
     return _go(f"/knowledge/{base['id']}")
+
+
+@router.post("/knowledge/{base_id}/chosen")
+def change_chosen_files(
+    request: Request,
+    db: Db,
+    tools: ToolsDep,
+    base: Base,
+    wanted: Wanted,
+    page: PageNumber,
+    form: Fields,
+) -> Response:
+    """Do the same with several files, then show the same part of the list again."""
+    given = [str(item) for item in form.getlist("file")]
+    ids = [int(item) for item in given if item.isascii() and item.isdigit() and len(item) < 19]
+    chosen, action = store.among(db, base["id"], ids), form.get("action")
+    try:
+        if not chosen:
+            raise FormError("Choose at least one file.")
+        if action in {"enable", "disable"}:
+            store.set_documents_enabled(db, chosen, action == "enable")
+        elif action == "process":
+            service.process_again(db, chosen)
+            request.app.state.worker.wake()
+        elif action == "delete":
+            service.delete_documents(db, tools, base["embedding_model"], chosen)
+        else:
+            raise HTTPException(400)
+    except FormError as error:
+        return _files_page(request, db, base, wanted, page, [str(error)])
+    except (IndexUnavailable, FilesUnavailable) as error:
+        return _files_page(request, db, base, wanted, page, [f"{error} Nothing was deleted."])
+    query = f"&{wanted.query}" if wanted.query else ""
+    return _go(f"/knowledge/{base['id']}?page={page}{query}")
 
 
 @router.post("/knowledge/{base_id}/process")

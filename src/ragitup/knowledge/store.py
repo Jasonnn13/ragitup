@@ -103,6 +103,15 @@ def list_document_ids(db: Connection, knowledge_base_id: int) -> list[int]:
     return [row["id"] for row in rows]
 
 
+def among(db: Connection, knowledge_base_id: int, document_ids: list[int]) -> list[int]:
+    """Return those of the documents that are in this knowledge base."""
+    rows = db.execute(
+        "SELECT id FROM document WHERE knowledge_base_id = %s AND id = ANY(%s)",
+        (knowledge_base_id, document_ids),
+    )
+    return [row["id"] for row in rows]
+
+
 def list_documents(db: Connection, knowledge_base_id: int, limit: int, offset: int) -> list[Row]:
     return db.execute(
         "SELECT document.*, (SELECT count(*) FROM chunk WHERE document_id = document.id) AS chunks"

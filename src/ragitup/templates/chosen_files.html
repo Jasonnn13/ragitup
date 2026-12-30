@@ -1,0 +1,17 @@
+{% if documents %}
+<div class="chosen">
+  <label class="check" id="choose-all" hidden><input type="checkbox"> Choose all on this page</label>
+  <form method="post" id="chosen" action="/knowledge/{{ base.id }}/chosen?page={{ page }}{% if wanted.query %}&amp;{{ wanted.query }}{% endif %}">
+    <div class="actions">
+      <button class="quiet small" name="action" value="disable">Turn off</button>
+      <button class="quiet small" name="action" value="enable">Turn on</button>
+      <button class="quiet small" name="action" value="process">Process again</button>
+    </div>
+    <details>
+      <summary>Delete</summary>
+      <p>This deletes the chosen files and their passages. It cannot be undone. Files from a data source come back with the next sync.</p>
+      <button class="danger" name="action" value="delete">Delete chosen files</button>
+    </details>
+  </form>
+</div>
+{% endif %}

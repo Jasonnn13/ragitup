@@ -8,6 +8,8 @@
   <ul class="entries">
     {% for document in documents %}
     <li>
+      {# Ticks stay when the list is replaced, because of hx-preserve. #}
+      {% if base %}<input type="checkbox" id="file-{{ document.id }}" name="file" value="{{ document.id }}" form="chosen" aria-label="Choose {{ document.name }}" hx-preserve>{% endif %}
       <div class="what">
         <h3><a href="/documents/{{ document.id }}">{{ document.name }}</a></h3>
         {% if not base %}<p class="soft">In <a href="/knowledge/{{ document.knowledge_base_id }}">{{ document.knowledge_base_name }}</a></p>{% endif %}

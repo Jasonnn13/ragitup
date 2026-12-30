@@ -1,12 +1,25 @@
 import re
 import urllib.parse
+from dataclasses import replace
+from typing import Any
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from ragitup.config import Config
 from ragitup.db import Connection
-from tests.conftest import Outside, ask, join, passages, saved_files, storage, upload
+from ragitup.retrieval.index import Index
+from tests.conftest import (
+    Outside,
+    ask,
+    join,
+    passages,
+    saved_files,
+    storage,
+    upload,
+    wait_for_files,
+)
 from tests.test_file_list import names
 
 RULES = b"Refunds are paid within 14 days."
@@ -124,3 +137,67 @@ def test_private_files_of_others_cannot_be_used(builder: TestClient) -> None:
     assert other.get(f"{document}/download").status_code == 404
     assert other.post(f"{document}/state", data={"action": "disable"}).status_code == 404
     assert other.post(f"{document}/name", data={"name": "Mine"}).status_code == 404
+
+
+def choose(client: TestClient, action: str, *files: int, query: str = "") -> Any:
+    data = {"action": action, "file": [str(file) for file in files]}
+    return client.post(f"/knowledge/1/chosen{query}", data=data)
+
+
+@pytest.fixture
+def three(builder: TestClient) -> TestClient:
+    for name in ("a.txt", "b.txt", "c.txt"):
+        upload(builder, name, RULES)
+    return builder
+
+
+def test_several_files_are_turned_off_and_on(three: TestClient) -> None:
+    response = choose(three, "disable", 1, 3, query="?page=1&sort=name&q=txt&other=1")
+    assert response.headers["location"] == "/knowledge/1?page=1&q=txt&sort=name"
+    assert names(three, "/knowledge/1?status=off") == ["c.txt", "a.txt"]
+    choose(three, "enable", 1)
+    assert names(three, "/knowledge/1?status=off") == ["c.txt"]
+
+
+def test_several_files_are_processed_again(three: TestClient, outside: Outside) -> None:
+    outside.requests.clear()
+    assert choose(three, "process", 1, 2).status_code == 303
+    wait_for_files(three)
+    assert len(outside.requests) == 2
+
+
+def test_several_files_are_deleted(three: TestClient, config: Config) -> None:
+    assert choose(three, "delete", 1, 2).status_code == 303
+    assert names(three, "/knowledge/1") == ["c.txt"]
+    assert len(passages(ask(three, "refunds", threshold="0"))) == 1
+    assert len(saved_files(config)) == 1
+
+
+def test_only_files_of_the_knowledge_base_are_changed(three: TestClient) -> None:
+    three.post("/knowledge", data={"name": "Travel"})
+    three.post("/knowledge/2/files", files={"files": ("trip.txt", RULES)})
+    wait_for_files(three, 2)
+    assert choose(three, "delete", 3, 4).status_code == 303
+    assert names(three, "/knowledge/2") == ["trip.txt"]
+    response = choose(three, "delete", 4)
+    assert response.status_code == 400
+    assert "Choose at least one file" in response.text
+
+
+def test_unknown_actions_are_refused(three: TestClient) -> None:
+    assert choose(three, "other", 1).status_code == 400
+    bad = {"action": "delete", "file": ["x", "9" * 40, "-1"]}
+    assert three.post("/knowledge/1/chosen", data=bad).status_code == 400
+    assert len(names(three, "/knowledge/1")) == 3
+
+
+def test_nothing_is_deleted_without_the_search(
+    three: TestClient, broken_index: Index, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert isinstance(three.app, FastAPI)
+    tools = three.app.state.tools
+    monkeypatch.setattr(three.app.state, "tools", replace(tools, index=broken_index))
+    response = choose(three, "delete", 1)
+    assert response.status_code == 400
+    assert "Nothing was deleted" in response.text
+    assert len(names(three, "/knowledge/1")) == 3

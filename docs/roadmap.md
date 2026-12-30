@@ -25,7 +25,7 @@ A phase starts only when the previous one meets its exit criteria and the projec
 
 - [X] Phases 1 to 3: use the app with a real OpenRouter key
 - [ ] Phase 3: someone who has not seen the app builds an assistant in under 30 minutes
-- [ ] Phase 4: use a real Discord bot
+- [X] Phase 4: use a real Discord bot. It answered in a channel of a real server
 - [ ] Phase 5: sync a real Notion workspace
 - [X] Phase 6: use a second hosted provider. Google Gemini answered questions about a real PDF correctly, with sources
 - [ ] Phase 6: use a local model server
@@ -392,6 +392,7 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 - [ ] Web search and thorough answers in Discord, Telegram and the API, and web search in test questions, each turned on by the builder
 - [ ] A thorough answer counts more than a quick one towards the hourly limit
 - [ ] Only chosen people and groups may ask a Telegram bot, if the builder wants that
+- [ ] A ready invite link for the Discord bot after its token is saved, and a hint while the bot is in no server
 
 **Exit criteria**
 

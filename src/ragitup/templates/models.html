@@ -69,6 +69,10 @@
 <p>RagItUp uses the AI models of the providers you connect here, billed to your own accounts.</p>
 {{ provider_list() }}
 <section>
+  <h2>Search the web</h2>
+  <p>{% if web_connected %}Assistants can search the web with <a href="/models/web-search">Tavily</a>, if it is turned on in their settings.{% else %}<a href="/models/web-search">Connect Tavily</a> to let assistants answer from web pages too.{% endif %}</p>
+</section>
+<section>
   <h2>Follow the answers</h2>
   <p>{% if langfuse %}Every question is sent to <a href="/models/langfuse">Langfuse</a>.{% else %}<a href="/models/langfuse">Connect Langfuse</a> to see how each answer came about and how long it took.{% endif %}</p>
 </section>

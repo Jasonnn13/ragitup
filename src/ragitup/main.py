@@ -53,6 +53,7 @@ from ragitup.web import (
     is_cross_site,
     templates,
 )
+from ragitup.websearch import routes as websearch
 
 logger = logging.getLogger(__name__)
 
@@ -132,6 +133,7 @@ def create_app(
     app.include_router(overview.router)
     app.include_router(providers.router)
     app.include_router(tracing.router)
+    app.include_router(websearch.router)
     app.include_router(knowledge.router)
     app.include_router(sources.router)
     app.include_router(assistants.router)

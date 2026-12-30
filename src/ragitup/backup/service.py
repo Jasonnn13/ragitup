@@ -40,6 +40,7 @@ _ID_BYTES = 16
 _CREDENTIALS = (
     ("provider", "api_key_encrypted"),
     ("langfuse", "secret_key_encrypted"),
+    ("tavily", "api_key_encrypted"),
     ("source", "token_encrypted"),
     ("discord_bot", "token_encrypted"),
     ("telegram_bot", "token_encrypted"),

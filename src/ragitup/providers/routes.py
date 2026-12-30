@@ -13,6 +13,7 @@ from ragitup.providers.models import LABELS
 from ragitup.providers.service import ConnectionForm
 from ragitup.tracing.store import get_settings
 from ragitup.web import Db, templates
+from ragitup.websearch.store import get_key
 
 PROBLEMS = (FormError, ProviderError)
 NOTICES = {
@@ -161,6 +162,7 @@ def _page(request: Request, db: Db, **context: Any) -> Response:
         "providers": PROVIDERS,
         "labels": LABELS,
         "langfuse": get_settings(db) is not None,
+        "web_connected": get_key(db) is not None,
         "chosen_labels": {
             name: store.model_label(db, model) for name, model in context["chosen"].items()
         },

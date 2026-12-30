@@ -1,10 +1,12 @@
+import time
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 
 from ragitup.accounts import service, store
-from ragitup.db import Row
+from ragitup.api.store import list_own_keys
+from ragitup.db import Connection, Row
 from ragitup.web import Db, RedirectTo, templates
 
 SESSION_COOKIE = "ragitup_session"
@@ -102,8 +104,8 @@ def join(
 
 
 @private.get("/account")
-def show_own_account(request: Request, changed: bool = False) -> Response:
-    return _own_account(request, changed=changed)
+def show_own_account(request: Request, db: Db, changed: bool = False) -> Response:
+    return _own_account(request, db, changed=changed)
 
 
 @private.post("/account")
@@ -118,7 +120,7 @@ def change_password(
     try:
         token = service.change_password(db, guard, account, current, password)
     except service.AccountError as error:
-        return _own_account(request, error=str(error))
+        return _own_account(request, db, error=str(error))
     return _start_session(request, token, "/account?changed=1")
 
 
@@ -141,8 +143,9 @@ def _signed_out() -> Response:
     return response
 
 
-def _own_account(request: Request, **context: object) -> Response:
-    context["min"] = service.MIN_PASSWORD
+def _own_account(request: Request, db: Connection, **context: object) -> Response:
+    keys = list_own_keys(db, request.state.account["id"], int(time.time()))
+    context |= {"min": service.MIN_PASSWORD, "keys": keys}
     status = 400 if "error" in context else 200
     return templates.TemplateResponse(request, "own_account.html", context, status_code=status)
 

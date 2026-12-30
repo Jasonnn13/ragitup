@@ -296,6 +296,20 @@ def test_revoked_key(assistant: TestClient, program: Program) -> None:
     assert assistant.post("/assistants/1/api/1/delete").status_code == 404
 
 
+def test_account_page_lists_the_keys_that_work(assistant: TestClient) -> None:
+    share_base(assistant, "public")
+    ben = join(assistant, "Ben")
+    new_key(ben, "/knowledge/1", name="Bens script")
+    new_key(assistant, "/assistants/1")
+    page = ben.get("/account").text
+    assert "Bens script" in page and 'href="/knowledge/1/api"' in page
+    assert "Intranet" not in page
+    # The name of what became private is not shown to others.
+    share_base(assistant, "private")
+    assert "Bens script" not in ben.get("/account").text
+    assert 'href="/assistants/1/api"' in assistant.get("/account").text
+
+
 def test_key_ends_with_the_access_of_its_creator(assistant: TestClient) -> None:
     share_base(assistant, "public")
     change(assistant, sharing="public")

@@ -1,6 +1,12 @@
 {% extends "assistant_page.html" %}
 {% set tab = "Publish" %}
 {% block head %}<script src="/static/publish.js" defer></script><script src="/static/copy.js" defer></script>{% endblock %}
+{% macro entry(chat, name, action, label) %}
+<li>
+  <div class="what"><strong>{{ name }}</strong> <span class="soft">{{ "Group" if chat < 0 else "Person" }}, ID {{ chat }}</span></div>
+  <form method="post" action="/assistants/{{ assistant.id }}/publish/telegram/chats"><input type="hidden" name="chat" value="{{ chat }}"><button class="quiet small" name="action" value="{{ action }}" aria-label="{{ label }} {{ name }}">{{ label }}</button></form>
+</li>
+{% endmacro %}
 {% block content %}
 {% if saved %}<p class="message good" role="status">Changes saved.</p>{% endif %}
 <div class="with-margin">
@@ -114,8 +120,33 @@
     <small id="{{ channel }}-thorough">They take longer. Each counts as {{ assistant.max_searches }} questions towards the hourly limit.{% if not assistant.allow_thorough %} <strong>Works only while thorough answers are allowed in the Settings.</strong>{% endif %}</small>
     <label class="check"><input type="checkbox" name="web" value="1" aria-describedby="{{ channel }}-web" {% if bots[channel].search_web %}checked{% endif %}> Search the web for every question</label>
     <small id="{{ channel }}-web">Sends each question to the search service Tavily, for one credit each. Tell the people who ask, for example in the greeting.{% if not assistant.searches_web %} <strong>Works only while web search is allowed in the Settings and Tavily is connected.</strong>{% endif %}</small>
+    {% if channel == "telegram" %}
+    <label class="check"><input type="checkbox" name="only_chosen" value="1" aria-describedby="chosen-help" {% if bots[channel].only_chosen %}checked{% endif %}> Answer only chosen people and groups</label>
+    <small id="chosen-help">Others get no reply, and their messages are not sent to a model. In a chosen group, everyone in it can ask.</small>
+    {% endif %}
     <button name="action" value="save">Save choices</button>
   </form>
+  {% if channel == "telegram" and (bots[channel].only_chosen or chats) %}
+  <h3>Chosen people and groups</h3>
+  {% if chats %}
+  <ul class="entries">
+    {% for chat in chats %}{{ entry(chat.chat_id, chat.name, "remove", "Remove") }}{% endfor %}
+  </ul>
+  {% else %}
+  <p class="soft">Nobody yet, so the bot answers nobody.</p>
+  {% endif %}
+  {% if bots[channel].only_chosen %}
+  <h3>Asked, but got no answer</h3>
+  {% if refused %}
+  <p class="soft">People choose their own names, so check the username or ask them first.</p>
+  <ul class="entries">
+    {% for chat, name in refused %}{{ entry(chat, name, "add", "Allow") }}{% endfor %}
+  </ul>
+  {% else %}
+  <p class="soft">Let someone write to the bot, or mention it in a group. Then reload this page and allow them here.</p>
+  {% endif %}
+  {% endif %}
+  {% endif %}
   {% elif channel == "discord" %}
   <ol>
     <li>Open the <a href="https://discord.com/developers/applications" target="_blank" rel="noreferrer">Discord developer portal</a> and create an application.</li>
@@ -145,7 +176,7 @@
   <p>The bot answers when it is mentioned or gets a direct message. Anyone who can message the bot can read what this assistant knows.</p>
   {% else %}
   <p>The bot answers direct messages. In a group it answers when it is mentioned or someone replies to it.</p>
-  <p><strong>Anyone on Telegram can find the bot by its username</strong>, also people outside your organization, and read what this assistant knows. Do not connect internal knowledge.</p>
+  <p><strong>Anyone on Telegram can find the bot by its username</strong>, also people outside your organization, and read what this assistant knows. For internal knowledge, answer only chosen people and groups.</p>
   {% endif %}
 </aside>
 </section>

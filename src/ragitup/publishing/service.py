@@ -264,6 +264,15 @@ def save_bot(db: Connection, vault: Vault, channel: str, assistant_id: int, toke
     store.save_bot(db, channel, assistant_id, vault.encrypt(token))
 
 
+def chosen_chats(database: Database, assistant_id: int) -> set[int] | None:
+    """Return the chats that get answers from the assistant's Telegram bot, or None if all do."""
+    with database.connection() as db:
+        bot = store.get_bot(db, "telegram", assistant_id)
+        if bot is not None and not bot["only_chosen"]:
+            return None
+        return {chat["chat_id"] for chat in store.list_chats(db, assistant_id)}
+
+
 def wanted_bots(database: Database, vault: Vault) -> dict[Key, str]:
     """Return the token of each bot that should be connected."""
     with database.connection() as db:

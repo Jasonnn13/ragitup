@@ -19,6 +19,7 @@ from ragitup.publishing import bots
 from ragitup.publishing.bots import (
     AnswerFunction,
     Bots,
+    ChosenFunction,
     Conversation,
     TokenRejected,
     split_message,
@@ -39,7 +40,7 @@ class FakeBot:
     running: list["FakeBot"] = []
     failures: list[Exception] = []
 
-    def __init__(self, assistant_id: int, answer: AnswerFunction) -> None:
+    def __init__(self, assistant_id: int, answer: AnswerFunction, chosen: ChosenFunction) -> None:
         self.assistant_id = assistant_id
         self.answer = answer
         self.state_text = "Connecting"
@@ -279,7 +280,9 @@ def test_people_do_not_share_a_conversation(heard: Callable[..., Any]) -> None:
 
 def test_real_client_can_be_stopped_while_it_connects() -> None:
     async def run() -> str:
-        running = Bots(CHAT_APPS, lambda: {("discord", 1): TOKEN}, lambda *question: None)
+        running = Bots(
+            CHAT_APPS, lambda: {("discord", 1): TOKEN}, lambda *question: None, lambda bot: None
+        )
         await running.start()
         await asyncio.sleep(0)
         status = running.status("discord", 1)

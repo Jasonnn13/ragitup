@@ -9,7 +9,13 @@ from typing import Any
 import httpx
 
 from ragitup.publishing import bots
-from ragitup.publishing.bots import AnswerFunction, Memory, TokenRejected, split_message
+from ragitup.publishing.bots import (
+    AnswerFunction,
+    ChosenFunction,
+    Memory,
+    TokenRejected,
+    split_message,
+)
 
 logger = logging.getLogger(__name__)
 # It would log the address of every request, and Telegram wants the token in the address.
@@ -22,6 +28,8 @@ LONG_POLL = 50
 TYPING_SECONDS = 4
 SEND_ATTEMPTS = 3
 CONFLICT = 409
+MAX_REFUSED = 20
+MAX_NAME = 200
 
 
 class TelegramError(Exception):
@@ -39,11 +47,15 @@ class Bot:
         self,
         assistant_id: int,
         answer: AnswerFunction,
+        chosen: ChosenFunction,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.state_text = "Connecting"
         self._assistant_id = assistant_id
         self._answer = answer
+        self._chosen = chosen
+        # The names of the latest chats that got no answer, by their ID. Their text is not kept.
+        self.refused: dict[int, str] = {}
         self._memory = Memory()
         self._http = httpx.AsyncClient(
             transport=transport, timeout=httpx.Timeout(10, read=LONG_POLL + 15)
@@ -111,6 +123,12 @@ class Bot:
         if sender is None or sender["is_bot"] or question is None:
             return
         chat = message["chat"]["id"]
+        # The ID of a direct chat is the one of the person. In a group everyone reads the answer,
+        # so there the group must be chosen.
+        chosen = await asyncio.to_thread(self._chosen, self._assistant_id)
+        if chosen is not None and chat not in chosen:
+            self._refuse(message["chat"])
+            return
         target = {"chat_id": chat}
         if message.get("is_topic_message"):
             target["message_thread_id"] = message["message_thread_id"]
@@ -128,6 +146,17 @@ class Bot:
         self._memory.keep(chat, sender["id"], conversation)
         for part in split_message(text):
             await self._send(target, message["message_id"], part)
+
+    def _refuse(self, chat: dict[str, Any]) -> None:
+        """Remember who asked, so that the builder can choose them."""
+        names = [chat.get("title"), chat.get("first_name"), chat.get("last_name")]
+        names.append(f"(@{chat['username']})" if chat.get("username") else None)
+        # Broken characters, which the database does not accept, become question marks.
+        name = " ".join(filter(None, names)).encode(errors="replace").decode().replace("\0", "")
+        self.refused.pop(chat["id"], None)
+        self.refused[chat["id"]] = name[:MAX_NAME] or "Without a name"
+        if len(self.refused) > MAX_REFUSED:
+            del self.refused[next(iter(self.refused))]
 
     def _question(self, message: dict[str, Any]) -> str | None:
         """Return the text without mention and command, or None if it was not meant for the bot."""

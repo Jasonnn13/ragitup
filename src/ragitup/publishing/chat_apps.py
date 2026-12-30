@@ -7,7 +7,11 @@ from ragitup.publishing.bots import ChatApp
 
 CHAT_APPS = {
     "discord": ChatApp(
-        "Discord", "the developer portal", re.compile(r"[!-~]{20,200}"), discord_bot.Bot
+        "Discord",
+        "the developer portal",
+        re.compile(r"[!-~]{20,200}"),
+        # Whoever manages a Discord server already chooses who can write to the bot.
+        lambda assistant_id, answer, chosen: discord_bot.Bot(assistant_id, answer),
     ),
     # The token becomes part of an address, so nothing else is allowed in it.
     "telegram": ChatApp(

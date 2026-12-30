@@ -79,6 +79,8 @@ def test_every_value_is_copied(old_file: Path, db: Connection) -> None:
         for table in TABLES:
             rows = [dict(row) for row in old.execute(f"SELECT * FROM {table}")]  # noqa: S608
             for row in rows:
+                if table == "account":
+                    row |= {"is_admin": True, "disabled": False}
                 if table == "chunk":
                     row |= {"keywords": "", "questions": "", "summary": ""}
                     row["text"] = row["text"].replace("\0", "")

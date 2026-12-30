@@ -3,7 +3,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 
-from ragitup.accounts.routes import require_account
+from ragitup.accounts.routes import require_admin
 from ragitup.db import Connection
 from ragitup.forms import FormError
 from ragitup.tracing import service, store
@@ -16,7 +16,7 @@ NOTICES = {
     "deleted": "Langfuse is disconnected. Nothing more is sent there.",
 }
 
-router = APIRouter(prefix="/models/langfuse", dependencies=[Depends(require_account)])
+router = APIRouter(prefix="/models/langfuse", dependencies=[Depends(require_admin)])
 
 
 @router.get("")

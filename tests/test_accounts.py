@@ -1,5 +1,7 @@
 import re
 import time
+from collections.abc import Iterator
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
@@ -8,13 +10,15 @@ from fastapi.testclient import TestClient
 
 from ragitup.accounts import service
 from ragitup.config import Config
+from ragitup.db import Row
 from ragitup.web import MAX_BODY_BYTES
-from tests.conftest import ADMIN, stored_data
+from tests.conftest import ADMIN, join, link_token, stored_data
 
 PUBLIC = {
     "/static",
     "/setup",
     "/login",
+    "/join",
     "/chat/{public_id}",
     "/chat/{public_id}/rating",
     "/embed/{public_id}",
@@ -44,16 +48,38 @@ def test_setup_explains_bad_input(visitor: TestClient, form: dict[str, str]) -> 
     assert 'role="alert"' in response.text
 
 
+def private_requests(client: TestClient) -> Iterator[tuple[str, str]]:
+    """Return the method and address of everything that needs an account."""
+    assert isinstance(client.app, FastAPI)
+    for route in iter_route_contexts(client.app.routes):
+        if route.path not in PUBLIC:
+            assert route.path is not None
+            for method in route.methods or ():
+                yield method, re.sub(r"{\w+}", "1", route.path)
+
+
 def test_every_private_page_redirects_a_signed_out_visitor(admin: TestClient) -> None:
     admin.cookies.clear()
-    assert isinstance(admin.app, FastAPI)
-    private = [r for r in iter_route_contexts(admin.app.routes) if r.path not in PUBLIC]
-    assert {"/", "/logout"} <= {route.path for route in private}
-    for route in private:
-        for method in route.methods or ():
-            assert route.path is not None
-            response = admin.request(method, re.sub(r"{\w+}", "1", route.path))
-            assert (response.status_code, response.headers["location"]) == (303, "/login")
+    requests = list(private_requests(admin))
+    assert {("GET", "/"), ("POST", "/logout"), ("GET", "/accounts")} <= set(requests)
+    for method, path in requests:
+        response = admin.request(method, path)
+        assert (response.status_code, response.headers["location"]) == (303, "/login")
+
+
+def test_builder_cannot_use_what_is_for_admins(builder: TestClient) -> None:
+    ben = join(builder, "Ben")
+    assert "Handbook" in ben.get("/knowledge").text
+    refused = set()
+    for method, path in private_requests(builder):
+        if not path.startswith("/logout") and ben.request(method, path).status_code == 403:
+            refused.add(path)
+    paths = {path for _, path in private_requests(builder)}
+    for_admins = {path for path in paths if re.match(r"/(models|backup|accounts)\b", path)}
+    assert refused == for_admins
+    assert "/accounts/1/delete" in refused and "/models/langfuse" in refused
+    assert "Only admins" in ben.get("/models").text
+    assert "/models" not in ben.get("/").text and "/backup" not in ben.get("/").text
 
 
 def test_sign_out_ends_the_session_on_the_server(admin: TestClient) -> None:
@@ -141,3 +167,196 @@ def test_repeated_failures_pause_sign_in(
     # One more mistake must not start the next pause.
     assert "not correct" in admin.post("/login", data=wrong).text
     assert admin.post("/login", data=ADMIN).status_code == 303
+
+
+def test_other_names_are_not_paused(admin: TestClient) -> None:
+    ben = join(admin, "Ben")
+    for _ in range(service.MAX_FAILURES):
+        admin.post("/login", data={"username": " BEN ", "password": "wrong"})
+        admin.post("/login", data={"username": "nobody", "password": "wrong"})
+    for name in ("Ben", "nobody"):
+        form = {"username": name, "password": "password of Ben"}
+        assert "Too many failed attempts" in admin.post("/login", data=form).text
+    assert admin.post("/login", data=ADMIN).status_code == 303
+    assert ben.get("/").status_code == 200
+
+
+@pytest.mark.parametrize("name", ["ada\0", "a\0da", "ada\u200b", "ada" + " " * 80 + "x"])
+def test_other_spellings_do_not_avoid_the_pause(admin: TestClient, name: str) -> None:
+    for _ in range(service.MAX_FAILURES):
+        admin.post("/login", data={"username": "ada", "password": "wrong"})
+    response = admin.post("/login", data={**ADMIN, "username": name})
+    assert response.status_code == 400
+    assert "not correct" in response.text
+
+
+@pytest.mark.parametrize("action", ["off", "link", "delete"])
+def test_access_that_ends_during_the_password_check_stays_ended(
+    admin: TestClient, monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    ben = join(admin, "Ben")
+    check = service._check_password
+
+    def slow_check(*args: Any) -> Row | None:
+        account = check(*args)
+        if action == "off":
+            admin.post("/accounts/2", data={"action": "off"})
+        elif action == "delete":
+            admin.post("/accounts/2/delete")
+        else:
+            token = link_token(admin.post("/accounts/2/link").text)
+            other = TestClient(admin.app, follow_redirects=False)
+            other.post("/join", data={"token": token, "password": "chosen after a reset"})
+        return account
+
+    old = "password of Ben"
+    monkeypatch.setattr(service, "_check_password", slow_check)
+    if action == "link":
+        # Someone who still holds a session cannot undo the reset either.
+        changed = ben.post("/account", data={"current": old, "password": "chosen by a thief"})
+        assert changed.status_code == 400
+        assert ben.get("/").status_code == 303
+    response = ben.post("/login", data={"username": "Ben", "password": old})
+    assert response.status_code == 400
+    assert ben.get("/").status_code == 303
+
+
+def test_guard_remembers_a_limited_number_of_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(service, "MAX_NAMES", 2)
+    guard = service.SignInGuard()
+    for name in ("a", "b", "a", "c"):
+        guard.add_failure(name)
+    assert guard._names.keys() == {"a", "c"}
+
+
+def test_link_works_once(admin: TestClient) -> None:
+    page = admin.post("/accounts", data={"username": "Ben & Co"}).text
+    assert "/join#name=Ben+%26+Co&amp;token=" in page
+    token = link_token(page)
+    assert "Has not joined yet" in admin.get("/accounts").text
+    admin.cookies.clear()
+    assert "token" in admin.get("/join").text
+    assert "not correct" in admin.post("/login", data={"username": "Ben & Co"}).text
+    short = admin.post("/join", data={"token": token, "password": "short"})
+    # The form can be sent again.
+    assert short.status_code == 400
+    assert "at least 12" in short.text and token in short.text and "Ben &amp; Co" in short.text
+    form = {"token": token, "password": "a long password"}
+    assert admin.post("/join", data=form).headers["location"] == "/"
+    assert "Ben &amp; Co" in admin.get("/").text
+    assert "does not work any more" in admin.post("/join", data=form).text
+
+
+def test_link_ends(admin: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    first = link_token(admin.post("/accounts", data={"username": "Ben"}).text)
+    second = link_token(admin.post("/accounts/2/link").text)
+    form = {"password": "a long password"}
+    assert admin.post("/join", data=form | {"token": first}).status_code == 400
+    assert admin.post("/join", data=form).status_code == 400
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now + service.LINK_DAYS * 24 * 3600 + 1)
+    assert admin.post("/join", data=form | {"token": second}).status_code == 400
+
+
+def test_link_is_not_stored_as_plain_text(admin: TestClient, config: Config) -> None:
+    token = link_token(admin.post("/accounts", data={"username": "Ben"}).text)
+    stored = stored_data(config)
+    assert b"Ben" in stored and token.encode() not in stored
+
+
+def test_password_reset_signs_out_everywhere(admin: TestClient) -> None:
+    ben = join(admin, "Ben")
+    token = link_token(admin.post("/accounts/2/link").text)
+    assert ben.get("/").status_code == 200
+    form = {"token": token, "password": "another password"}
+    admin.cookies.clear()
+    assert admin.post("/join", data=form).status_code == 303
+    assert ben.get("/").headers["location"] == "/login"
+    old = {"username": "Ben", "password": "password of Ben"}
+    assert ben.post("/login", data=old).status_code == 400
+    assert ben.post("/login", data=old | {"password": "another password"}).status_code == 303
+
+
+def test_account_is_turned_off_and_on(admin: TestClient) -> None:
+    ben = join(admin, "Ben")
+    token = link_token(admin.post("/accounts/2/link").text)
+    cookies = dict(ben.cookies)
+    assert admin.post("/accounts/2", data={"action": "off"}).status_code == 303
+    assert "Turned off" in admin.get("/accounts").text
+    assert ben.get("/").headers["location"] == "/login"
+    form = {"username": "Ben", "password": "password of Ben"}
+    assert "turned off" in ben.post("/login", data=form).text
+    assert "not correct" in ben.post("/login", data=form | {"password": "wrong"}).text
+    assert ben.post("/join", data=form | {"token": token}).status_code == 400
+    assert "Turn this account on first" in admin.post("/accounts/2/link").text
+
+    assert admin.post("/accounts/2", data={"action": "on"}).status_code == 303
+    ben.cookies.update(cookies)
+    assert ben.get("/").headers["location"] == "/login"
+    assert ben.post("/login", data=form).status_code == 303
+
+
+def test_account_is_deleted(admin: TestClient) -> None:
+    ben = join(admin, "Ben")
+    assert admin.post("/accounts/2/delete").headers["location"] == "/accounts"
+    assert ben.get("/").headers["location"] == "/login"
+    assert "Ben" not in admin.get("/accounts").text
+    assert admin.get("/accounts/2").status_code == 404
+
+
+def test_role_changes_at_once(admin: TestClient) -> None:
+    ben = join(admin, "Ben")
+    assert ben.get("/accounts").status_code == 403
+    admin.post("/accounts/2", data={"action": "admin"})
+    assert ben.get("/accounts").status_code == 200
+    ben.post("/accounts/1", data={"action": "builder"})
+    assert admin.get("/accounts").status_code == 403
+
+
+@pytest.mark.parametrize(
+    ("path", "form"), [("", {"action": "builder"}), ("", {"action": "off"}), ("/delete", {})]
+)
+def test_an_admin_who_can_sign_in_always_stays(
+    admin: TestClient, path: str, form: dict[str, str]
+) -> None:
+    # This one has no password yet.
+    admin.post("/accounts", data={"username": "Ben", "role": "admin"})
+    response = admin.post(f"/accounts/1{path}", data=form)
+    assert response.status_code == 400
+    assert "only admin who can sign in" in response.text
+    assert admin.get("/accounts").status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [("ADA", "already an account"), (" ", "1 to 64"), ("x" * 65, "1 to 64"), ("a\0b", "1 to 64")],
+)
+def test_bad_usernames_are_explained(admin: TestClient, name: str, message: str) -> None:
+    response = admin.post("/accounts", data={"username": name})
+    assert response.status_code == 400
+    assert message in response.text
+
+
+def test_own_password_is_changed(admin: TestClient) -> None:
+    assert isinstance(admin.app, FastAPI)
+    other = TestClient(admin.app, follow_redirects=False)
+    other.post("/login", data=ADMIN)
+    form = {"current": "wrong", "password": "another password"}
+    assert "current password is not correct" in admin.post("/account", data=form).text
+    form["current"] = ADMIN["password"]
+    assert "at least 12" in admin.post("/account", data=form | {"password": "short"}).text
+    assert other.get("/account").status_code == 200
+
+    response = admin.post("/account", data=form)
+    assert "password is changed" in admin.get(response.headers["location"]).text
+    assert other.get("/account").headers["location"] == "/login"
+    assert other.post("/login", data=ADMIN).status_code == 400
+    assert other.post("/login", data=ADMIN | {"password": form["password"]}).status_code == 303
+
+
+def test_sign_out_everywhere(admin: TestClient) -> None:
+    assert isinstance(admin.app, FastAPI)
+    other = TestClient(admin.app, follow_redirects=False)
+    other.post("/login", data=ADMIN)
+    assert other.post("/logout/everywhere").headers["location"] == "/login"
+    assert admin.get("/").headers["location"] == "/login"

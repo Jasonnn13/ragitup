@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}{{ account.username }}{% endblock %}
+{% block above %}<p class="above"><a href="/accounts">Accounts</a></p>{% endblock %}
+{% block head %}{% if token %}<script src="/static/copy.js" defer></script>{% endif %}{% endblock %}
+{% block content %}
+{% set url = "/accounts/" ~ account.id %}
+{% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
+<div class="with-margin">
+  <div>
+    {% if token %}
+    <section>
+      <h2>Send this link to {{ account.username }}</h2>
+      <p>With it, they choose a password and are signed in. It works once, for {{ days }} days. You cannot see it again, but you can create another one.</p>
+      <label class="hidden" for="link">Link</label>
+      <textarea id="link" rows="3" readonly>{{ link }}#{{ {"name": account.username, "token": token} | urlencode }}</textarea>
+      <div class="actions copy"><button type="button" data-copy="#link">Copy link</button> <span role="status"></span></div>
+    </section>
+    {% endif %}
+    <section>
+      <h2>{{ "Reset the password" if account.joined else "Invite again" }}</h2>
+      <p>Creates a link with which {{ account.username }} chooses a {{ "new " if account.joined }}password. Earlier links stop working.{% if account.joined %} The current password works until then.{% endif %}</p>
+      <form method="post" action="{{ url }}/link"><button class="quiet">Create a link</button></form>
+    </section>
+    <section>
+      <h2>Role</h2>
+      {% if account.is_admin %}
+      <p>{{ account.username }} is an admin, and can manage accounts, models and backups.</p>
+      <form method="post" action="{{ url }}"><button class="quiet" name="action" value="builder">Make a builder</button></form>
+      {% else %}
+      <p>{{ account.username }} is a builder, and works with knowledge bases and assistants.</p>
+      <form method="post" action="{{ url }}"><button class="quiet" name="action" value="admin">Make an admin</button></form>
+      {% endif %}
+    </section>
+  </div>
+  <aside class="margin">
+    <p>{% include "account_state.html" %}</p>
+    {% if account.disabled %}
+    <h2>Turn on</h2>
+    <p>{{ account.username }} can sign in again with the same password.</p>
+    <form method="post" action="{{ url }}"><button class="quiet" name="action" value="on">Turn on</button></form>
+    {% else %}
+    <h2>Turn off</h2>
+    <p>Signs {{ account.username }} out everywhere at once. You can turn the account on again.</p>
+    <form method="post" action="{{ url }}"><button class="quiet" name="action" value="off">Turn off</button></form>
+    {% endif %}
+    <section>
+      <h2>Delete</h2>
+      <details>
+        <summary>Delete this account</summary>
+        <p>This cannot be undone. Knowledge bases and assistants stay.</p>
+        <form method="post" action="{{ url }}/delete"><button class="danger">Delete account</button></form>
+      </details>
+    </section>
+  </aside>
+</div>
+{% endblock %}

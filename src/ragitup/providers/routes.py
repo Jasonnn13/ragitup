@@ -3,7 +3,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 
-from ragitup.accounts.routes import require_account
+from ragitup.accounts.routes import require_admin
 from ragitup.db import Row
 from ragitup.forms import FormError
 from ragitup.providers import service, store
@@ -26,7 +26,7 @@ CONNECTION_NOTICES = {
     "models": "The list of models was changed.",
 }
 
-router = APIRouter(prefix="/models", dependencies=[Depends(require_account)])
+router = APIRouter(prefix="/models", dependencies=[Depends(require_admin)])
 
 
 def get_connection(db: Db, connection_id: int) -> Row:

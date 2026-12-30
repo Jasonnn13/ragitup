@@ -1,6 +1,6 @@
 {% extends "assistant_page.html" %}
 {% set tab = "Publish" %}
-{% block head %}<script src="/static/publish.js" defer></script>{% endblock %}
+{% block head %}<script src="/static/publish.js" defer></script><script src="/static/copy.js" defer></script>{% endblock %}
 {% block content %}
 {% if saved %}<p class="message good" role="status">Changes saved.</p>{% endif %}
 <div class="with-margin">

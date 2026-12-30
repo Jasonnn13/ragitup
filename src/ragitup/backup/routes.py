@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, Response
 from starlette.background import BackgroundTask
 from starlette.datastructures import FormData, UploadFile
 
-from ragitup.accounts.routes import SESSION_COOKIE, require_account
+from ragitup.accounts.routes import SESSION_COOKIE, require_admin
 from ragitup.backup import service
 from ragitup.backup.database import BackupError
 from ragitup.db import Connection
@@ -24,11 +24,11 @@ from ragitup.web import Db, templates
 # How many seconds the work in the background gets to finish its current step.
 PATIENCE = 10
 
-router = APIRouter(prefix="/backup", dependencies=[Depends(require_account)])
+router = APIRouter(prefix="/backup", dependencies=[Depends(require_admin)])
 
 
 async def get_form(
-    request: Request, signed_in: Annotated[None, Depends(require_account)]
+    request: Request, signed_in: Annotated[None, Depends(require_admin)]
 ) -> AsyncIterator[FormData]:
     """Read the form. FastAPI would store the file before checking who sent it."""
     async with request.form() as form:
@@ -80,7 +80,7 @@ def restore(
     except Busy:
         problem = "A file, a data source or a test is being processed. Try again when it is done."
         return _page(request, error=problem)
-    notices = ["Everything is restored. Sign in with the account from the backup."]
+    notices = ["Everything is restored. Sign in with an account from the backup."]
     if restored.locked:
         notices.append(
             "The saved API keys and tokens were not restored, because the backup was made with"

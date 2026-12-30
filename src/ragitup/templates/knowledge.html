@@ -28,7 +28,11 @@
         <button>Create knowledge base</button>
       </form>
       {% else %}
+      {% if request.state.account.is_admin %}
       <p>First <a href="/models">connect a model provider and choose the default models</a>.</p>
+      {% else %}
+      <p>An admin has to connect a model provider and choose the default models first.</p>
+      {% endif %}
       {% endif %}
     </section>
   </div>

@@ -10,7 +10,7 @@ You need [Docker](https://docs.docker.com/get-docker/) with 4 GB of memory and 6
 
 1. Clone this repository and open its folder.
 2. Run `docker compose up`. The first start downloads about 3 GB, which can take several minutes.
-3. Open <http://localhost:8000> and create the admin account.
+3. Open <http://localhost:8000> and create the first account.
 4. Open **Models**, add your provider and choose the default models. OpenRouter's free ones are at the top of each list.
 5. Open **Knowledge**, create a knowledge base for the kind of documents you have, and add files: PDF, Word, Excel, PowerPoint, web pages, emails, text, Markdown or CSV. Its **Sources** tab copies content from websites, Notion, GitHub, Google Drive, Slack or a mailbox and keeps it up to date.
 6. Open **Assistants**, create one and ask it something in **Test chat**.
@@ -40,11 +40,20 @@ All settings are optional. To change one, copy `.env.example` to `.env` and edit
 
 Set `RAGITUP_SECRET_KEY` for anything beyond a trial. The key created on first start is stored next to the data it protects. If the key changes, saved API keys and tokens must be entered again.
 
+## Work with others
+
+Open **Accounts** at the side of the **Overview** page, add a person and send them the link that appears. With it they choose their own password. It works once, for 3 days. The app must be [open to your network](#open-it-to-your-network) for this.
+
+- **Builders** work with knowledge bases and assistants.
+- **Admins** can also manage accounts, models, Langfuse and backups.
+
+If someone forgets their password, create a new link on their page. Have a second admin, because nobody else can do this for the only one.
+
 ## Open it to your network
 
-By default only the machine that runs RagItUp can open it. Do this to let colleagues use a published assistant:
+By default only the machine that runs RagItUp can open it. Do this to let colleagues sign in or use a published assistant:
 
-1. Create the admin account first. Until it exists, the first visitor can create it.
+1. Create the first account. Until it exists, the first visitor can create it.
 2. Set these in `.env`, with the name or IP address others use to reach this machine:
 
    ```
@@ -60,7 +69,7 @@ By default only the machine that runs RagItUp can open it. Do this to let collea
 
 **Download:** open **Backup** at the side of the **Overview** page and download one file with everything: settings, documents, passages, conversations and tests. It contains your documents as readable text, so keep it in a safe place.
 
-**Restore:** choose the file on the same page. **This replaces everything in the app, including the account.** In a new installation, first create any account, which is then replaced by the one from the backup. Search works at once, because no text has to be sent to a model again. Do not keep the old installation running if it has a Discord bot, or both will answer.
+**Restore:** choose the file on the same page. **This replaces everything in the app, including all accounts.** In a new installation, first create any account, which is then replaced by the one from the backup. Search works at once, because no text has to be sent to a model again. Do not keep the old installation running if it has a Discord bot, or both will answer.
 
 **Encryption key:** it is not in the backup. Without it, only the saved API keys and tokens have to be entered again. To keep it, write down your `RAGITUP_SECRET_KEY`. If you never set one, copy the key that the app created:
 

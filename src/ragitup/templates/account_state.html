@@ -1,0 +1,3 @@
+{% if account.disabled %}<span class="state problem">Turned off</span>
+{% elif not account.joined %}<span class="state soft">Has not joined yet</span>
+{% else %}<span class="state good">Active</span>{% endif %}

@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Accounts{% endblock %}
+{% block above %}<p class="above"><a href="/">Overview</a></p>{% endblock %}
+{% block content %}
+<div class="with-margin">
+  <div>
+    <ul class="entries">
+      {% for account in accounts %}
+      <li>
+        <div class="what">
+          <h3><a href="/accounts/{{ account.id }}">{{ account.username }}</a></h3>
+          <p class="soft">{{ "Admin" if account.is_admin else "Builder" }}{% if account.id == request.state.account.id %}, you{% endif %}</p>
+        </div>
+        {% include "account_state.html" %}
+      </li>
+      {% endfor %}
+    </ul>
+    <section>
+      <h2>Add someone</h2>
+      {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
+      <form method="post" action="/accounts" class="stack">
+        <label>Username
+          <input name="username" value="{{ username }}" maxlength="64" autocomplete="off" required>
+        </label>
+        <label>Role
+          <select name="role">
+            <option value="builder">Builder</option>
+            <option value="admin" {% if role == "admin" %}selected{% endif %}>Admin</option>
+          </select>
+        </label>
+        <button>Add and get a link</button>
+      </form>
+    </section>
+  </div>
+  <aside class="margin">
+    <h2>Roles</h2>
+    <p>Builders work with knowledge bases and assistants.</p>
+    <p>Admins can also manage accounts, models and Langfuse, and save or restore everything.</p>
+    <h2>People who only ask</h2>
+    <p>They need no account. Publish an assistant and send them its address.</p>
+  </aside>
+</div>
+{% endblock %}

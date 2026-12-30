@@ -13,11 +13,11 @@ from typing import Any
 import httpx
 import httpx2
 import pytest
+from argon2 import PasswordHasher
 from fastapi.testclient import TestClient
 from psycopg.sql import SQL, Identifier
 from qdrant_client import QdrantClient
 
-from ragitup.accounts.service import create_admin
 from ragitup.backup import routes, service
 from ragitup.backup.database import save_tables
 from ragitup.config import Config
@@ -504,6 +504,7 @@ def test_backup_of_an_older_version_is_updated(database: Database, install: Inst
     assert restore(client, target.getvalue()).status_code == 200
     after = rows(own)
     assert [row["username"] for row in after["account"]] == ["old"]
+    assert after["account"][0]["is_admin"]
     assert after["chunk"][0]["revision"] == 1
     assert max(row["version"] for row in after["migration"]) == newest_version()
 
@@ -512,7 +513,8 @@ def test_database_is_copied_before_an_update(
     config: Config, outside: Outside, index: Index, db: Connection
 ) -> None:
     migrate(db, last=1)
-    create_admin(db, ADMIN["username"], ADMIN["password"])
+    account = ADMIN["username"], PasswordHasher().hash(ADMIN["password"])
+    db.execute("INSERT INTO account (username, password_hash) VALUES (%s, %s)", account)
     db.execute("INSERT INTO provider (kind, name, base_url) VALUES ('ollama', 'Before', 'x')")
     for _ in range(2):
         app = create_app(config, httpx.MockTransport(outside), index)

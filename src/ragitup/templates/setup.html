@@ -2,7 +2,7 @@
 {% block title %}Create the admin account{% endblock %}
 {% block nav %}<header class="band"><div class="bar"><p class="brand">RagItUp</p></div></header>{% endblock %}
 {% block content %}
-<p>This account manages RagItUp on this machine. There is no password reset yet, so keep the password somewhere safe.</p>
+<p>This account manages RagItUp on this machine. Only another admin can reset its password, so keep it somewhere safe until there is one.</p>
 {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
 <form method="post" class="stack narrow">
   <label>Username

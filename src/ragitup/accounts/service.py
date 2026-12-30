@@ -2,19 +2,25 @@ import hashlib
 import secrets
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 
 from ragitup.accounts import store
-from ragitup.db import Connection
+from ragitup.db import Connection, Row
 
 SESSION_SECONDS = 14 * 24 * 60 * 60
+LINK_DAYS = 3
 MIN_PASSWORD = 12
 MAX_PASSWORD = 256
 MAX_USERNAME = 64
 MAX_FAILURES = 5
 PAUSE_SECONDS = 30
+# Checking a password takes so long that nobody can push a name off this list to try it again.
+MAX_NAMES = 10_000
+WRONG_SIGN_IN = "The username or password is not correct."
 
 _hasher = PasswordHasher()
 # Checked when the username is unknown, so the response time does not reveal which names exist.
@@ -28,53 +34,177 @@ class AccountError(Exception):
 class SignInGuard:
     """Slows down password guessing: one check at a time, and a pause after repeated failures.
 
-    It counts all sign-ins together, because there is only one account and Docker hides
-    the visitors' addresses. People who are already signed in are not affected.
+    Failures count for an account, because Docker hides the visitors' addresses. Names that do
+    not exist are treated the same, so a pause does not reveal which ones do.
     """
 
     def __init__(self) -> None:
         self.lock = threading.Lock()
-        self.failures = 0
-        self.paused_until = 0.0
+        # The number of failures of each account ID or unknown name, and until when it is paused.
+        self._names: dict[int | str, tuple[int, float]] = {}
+
+    def check(self, name: int | str) -> None:
+        _, paused_until = self._names.get(name, (0, 0.0))
+        if time.monotonic() < paused_until:
+            raise AccountError(
+                f"Too many failed attempts. Wait {PAUSE_SECONDS} seconds, then try again."
+            )
+
+    def add_failure(self, name: int | str) -> None:
+        failures, _ = self._names.pop(name, (0, 0.0))
+        if failures + 1 >= MAX_FAILURES:
+            self._names[name] = 0, time.monotonic() + PAUSE_SECONDS
+        else:
+            self._names[name] = failures + 1, 0.0
+        if len(self._names) > MAX_NAMES:
+            del self._names[next(iter(self._names))]
+
+    def forget(self, name: int | str) -> None:
+        self._names.pop(name, None)
 
 
 def create_admin(db: Connection, username: str, password: str) -> str | None:
-    """Create the admin account and return a session token, or None if an account exists."""
-    username = username.strip()
-    if not username or len(username) > MAX_USERNAME:
-        raise AccountError(f"Enter a username of 1 to {MAX_USERNAME} characters.")
-    if not MIN_PASSWORD <= len(password) <= MAX_PASSWORD:
-        raise AccountError(f"Use a password of at least {MIN_PASSWORD} characters.")
-    account_id = store.add_first_account(db, username, _hasher.hash(password))
+    """Create the first account and return a session token, or None if an account exists."""
+    username = _valid_username(username)
+    account_id = store.add_first_account(db, username, _new_hash(password))
     return None if account_id is None else _start_session(db, account_id)
+
+
+def add_account(db: Connection, username: str, is_admin: bool) -> int:
+    """Add an account that nobody can use before its link was opened."""
+    account_id = store.add_account(db, _valid_username(username), is_admin)
+    if account_id is None:
+        raise AccountError("There is already an account with this username.")
+    return account_id
+
+
+def create_link(db: Connection, account_id: int) -> str:
+    """Return the token of a new link, which ends the one before."""
+    token = secrets.token_urlsafe(32)
+    store.save_link(db, account_id, _hash(token), int(time.time()) + LINK_DAYS * 24 * 60 * 60)
+    return token
+
+
+def link_account(db: Connection, token: str) -> Row:
+    account = store.find_link(db, _hash(token), int(time.time()))
+    if account is None:
+        raise AccountError("This link does not work any more. Ask an admin for a new one.")
+    return account
+
+
+def use_link(db: Connection, token: str, password: str) -> str:
+    """Set the password of the account that a link is for, and return a session token."""
+    link_account(db, token)
+    password_hash = _new_hash(password)
+    with db.transaction():
+        # Two requests with the same link cannot both get past this.
+        store.lock_accounts(db)
+        account_id = link_account(db, token)["id"]
+        return _replace_password(db, account_id, password_hash)
+
+
+def change_password(
+    db: Connection, guard: SignInGuard, account: Row, current: str, new: str
+) -> str:
+    """Set a new password, sign out everywhere else and return a new session token."""
+    checked = _check_password(db, guard, account["username"], current)
+    if checked is None:
+        raise AccountError("The current password is not correct.")
+    password_hash = _new_hash(new)
+    with _unchanged(db, account["username"], checked):
+        return _replace_password(db, account["id"], password_hash)
+
+
+def set_admin(db: Connection, account_id: int, is_admin: bool) -> None:
+    with _with_an_admin(db):
+        store.set_admin(db, account_id, is_admin)
+
+
+def set_disabled(db: Connection, account_id: int, disabled: bool) -> None:
+    with _with_an_admin(db):
+        store.set_disabled(db, account_id, disabled)
+        if disabled:
+            store.delete_access(db, account_id)
+
+
+def delete_account(db: Connection, account_id: int) -> None:
+    with _with_an_admin(db):
+        store.delete_account(db, account_id)
+
+
+@contextmanager
+def _with_an_admin(db: Connection) -> Iterator[None]:
+    """Undo a change if it leaves nobody who can manage the accounts."""
+    with db.transaction():
+        store.lock_accounts(db)
+        yield
+        if not store.admin_exists(db):
+            raise AccountError(
+                "This is the only admin who can sign in. Make someone else an admin first."
+            )
 
 
 def sign_in(db: Connection, guard: SignInGuard, username: str, password: str) -> str:
     """Check the password and return a new session token."""
+    username = username.strip()
+    account = _check_password(db, guard, username, password) if _is_username(username) else None
+    if account is None:
+        raise AccountError(WRONG_SIGN_IN)
+    with _unchanged(db, username, account):
+        return _start_session(db, account["id"])
+
+
+@contextmanager
+def _unchanged(db: Connection, username: str, checked: Row) -> Iterator[None]:
+    """Refuse if an admin or a new password ended this access while the password was checked."""
+    with db.transaction():
+        store.lock_accounts(db)
+        account = store.find_account(db, username)
+        if account is None or account["password_hash"] != checked["password_hash"]:
+            raise AccountError(WRONG_SIGN_IN)
+        if account["disabled"]:
+            raise AccountError("This account is turned off. Ask an admin to turn it on again.")
+        yield
+
+
+def _check_password(db: Connection, guard: SignInGuard, username: str, password: str) -> Row | None:
     with guard.lock:
-        if time.monotonic() < guard.paused_until:
-            raise AccountError(
-                f"Too many failed attempts. Wait {PAUSE_SECONDS} seconds, then try again."
-            )
-        account_id = _check_password(db, username, password)
-        if account_id is None:
-            guard.failures += 1
-            if guard.failures >= MAX_FAILURES:
-                guard.paused_until = time.monotonic() + PAUSE_SECONDS
-                guard.failures = 0
-            raise AccountError("The username or password is not correct.")
-        guard.failures = 0
+        account = store.find_account(db, username)
+        # The ID, so that every way to write a name counts as the same account.
+        name = account["id"] if account else username.lower()
+        guard.check(name)
+        # An account that nobody has used yet has no password.
+        known = account["password_hash"] if account else None
+        try:
+            _hasher.verify(known or _UNKNOWN_ACCOUNT_HASH, password[: MAX_PASSWORD + 1])
+        except VerifyMismatchError:
+            guard.add_failure(name)
+            return None
+        guard.forget(name)
+    return account if known else None
+
+
+def _valid_username(username: str) -> str:
+    username = username.strip()
+    if not _is_username(username):
+        raise AccountError(f"Enter a username of 1 to {MAX_USERNAME} characters.")
+    return username
+
+
+def _is_username(username: str) -> bool:
+    return 0 < len(username) <= MAX_USERNAME and username.isprintable()
+
+
+def _new_hash(password: str) -> str:
+    if not MIN_PASSWORD <= len(password) <= MAX_PASSWORD:
+        raise AccountError(f"Use a password of at least {MIN_PASSWORD} characters.")
+    return _hasher.hash(password)
+
+
+def _replace_password(db: Connection, account_id: int, password_hash: str) -> str:
+    store.set_password(db, account_id, password_hash)
+    store.delete_access(db, account_id)
     return _start_session(db, account_id)
-
-
-def _check_password(db: Connection, username: str, password: str) -> int | None:
-    account = store.find_account(db, username.strip())
-    password_hash = account["password_hash"] if account else _UNKNOWN_ACCOUNT_HASH
-    try:
-        _hasher.verify(password_hash, password[: MAX_PASSWORD + 1])
-    except VerifyMismatchError:
-        return None
-    return account["id"] if account else None
 
 
 def _start_session(db: Connection, account_id: int) -> str:
@@ -84,8 +214,8 @@ def _start_session(db: Connection, account_id: int) -> str:
     return token
 
 
-def signed_in_username(db: Connection, token: str | None) -> str | None:
-    return store.session_username(db, _hash(token), int(time.time())) if token else None
+def signed_in_account(db: Connection, token: str | None) -> Row | None:
+    return store.session_account(db, _hash(token), int(time.time())) if token else None
 
 
 def sign_out(db: Connection, token: str) -> None:

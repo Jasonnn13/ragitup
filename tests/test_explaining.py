@@ -129,7 +129,12 @@ def test_reasons_why_text_was_not_available(assistant: TestClient) -> None:
     off = why(assistant, chat(assistant, QUESTION)[-1])
     page = explain(assistant, off, "26 vacation days a year")
     assert failed_step(page) == 1
-    assert "turned off" in page
+    assert "The passage is turned off" in page
+
+    assistant.post("/documents/1/state", data={"action": "disable"})
+    page = explain(assistant, off, "26 vacation days a year")
+    assert failed_step(page) == 1
+    assert "The file “leave.txt” is turned off" in page
 
     assistant.post("/knowledge", data={"name": "Travel"})
     files = {"files": ("travel.txt", b"Trains are booked by the front desk.")}

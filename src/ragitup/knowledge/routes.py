@@ -323,10 +323,18 @@ def choose_pages(request: Request, db: Db, document: Document, pages: Text = "")
     return _go(f"/knowledge/{document['knowledge_base_id']}")
 
 
+@router.post("/documents/{document_id}/state")
+def switch_document(db: Db, document: Document, action: Text = "") -> Response:
+    if action not in {"enable", "disable"}:
+        raise HTTPException(400)
+    store.set_documents_enabled(db, [document["id"]], action == "enable")
+    return _go(f"/documents/{document['id']}")
+
+
 @router.post("/documents/{document_id}/delete")
 def delete_document(request: Request, db: Db, tools: ToolsDep, document: Document) -> Response:
     try:
-        service.delete_document(db, tools, document)
+        service.delete_documents(db, tools, document["embedding_model"], [document["id"]])
     except (IndexUnavailable, FilesUnavailable) as error:
         return _document_page(request, db, document, error=f"{error} Nothing was deleted.")
     return _go(f"/knowledge/{document['knowledge_base_id']}")

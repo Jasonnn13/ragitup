@@ -51,6 +51,7 @@ def names(client: TestClient, url: str) -> list[str]:
         ("?sort=old", ["Leave policy.pdf", "leave form.docx", "50%_off.txt"]),
         ("?sort=name", ["50%_off.txt", "leave form.docx", "Leave policy.pdf"]),
         ("?sort=large", ["Leave policy.pdf", "50%_off.txt", "leave form.docx"]),
+        ("?status=off", []),
         # Changed by hand.
         ("?status=x&sort=;drop&base=2", ["50%_off.txt", "leave form.docx", "Leave policy.pdf"]),
     ],

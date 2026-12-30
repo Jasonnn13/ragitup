@@ -5,6 +5,7 @@
 {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
 {% if document.outdated %}<p class="message">The source has a newer text than these passages. Process it again to use it.</p>
 {% elif document.status != "ready" %}<p class="message">{{ document.error or "This file is still being read. Reload the page in a moment." }}</p>{% endif %}
+{% if not document.enabled %}<p class="message">This file is turned off, so search ignores all of its passages.</p>{% endif %}
 <div class="with-margin">
 <div>
 <p class="soft">{{ total }} {{ "passage" if total == 1 else "passages" }}{% if q %} with “{{ q }}”{% endif %}</p>
@@ -79,6 +80,9 @@
 {% endif %}
 <section>
   <h2>This file</h2>
+  <div class="actions">
+    <form method="post" action="/documents/{{ document.id }}/state"><button class="quiet" name="action" value="{{ "disable" if document.enabled else "enable" }}">{{ "Turn off" if document.enabled else "Turn on" }}</button></form>
+  </div>
   <p>Processing it again replaces passages you edited, added or turned off by hand.{% if document.source_id %} The same happens when it changes at its source.{% endif %}{% if writes %} The answer model gets one request for each passage that it has not written anything for yet.{% endif %}</p>
   <form method="post" action="/documents/{{ document.id }}/process"><button class="quiet">Process again</button></form>
   {% if document.kind == "pdf" %}
@@ -92,7 +96,7 @@
   {% endif %}
   <details>
     <summary>Delete this file</summary>
-    <p>This deletes “{{ document.name }}” and its passages. {% if document.source_id %}It comes back with the next sync if it still exists at the source.{% else %}It cannot be undone.{% endif %}</p>
+    <p>This deletes “{{ document.name }}” and its passages. {% if document.source_id %}It comes back with the next sync if it still exists at the source, so turn it off instead if search should not use it.{% else %}It cannot be undone.{% endif %}</p>
     <form method="post" action="/documents/{{ document.id }}/delete"><button class="danger">Delete file</button></form>
   </details>
 </section>

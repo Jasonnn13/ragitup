@@ -207,7 +207,7 @@ def show_file(document: Document) -> dict[str, Any]:
 
 @router.delete("/files/{file_id}", status_code=204)
 def delete_file(db: Db, tools: ToolsDep, document: Document) -> None:
-    knowledge.delete_document(db, tools, document)
+    knowledge.delete_documents(db, tools, document["embedding_model"], [document["id"]])
 
 
 def _file(document: Row) -> dict[str, Any]:

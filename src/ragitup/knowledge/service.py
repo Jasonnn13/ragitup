@@ -36,6 +36,7 @@ from ragitup.tracing.tracer import Tracer
 logger = logging.getLogger(__name__)
 
 MAX_FILE_BYTES = 50 * 1024 * 1024
+MAX_FILE_NAME = 255
 MAX_CHUNK_CHARACTERS = 20_000
 NAME_TAKEN = "There is already a knowledge base with this name."
 PARSERS = {
@@ -190,7 +191,7 @@ def add_file(
     db: Connection, tools: Tools, knowledge_base_id: int, filename: str, content: BinaryIO
 ) -> int:
     """Save an uploaded file, to be processed soon. Return its ID."""
-    name = PurePath(filename.replace("\\", "/")).name[-255:]
+    name = PurePath(filename.replace("\\", "/")).name[-MAX_FILE_NAME:]
     kind = parsing.KINDS.get(PurePath(name).suffix.lower())
     if kind is None:
         raise FormError(
@@ -225,7 +226,7 @@ def save_page(
     details = {
         "source_id": page.source_id,
         "external_id": page.external_id,
-        "name": title[:255],
+        "name": title[:MAX_FILE_NAME],
         "kind": page.kind,
         "size": len(data),
         "url": page.url,
@@ -271,11 +272,12 @@ def choose_pages(db: Connection, document: Row, pages: str) -> None:
         jobs.enqueue(db, document["id"])
 
 
-def delete_document(db: Connection, tools: Tools, document: Row) -> None:
+def delete_documents(db: Connection, tools: Tools, model: str, document_ids: list[int]) -> None:
+    """Delete documents of one knowledge base, which uses this search model."""
     tools.files.check()
-    tools.index.remove_document(document["embedding_model"], document["id"])
-    store.delete_document(db, document["id"])
-    remove_files(tools, [document["id"]])
+    tools.index.remove_documents(model, document_ids)
+    store.delete_documents(db, document_ids)
+    remove_files(tools, document_ids)
 
 
 def remove_files(tools: Tools, document_ids: list[int]) -> None:

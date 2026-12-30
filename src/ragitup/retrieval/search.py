@@ -85,13 +85,16 @@ def search(
     newest = single(db, "SELECT coalesce(max(revision), 0) AS revision FROM chunk")["revision"]
     vector_scores: dict[str, float] = {}
     with_parts = _with_parts(db, knowledge_base_ids)
+    off = _turned_off(db, knowledge_base_ids)
     for model, ids in _by_embedding_model(db, knowledge_base_ids).items():
         divided = [item for item in ids if item in with_parts]
         for text, vector in zip(questions, models.embed(model, questions, "query"), strict=True):
             wanted = f"{text} {keywords}".strip()
-            near = index.find(model, ids, wanted, vector, settings.candidates)
+            near = index.find(model, ids, wanted, vector, settings.candidates, without=off)
             if divided:
-                near |= index.find(model, divided, wanted, vector, settings.candidates, parts=True)
+                near |= index.find(
+                    model, divided, wanted, vector, settings.candidates, parts=True, without=off
+                )
             for point_id, score in near.items():
                 vector_scores[point_id] = max(score, vector_scores.get(point_id, 0.0))
 
@@ -156,6 +159,12 @@ def _with_parts(db: Connection, ids: list[int]) -> set[int]:
     return {row["id"] for row in rows}
 
 
+def _turned_off(db: Connection, ids: list[int]) -> list[int]:
+    """Return the documents that search must ignore, so they do not take the place of others."""
+    query = "SELECT id FROM document WHERE knowledge_base_id = ANY(%s) AND NOT enabled"
+    return [row["id"] for row in db.execute(query, (ids,))]
+
+
 def _current_chunks(
     db: Connection, knowledge_base_ids: list[int], point_ids: list[str]
 ) -> list[Row]:
@@ -173,7 +182,8 @@ def _current_chunks(
         " FROM entry JOIN chunk ON chunk.id = chunk_id"
         " JOIN document ON document.id = document_id"
         " JOIN knowledge_base ON knowledge_base.id = knowledge_base_id"
-        " WHERE enabled AND knowledge_base_id = ANY(%s) AND entry.point_id = ANY(%s)"
+        " WHERE chunk.enabled AND document.enabled"
+        " AND knowledge_base_id = ANY(%s) AND entry.point_id = ANY(%s)"
         " GROUP BY chunk.id, document.id, knowledge_base.id",
         (knowledge_base_ids, point_ids),
     ).fetchall()

@@ -14,6 +14,7 @@ STATUSES = {
     "working": "Waiting or being read",
     "failed": "Failed",
     "outdated": "Not processed yet",
+    "off": "Turned off",
 }
 SORTS = {
     "new": "Newest first",
@@ -23,10 +24,11 @@ SORTS = {
 }
 
 _STATUS = {
-    "ready": "status = 'ready' AND NOT outdated",
+    "ready": "status = 'ready' AND NOT outdated AND enabled",
     "working": "status IN ('waiting', 'processing') AND NOT outdated",
     "failed": "status = 'failed' AND NOT outdated",
     "outdated": "outdated",
+    "off": "NOT enabled",
 }
 _ORDER = {
     "new": "document.id DESC",

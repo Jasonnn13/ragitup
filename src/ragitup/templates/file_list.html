@@ -16,7 +16,8 @@
       </div>
       {% if document.outdated %}<span class="state soft">{{ "Changed, not processed yet" if document.chunks else "Not processed yet" }}</span>
       <form method="post" action="/documents/{{ document.id }}/process"><button class="quiet small">Process</button></form>
-      {% elif document.status == "ready" %}<span class="state good">Ready</span>
+      {% elif document.status == "ready" and document.enabled %}<span class="state good">Ready</span>
+      {% elif document.status == "ready" %}<span class="state soft">Turned off</span>
       {% elif document.status == "failed" %}<span class="state problem">Failed</span>
       <form method="post" action="/documents/{{ document.id }}/process"><button class="quiet small">Try again</button></form>
       {% else %}<span class="state soft">{{ "Reading" if document.status == "processing" else "Waiting" }}</span>{% endif %}

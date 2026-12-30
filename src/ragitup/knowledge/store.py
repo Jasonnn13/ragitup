@@ -207,9 +207,14 @@ def set_status(db: Connection, document_id: int, status: str, error: str | None 
         )
 
 
-def delete_document(db: Connection, document_id: int) -> None:
+def set_documents_enabled(db: Connection, document_ids: list[int], enabled: bool) -> None:
     with db.transaction():
-        db.execute("DELETE FROM document WHERE id = %s", (document_id,))
+        db.execute("UPDATE document SET enabled = %s WHERE id = ANY(%s)", (enabled, document_ids))
+
+
+def delete_documents(db: Connection, document_ids: list[int]) -> None:
+    with db.transaction():
+        db.execute("DELETE FROM document WHERE id = ANY(%s)", (document_ids,))
 
 
 @dataclass(frozen=True)

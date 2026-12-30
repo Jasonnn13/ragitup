@@ -145,7 +145,7 @@ def sync(
         for document in gone:
             pause(0)
             if full := documents.get_document(db, document["id"]):
-                knowledge.delete_document(db, tools, full)
+                knowledge.delete_documents(db, tools, full["embedding_model"], [full["id"]])
                 changes.removed += 1
     return _note(listing, problems)
 

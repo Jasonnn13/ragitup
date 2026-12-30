@@ -1,0 +1,59 @@
+import re
+
+from fastapi.testclient import TestClient
+
+from tests.conftest import Outside, ask, join, passages, upload
+from tests.test_file_list import names
+
+RULES = b"Refunds are paid within 14 days."
+OFFICE = b"The office opens at nine."
+
+
+def switch(client: TestClient, document_id: int, action: str) -> None:
+    response = client.post(f"/documents/{document_id}/state", data={"action": action})
+    assert response.headers["location"] == f"/documents/{document_id}"
+
+
+def test_file_is_left_out_and_found_again_at_once(builder: TestClient, outside: Outside) -> None:
+    upload(builder, "rules.txt", RULES)
+    upload(builder, "office.txt", OFFICE)
+    switch(builder, 1, "disable")
+    outside.requests.clear()
+    assert passages(ask(builder, "refunds paid", threshold="0")) == [OFFICE.decode()]
+    assert "turned off" in builder.get("/documents/1").text
+    assert "Turned off" in builder.get("/knowledge/1").text
+    assert names(builder, "/knowledge/1?status=off") == ["rules.txt"]
+    assert names(builder, "/knowledge/1?status=ready") == ["office.txt"]
+    switch(builder, 1, "enable")
+    assert RULES.decode() in passages(ask(builder, "refunds paid", threshold="0"))
+    # Only the two questions were sent to the search model, so nothing was processed again.
+    embedded = [item for item in outside.requests if item.url.path.endswith("/embeddings")]
+    assert len(embedded) == 2
+
+
+def test_files_that_are_off_leave_room_for_others(builder: TestClient) -> None:
+    for number in range(4):
+        upload(builder, f"old{number}.txt", RULES)
+    upload(builder, "new.txt", b"Refunds are paid within 30 days after a complaint.")
+    for number in range(1, 5):
+        switch(builder, number, "disable")
+    found = passages(ask(builder, "refunds paid within 14 days", candidates="1", top_n="1"))
+    assert found == ["Refunds are paid within 30 days after a complaint."]
+
+
+def test_file_stays_off_when_it_is_processed_again(builder: TestClient) -> None:
+    upload(builder, "rules.txt", RULES)
+    switch(builder, 1, "disable")
+    builder.post("/documents/1/process")
+    upload(builder, "office.txt", OFFICE)
+    assert passages(ask(builder, "refunds paid", threshold="0")) == [OFFICE.decode()]
+
+
+def test_private_files_of_others_cannot_be_used(builder: TestClient) -> None:
+    form = {"name": "Secret", "sharing": "private"}
+    base = builder.post("/knowledge", data=form).headers["location"]
+    builder.post(f"{base}/files", files={"files": ("plan.txt", RULES)})
+    page = builder.get(base).text
+    [document] = re.findall(r"/documents/\d+(?=\")", page)
+    other = join(builder, "ben")
+    assert other.post(f"{document}/state", data={"action": "disable"}).status_code == 404

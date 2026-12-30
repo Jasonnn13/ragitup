@@ -3,13 +3,11 @@
 import hashlib
 import json
 import re
-import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
-from itertools import batched
 
 from ragitup.db import Connection, Row
 from ragitup.knowledge import store
+from ragitup.knowledge.asking import ask_each
 from ragitup.knowledge.store import Extras
 from ragitup.providers.client import Messages, ProviderError
 from ragitup.providers.models import Models
@@ -17,11 +15,6 @@ from ragitup.providers.store import get_default_models
 
 # One request is sent for each passage, so a large table would cost a lot without a limit.
 MAX_PASSAGES = 2000
-AT_ONCE = 4
-# How many seconds to wait after a temporary problem. Free models allow few requests per minute.
-RETRY_DELAYS = (5, 20, 60)
-# After this many groups in a row without a single useful reply, the others would fail too.
-MAX_FAILED_GROUPS = 2
 MAX_KEYWORDS, MAX_QUESTION, MAX_SUMMARY = 1000, 300, 2000
 
 _INSTRUCTIONS = """\
@@ -77,7 +70,15 @@ def write_extras(
             extras = read_extras(reply, document["write_questions"])
             return extras or ProviderError("The answer model did not reply as it was told.")
 
-        problem = _write(db, document["id"], missing, written, ask)
+        def save(key: str, extras: Extras) -> bool:
+            written[key] = extras
+            return store.save_extras(db, document["id"], key, extras)
+
+        def show(done: int) -> None:
+            message = f"Writing for the search: {done:,} of {len(missing):,} passages"
+            store.set_status(db, document["id"], "processing", message)
+
+        problem = ask_each(missing, ask, save, show)
     left = sum(key not in written for key in keys)
     note = None
     if left:
@@ -86,41 +87,6 @@ def write_extras(
             f" passages. {problem} Process the file again to write only the missing ones."
         )
     return [written.get(key, Extras()) for key in keys], note
-
-
-def _write(
-    db: Connection,
-    document_id: int,
-    missing: dict[str, str],
-    written: dict[str, Extras],
-    ask: Callable[[str], Extras | ProviderError],
-) -> str:
-    """Add what is missing to what was written. Return the last problem."""
-    problem = ""
-    failed_groups = done = 0
-    with ThreadPoolExecutor(AT_ONCE) as pool:
-        for group in batched(missing.items(), AT_ONCE):
-            waiting = dict(group)
-            for delay in (*RETRY_DELAYS, None):
-                temporary = False
-                for key, result in zip(list(waiting), pool.map(ask, waiting.values()), strict=True):
-                    if isinstance(result, ProviderError):
-                        problem, temporary = str(result), temporary or result.temporary
-                        continue
-                    if not store.save_extras(db, document_id, key, result):
-                        return problem  # The file was deleted, so stop spending money on it.
-                    written[key] = result
-                    del waiting[key]
-                if not waiting or not temporary or delay is None:
-                    break
-                time.sleep(delay)
-            failed_groups = failed_groups + 1 if len(waiting) == len(group) else 0
-            if failed_groups and (temporary or failed_groups == MAX_FAILED_GROUPS):
-                break
-            done += len(group)
-            message = f"Writing for the search: {done:,} of {len(missing):,} passages"
-            store.set_status(db, document_id, "processing", message)
-    return problem
 
 
 def writes_extras(settings: Row) -> bool:

@@ -7,7 +7,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from ragitup.knowledge import enriching
+from ragitup.knowledge import asking, enriching
 from ragitup.knowledge.enriching import read_extras
 from ragitup.knowledge.store import Extras
 from tests.conftest import Outside, ask, chat_events, openrouter, passages, upload, wait_for_files
@@ -21,7 +21,7 @@ ROWS = "\n".join(f"Room {n:02} belongs to team {n:02}." for n in range(80)).enco
 
 @pytest.fixture(autouse=True)
 def no_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(enriching, "RETRY_DELAYS", (0, 0))
+    monkeypatch.setattr(asking, "RETRY_DELAYS", (0, 0))
 
 
 def writes(reply: Callable[[str], httpx.Response | str]) -> Callable[[httpx.Request], Any]:

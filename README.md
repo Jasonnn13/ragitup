@@ -20,6 +20,8 @@ You need [Docker](https://docs.docker.com/get-docker/) with 4 GB of memory and 6
 
 To let people ask about their own files, open the **Settings** of an assistant and turn on **Let people attach files to a question** under **Advanced**. The files count only for that conversation.
 
+To let people search the web too, an admin connects [Tavily](https://tavily.com) on the **Models** page. Then turn on **Let people search the web too** in the same settings. A globe appears beside the question. Only questions asked with it are sent to Tavily, never files or answers.
+
 To look something up yourself, open **Search**. It searches several knowledge bases without an assistant and can sum up what it finds.
 
 The text of your files, synced pages, attached files and questions is sent to the providers of the models you choose, which charge your account for it. With models on your own machine it stays there. See [Use local models](#use-local-models).
@@ -49,7 +51,7 @@ Set `RAGITUP_SECRET_KEY` for anything beyond a trial. The key created on first s
 Open **Accounts** at the side of the **Overview** page, add a person and send them the link that appears. With it they choose their own password. It works once, for 3 days. The app must be [open to your network](#open-it-to-your-network) for this.
 
 - **Builders** work with knowledge bases and assistants.
-- **Admins** can also manage accounts, models, Langfuse and backups.
+- **Admins** can also manage accounts, models, web search, Langfuse and backups.
 
 Each knowledge base and assistant is **private** or **public**, which its owner chooses when creating it or in its settings. Private ones open only for the owner, not even for admins. Public ones can be used and changed by everyone with an account. To let people without an account ask questions, publish an assistant.
 
@@ -142,7 +144,7 @@ uv run mypy
 uv run pytest
 ```
 
-The tests need Qdrant, PostgreSQL and SeaweedFS, started as shown above. `tests/test_layout.py` runs the real Docling. The others use stand-ins for model providers, Langfuse, Discord, Telegram and the data sources. To check search quality with real models of OpenRouter, set `RAGITUP_TEST_OPENROUTER_KEY` and run `uv run pytest tests/test_search.py`. It uses a free embedding model unless `RAGITUP_TEST_EMBEDDING` names another one.
+The tests need Qdrant, PostgreSQL and SeaweedFS, started as shown above. `tests/test_layout.py` runs the real Docling. The others use stand-ins for model providers, Tavily, Langfuse, Discord, Telegram and the data sources. To check search quality with real models of OpenRouter, set `RAGITUP_TEST_OPENROUTER_KEY` and run `uv run pytest tests/test_search.py`. It uses a free embedding model unless `RAGITUP_TEST_EMBEDDING` names another one.
 
 ## Documentation
 

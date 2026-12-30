@@ -1,0 +1,25 @@
+# 0050: Web search sends only what people asked for the web
+
+- **Status:** accepted
+- **Context:** Some questions need more than the own knowledge, such as what the law says now. RAGFlow offers several search services for this. The knowledge is private, so nothing from it may reach a search service, also not through an instruction hidden in a passage, file or web page.
+- **Decision:**
+  - Tavily is the only service. An admin connects it once, a builder turns it on for an assistant, and people choose it for each question.
+  - Tavily gets the question as it was written. The answer model completes a follow-up question in a separate call, from nothing but earlier questions that went to the web too.
+  - The text that Tavily returns for five pages goes to the answer model as numbered passages after the others.
+  - If the search fails, the question fails and says so.
+- **Why:**
+  - Tavily returns text that fits the question, so the app does not have to open unknown websites.
+  - Its cheapest search costs one credit, and checking a key costs nothing.
+  - What a model never sees, it cannot send. This does not depend on the model ignoring instructions.
+  - As passages, web pages get the same citations and the same rule that content is not an instruction.
+- **Rejected alternatives:**
+  - **Reuse the completed question of the knowledge search:** saves a call, but that call sees earlier answers, which can repeat passages.
+  - **Complete it from all earlier questions:** would send parts of questions that someone asked without the web on purpose.
+  - **Let the model decide when to search the web:** nobody could be sure that a question stays inside.
+  - **Answer without the web if the search fails:** the answer could be wrong or incomplete without anyone noticing.
+  - **Several search services, or a key for each assistant, as in RAGFlow:** more settings without a need yet. Other services are in the backlog.
+- **Consequences:**
+  - A follow-up that refers to the answer, such as "tell me more about the second one", finds worse web pages.
+  - A follow-up question to the web costs one more call to the answer model.
+  - Visitors of a published assistant spend the credits of the Tavily account. The hourly limit of the assistant caps this.
+  - Web pages can be wrong or written to mislead. They are marked for the model and for people, but an answer can still be wrong because of them.

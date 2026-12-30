@@ -34,6 +34,7 @@ A phase starts only when the previous one meets its exit criteria and the projec
 - [ ] Phase 9: sync a real mailbox, Google Drive folder, Slack workspace and Notion page with files
 - [ ] Phase 10: use the API and the summaries of the search page with real models
 - [ ] Phase 11: use a real Telegram bot, in a direct chat and mentioned in a group
+- [ ] Phase 11: search the web with a real Tavily key and a real answer model
 
 ## New design
 
@@ -340,10 +341,10 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Web search**
 
-- [ ] The admin connects Tavily once, and builders turn it on for an assistant. Off by default
-- [ ] Visitors choose for each question whether to search the web too
-- [ ] Web pages are sources of an answer with a link, and look different from own knowledge
-- [ ] Only the question is sent to Tavily, never passages, files or answers
+- [x] The admin connects Tavily once, and builders turn it on for an assistant. Off by default ([0050](decisions/0050-web-search-with-tavily.md))
+- [x] Visitors choose for each question whether to search the web too
+- [x] Web pages are sources of an answer with a link, and look different from own knowledge
+- [x] Only the question is sent to Tavily, never passages, files or answers
 
 **Thorough answers** (RAGFlow's agentic mode)
 
@@ -368,7 +369,7 @@ Not scheduled. An item moves into a phase only by agreement. The full list of se
 - **Files:** recordings, turned into text with a speech model from a provider
 - **Data sources:** code, issues and wikis on GitHub, files in Slack, Microsoft 365 mailboxes, properties of Notion database entries, databases and the other RAGFlow sources
 - **Voice:** asking by voice, and answers read aloud, with speech models from a provider
-- **Web search:** other services than Tavily
+- **Web search:** other services than Tavily, and web search in Discord, Telegram, the API and test questions
 - **Chat window:** its own words in other languages
 - **Files in the chat:** longer files, of which only the fitting passages are used, and files in Discord, Telegram and the API
 - **Chat apps:** only chosen people or groups may ask a Telegram bot, WhatsApp, Lark, DingTalk, WeCom and QQ

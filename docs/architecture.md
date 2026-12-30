@@ -9,7 +9,7 @@ RagItUp runs as four containers, started together with Docker Compose:
 - **Qdrant:** the search index over all knowledge.
 - **SeaweedFS:** uploaded files and the text of synced pages, in a bucket.
 
-The only outside services it calls are the connected model providers, Discord and Telegram, the connected data sources and, if connected, Langfuse.
+The only outside services it calls are the connected model providers, Discord and Telegram, the connected data sources and, if connected, Tavily and Langfuse.
 
 ```mermaid
 flowchart LR
@@ -29,6 +29,7 @@ flowchart LR
     Core --> Qdrant[(Qdrant)]
     Core --> SeaweedFS[(SeaweedFS)]
     Core --> Providers[Model providers]
+    Core -.-> Tavily
     Core -.-> Langfuse
     Syncer --> Sources[Websites, Notion, GitHub, Google Drive, Slack and mailboxes]
 ```
@@ -49,6 +50,7 @@ flowchart LR
 | File reading | Docling and pypdf for PDFs, RapidOCR for scans and pictures, python-docx, openpyxl, python-pptx | [0029](decisions/0029-docling-for-pdfs.md), [0035](decisions/0035-own-readers-for-office-files.md), [0036](decisions/0036-rapidocr-for-scans.md) |
 | Discord | discord.py | [0008](decisions/0008-single-app-process.md) |
 | Telegram | Its HTTP API, using httpx | [0047](decisions/0047-telegram-by-asking-for-messages.md) |
+| Web search | Tavily's HTTP API, using httpx | [0050](decisions/0050-web-search-with-tavily.md) |
 | Encryption and passwords | cryptography, argon2-cffi | |
 
 ## Code structure
@@ -83,6 +85,7 @@ src/ragitup/
   backup/         saves and restores everything, copies the database before an update
   jobs/           job table, worker, and what all background threads share
   tracing/        Langfuse settings, recording and sending the steps of a question
+  websearch/      Tavily's API key, and searching the web
   templates/      HTML pages, all based on base.html (layout: decision 0023)
   static/         styles and scripts
 tests/
@@ -109,7 +112,7 @@ PostgreSQL is the source of truth:
 | `assistant`, `assistant_knowledge_base` | Assistant settings, how many days conversations are kept, and the knowledge bases it may use |
 | `conversation`, `message` | Questions with their answers, an unanswered flag and a thumbs up or down. A conversation knows its channel, and has a random token with which a visitor continues it. It can have a user ID from the website |
 | `attached_file` | The name and text of a file that came with a question, split into passages |
-| `citation` | The passages an answer refers to, with a copy of their text, and whether they are from an attached file |
+| `citation` | The passages an answer refers to, with a copy of their text, and whether they are from an attached file or a web page |
 | `test_question` | A question with its expected answer and, by name, the file it should come from |
 | `test_run`, `test_result` | The last 10 test runs of each assistant, with a copy of each test, the answer and the verdict |
 | `answer_search` | What the search for an answer or test result compared: the question as searched, the settings used, and the scores of all compared passages |
@@ -118,6 +121,7 @@ PostgreSQL is the source of truth:
 | `api_key` | The hash of a key, the assistant or knowledge base it opens, who created it, its end and when it was last used |
 | `source`, `sync_run` | Data source settings with encrypted credentials, the time of the next sync, and the last 50 syncs of each source |
 | `langfuse` | Address and keys of Langfuse, with the secret key encrypted. Empty while it is not connected |
+| `tavily` | The API key of Tavily, encrypted. Empty while it is not connected |
 | `job` | Documents that still have to be processed. A row is deleted when its work ends |
 
 Qdrant has one collection for each connection and embedding model in use, because vector sizes differ between models. Each entry holds a chunk's embedding, its text for keyword search, and its knowledge base, document and enabled flag for filtering. The entry of a small part is marked as one.
@@ -174,15 +178,24 @@ The time of the next sync is set when a sync starts, so a request made during a 
 5. Both scores are scaled from 0 to 1 and combined: `keyword weight × keyword score + (1 − keyword weight) × vector score`. If a rerank model is set, its score replaces the vector score.
 6. Chunks below the similarity threshold are dropped, and the best Top N are kept. The priority of a knowledge base is added only to put them in order, so it never makes a bad chunk good enough.
 7. If people attached files to the conversation, all of their text follows as more numbered passages.
-8. If nothing is left, the configured reply is returned without calling the LLM, and the question is marked as unanswered.
-9. Otherwise the numbered chunks go into the system prompt and the LLM's answer is streamed back ([0012](decisions/0012-stream-answers-as-json-lines.md)). If the LLM finds no answer in the chunks, the configured reply is given as in step 8 ([0013](decisions/0013-model-marks-missing-answers.md)).
-10. Citation numbers that do not match a supplied chunk are removed, and the message is saved with its sources. An answer that fails halfway is not saved.
+8. If the person chose to search the web, the question is sent to Tavily, and the text of up to five web pages follows as numbered passages too.
+9. If nothing is left, the configured reply is returned without calling the LLM, and the question is marked as unanswered.
+10. Otherwise the numbered chunks go into the system prompt and the LLM's answer is streamed back ([0012](decisions/0012-stream-answers-as-json-lines.md)). If the LLM finds no answer in the chunks, the configured reply is given as in step 9 ([0013](decisions/0013-model-marks-missing-answers.md)).
+11. Citation numbers that do not match a supplied chunk are removed, and the message is saved with its sources. An answer that fails halfway is not saved.
 
 If Langfuse is connected, the steps above are recorded with their texts, models and times. After the answer, a background thread sends them ([0020](decisions/0020-langfuse-over-opentelemetry.md)). A conversation is named by its number there, because its token would let someone continue it.
 
 Keyword scores must be comparable between questions, or the similarity threshold means nothing. Qdrant's BM25 score has no fixed range, so it only selects candidates. The keyword score is the share of the question's important words found in the chunk or in what the LLM wrote for it, ignoring common words and English word endings.
 
 The defaults are a threshold of 20%, a keyword weight of 30%, 64 candidates and the best 8 chunks. The test search and the **Search** page use the same search, with settings that are not saved. The page searches several knowledge bases at once and shows the passages first. If wanted, the LLM then sums them up, with the rules for answers and citations, and suggests other searches, each in one call. The passages for the summary are looked up again by their ID, and only those that the person may open are used. Nothing of this is saved.
+
+## How the web is searched
+
+An admin connects Tavily once, and a builder turns it on for an assistant ([0050](decisions/0050-web-search-with-tavily.md)). People then choose for each question of the web chat or the test chat whether to search the web too. Other channels never do.
+
+Tavily gets the question as it was written. A follow-up question is first completed by the LLM in a call of its own. This call sees only the question and earlier questions that were sent to the web too, never answers, passages or files. An instruction hidden in one of those therefore cannot change what is sent. What was sent is saved and shown below the question.
+
+Web pages are marked for the LLM, which is told to prefer the other passages if they disagree. If the search fails, the question fails with a hint to turn web search off, instead of an answer that silently left the web out.
 
 ## How attached files are read
 
@@ -269,7 +282,7 @@ A streamed answer starts with the first piece of text. A problem before it gets 
 - **Sign-in:** passwords are hashed with Argon2. Sessions use `HttpOnly`, `SameSite` cookies, and the server stores only a hash of each session token. Sign-in checks one password at a time and pauses an account for 30 seconds after five failures. People choose their password with a link that works once ([0044](decisions/0044-links-to-choose-a-password.md)).
 - **Requests from other websites:** refused for anything that changes data ([0010](decisions/0010-csrf-by-request-headers.md)). Only known host names are accepted.
 - **Published assistants:** have no sign-in and rely on the private network ([0014](decisions/0014-private-network-for-embedded-users.md)). Visitors see the text of cited passages, but no links to the dashboard and no technical errors. An hourly limit per assistant caps the cost. A visitor can rate only answers in a conversation whose token they have. The user ID from a website is not checked and gives no access. Files from visitors are read in a separate program with limits, and their text counts as content, not as instructions, like every passage.
-- **Authorization:** checked on the server for every dashboard route, not only hidden in the page. Public are only sign-in, first-time setup, the page to choose a password, `/chat/…` and `/embed/…`. `/api/v1` needs a key for every address. A knowledge base or assistant opens only for its owner, or for everyone with an account if it is public ([0045](decisions/0045-private-or-public.md)). Accounts, models, Langfuse and backups are for admins ([0043](decisions/0043-admins-and-builders.md)). Turning an account off ends its sessions and API keys at once.
+- **Authorization:** checked on the server for every dashboard route, not only hidden in the page. Public are only sign-in, first-time setup, the page to choose a password, `/chat/…` and `/embed/…`. `/api/v1` needs a key for every address. A knowledge base or assistant opens only for its owner, or for everyone with an account if it is public ([0045](decisions/0045-private-or-public.md)). Accounts, models, web search, Langfuse and backups are for admins ([0043](decisions/0043-admins-and-builders.md)). Turning an account off ends its sessions and API keys at once.
 - **API keys:** only a hash is stored. A key opens one thing, and works only while its creator can open that too. A request with a key never uses the cookie of a browser, and the other way round.
 - **Credentials:** encrypted with `RAGITUP_SECRET_KEY` from `.env`, or with a key created on first start if none is set ([0009](decisions/0009-docker-compose.md)). If the key is lost, saved credentials have to be entered again. The dashboard shows only the first and last four characters of an API key.
 - **Network:** the app listens only on the same machine by default. The ports of PostgreSQL, Qdrant and SeaweedFS are not published. SeaweedFS opens only its S3 service to the app, with a password.
@@ -278,6 +291,7 @@ A streamed answer starts with the first piece of text. A problem before it gets 
 - **Shared content:** everyone who can use an assistant can get answers from all of its knowledge. The pages for email and Slack warn about this, because the people who wrote there may not expect it.
 - **Uploads:** type and size are checked on the server, and the request size before anything is read. Reading a file has limits on pages, lines, columns, cells, text and unpacked size, also for text that splitting repeats. Files are never executed or served as web pages. Docling runs as a separate program with a time limit, and gets no password or key.
 - **Untrusted text:** document text could contain instructions aimed at the model. Assistants have no tools, so the worst result is a wrong answer. The rule to ignore requests in passages is always added to the system prompt. Answers are shown as plain text, never as HTML.
+- **Web search:** only the question leaves the app. Links to web pages must start with `http://` or `https://`. The app does not open them itself, because Tavily sends their text. Visitors do not see why a search failed.
 - **Data sources:** a website source only fetches pages on its own host, also after a redirect. Files on Notion pages can be on any host, and get no token. A saved token or password has to be entered again when the address, folder or account of a source changes, or its limit is raised. The tokens of GitHub, Google Drive and Slack are sent only to the fixed addresses of these services. Mail servers are reached only over an encrypted connection with a valid certificate. The IP address of a website, file or mail server is checked before every request and must be public, unless it is allowed by name ([0017](decisions/0017-private-websites-must-be-allowed.md)). A website therefore cannot make the app read servers in the private network. A sync reads at most 2,000 pages, 5 MB for each web page, 50 MB for each file and 60 seconds for each request.
 - **Backups:** only for admins. The file is not encrypted, except for the credentials in it. A restore replaces all accounts, so only trusted files should be restored. A changed file cannot make the app send saved credentials to another address, because they are only restored from a file with a valid signature.
 - **Logs:** never contain keys, passwords, questions or answers. A provider's own error text appears only on dashboard pages, because it could repeat what was sent.
@@ -298,4 +312,4 @@ A streamed answer starts with the first piece of text. A problem before it gets 
 - **Explaining a bad answer reads all passages.** With 100,000 passages this takes 4 to 10 seconds.
 - **A restore that fails halfway must be repeated.** The database keeps its old content, but some files can already be replaced.
 - **A backup needs free disk space** in the app's container for the whole file, and for a restore again. 10,000 passages and 100 MB of files made a file of 141 MB. Saving it took 9 seconds and restoring it 12 seconds.
-- **Content leaves the machine.** Chunks and questions are sent to the model providers, unless all models run locally. If Langfuse is connected, full questions, passages and answers go there too.
+- **Content leaves the machine.** Chunks and questions are sent to the model providers, unless all models run locally. If Langfuse is connected, full questions, passages and answers go there too. If someone searches the web, that question goes to Tavily.

@@ -4,8 +4,9 @@ from contextlib import closing
 from pydantic import BaseModel
 
 from ragitup.assistants import prompts, store
-from ragitup.assistants.answering import Web, answer, parse_variables
+from ragitup.assistants.answering import Answer, Web, answer, parse_variables
 from ragitup.assistants.attachments import Upload, check_length, read_files
+from ragitup.assistants.thorough import Searching
 from ragitup.db import Connection, Row
 from ragitup.forms import (
     FormError,
@@ -30,6 +31,8 @@ MAX_QUESTION = 2000
 # Older questions are left out, so a long conversation does not get more and more expensive.
 MAX_HISTORY = 6
 MAX_LANGUAGES = 5
+# How many searches a builder can allow for a thorough answer. One would be a quick answer.
+SEARCHES = (2, 10)
 TEXT_LIMITS = {
     "avatar": ("Picture", 16),
     "description": ("Description", 500),
@@ -39,6 +42,7 @@ TEXT_LIMITS = {
     "variables": ("Your own words", 5000),
     "system_prompt": ("Instructions", 20_000),
     "empty_reply": ("Reply when nothing is found", 1000),
+    "thorough_prompt": ("Instructions for thorough answers", 5000),
 }
 
 
@@ -73,6 +77,10 @@ class AssistantForm(BaseModel):
     top_n: str = ""
     rerank: str = ""
     rerank_model: str = ""
+    allow_thorough: str = ""
+    max_searches: str = ""
+    thorough_prompt: str = ""
+    filter_model: str = ""
 
 
 NEW = AssistantForm(
@@ -88,11 +96,13 @@ NEW = AssistantForm(
     candidates="64",
     top_n="8",
     rerank="on",
+    max_searches="5",
 )
 
 
 def form_of(db: Connection, assistant: Row) -> AssistantForm:
-    boxes = {"show_citations", "multi_turn", "rerank", "find_keywords", "allow_files", "allow_web"}
+    boxes = {"show_citations", "multi_turn", "rerank", "find_keywords"}
+    boxes |= {"allow_files", "allow_web", "allow_thorough"}
     fields: dict[str, str | list[int]] = {
         name: ("on" if value else "") if name in boxes else "" if value is None else str(value)
         for name, value in dict(assistant).items()
@@ -128,7 +138,11 @@ def save(
             "A public assistant can only use public knowledge bases."
             f" These are private: {', '.join(private)}."
         )
-    for field, model_type in (("llm", "llm"), ("rerank_model", "rerank")):
+    for field, model_type in (
+        ("llm", "llm"),
+        ("rerank_model", "rerank"),
+        ("filter_model", "llm"),
+    ):
         model = str(values[field])
         # A saved model is not checked again, so other settings can be saved while offline.
         if model and (assistant is None or model != assistant[field]):
@@ -152,8 +166,11 @@ def ask(
     visitor: str = "",
     uploads: Sequence[Upload] = (),
     search_web: bool = False,
-) -> Iterator[str | Row]:
+    thorough: bool = False,
+) -> Iterator[str | Searching | Row]:
     """Answer and save a question. Yield pieces of the answer, then the saved message.
+
+    A thorough answer first yields each search.
 
     Started is the generation of the data from before the conversation was looked up.
     History replaces the saved conversation, for programs that send it with each question.
@@ -169,6 +186,8 @@ def ask(
         conversation_id = None
     if uploads and not assistant["allow_files"]:
         raise FormError("This assistant does not accept files.")
+    if thorough and not assistant["allow_thorough"]:
+        raise FormError("This assistant gives only quick answers. Reload the page.")
     new_files = read_files(uploads)
     files = store.list_attached_files(db, conversation_id) if conversation_id else []
     files += new_files
@@ -209,11 +228,12 @@ def ask(
                 question,
                 files,
                 web,
+                thorough,
             )
             # Closing ends every step before the trace is sent.
             with closing(pieces):
                 for piece in pieces:
-                    if isinstance(piece, str):
+                    if not isinstance(piece, Answer):
                         yield piece
                         continue
                     message_id = store.add_message(
@@ -263,6 +283,9 @@ def _checked(form: AssistantForm) -> dict[str, store.Value]:
         "multi_turn": bool(form.multi_turn),
         "allow_files": bool(form.allow_files),
         "allow_web": bool(form.allow_web),
+        "allow_thorough": bool(form.allow_thorough),
+        "max_searches": whole_number("Most searches", form.max_searches, *SEARCHES),
+        "filter_model": form.filter_model.strip(),
         "find_keywords": bool(form.find_keywords),
         "languages": valid_languages(form.languages, MAX_LANGUAGES),
         "threshold": int(form.threshold),

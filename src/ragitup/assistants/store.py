@@ -10,10 +10,10 @@ from ragitup.sharing import VISIBLE
 
 Value = str | int | float | None
 
-# The names of the files that were attached to a question.
-_FILES = (
+# The names of the files that were attached to a question, and how often it was searched for.
+_FILES_AND_SEARCHES = (
     "ARRAY(SELECT name FROM attached_file WHERE message_id = message.id ORDER BY attached_file.id)"
-    " AS files"
+    " AS files, (SELECT count(*) FROM answer_search WHERE message_id = message.id) AS searches"
 )
 
 
@@ -157,7 +157,7 @@ def delete_old_conversations(db: Connection, now: int) -> None:
 def list_messages(db: Connection, conversation_id: int) -> list[Row]:
     """Return the messages of a conversation, each with its assistant's ID."""
     return db.execute(
-        f"SELECT message.*, assistant_id, {_FILES} FROM message"  # noqa: S608
+        f"SELECT message.*, assistant_id, {_FILES_AND_SEARCHES} FROM message"  # noqa: S608
         " JOIN conversation ON conversation.id = conversation_id"
         " WHERE conversation_id = %s ORDER BY message.id",
         (conversation_id,),
@@ -166,7 +166,7 @@ def list_messages(db: Connection, conversation_id: int) -> list[Row]:
 
 def find_message(db: Connection, assistant_id: int, message_id: int) -> Row | None:
     row: Row | None = db.execute(
-        f"SELECT message.*, token, {_FILES} FROM message"  # noqa: S608
+        f"SELECT message.*, token, {_FILES_AND_SEARCHES} FROM message"  # noqa: S608
         " JOIN conversation ON conversation.id = conversation_id"
         " WHERE message.id = %s AND assistant_id = %s",
         (message_id, assistant_id),
@@ -266,7 +266,7 @@ def get_message(db: Connection, message_id: int) -> Row:
     """Return a message with its assistant's ID and the token of its conversation."""
     return single(
         db,
-        f"SELECT message.*, assistant_id, token, {_FILES} FROM message"  # noqa: S608
+        f"SELECT message.*, assistant_id, token, {_FILES_AND_SEARCHES} FROM message"  # noqa: S608
         " JOIN conversation ON conversation.id = conversation_id WHERE message.id = %s",
         (message_id,),
     )

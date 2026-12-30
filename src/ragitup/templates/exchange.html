@@ -1,5 +1,5 @@
 <article class="exchange">
-  <p class="question"><span class="hidden">You: </span>{{ message.question }}{% if message.files %}<small class="soft">Attached: {{ message.files | join(", ") }}</small>{% endif %}{% if message.web_question %}<small class="soft">Searched the web {% if message.web_question == message.question %}too{% else %}for: {{ message.web_question }}{% endif %}</small>{% endif %}</p>
+  <p class="question"><span class="hidden">You: </span>{{ message.question }}{% if message.files %}<small class="soft">Attached: {{ message.files | join(", ") }}</small>{% endif %}{% if message.web_question %}<small class="soft">Searched the web {% if message.web_question == message.question %}too{% else %}for: {{ message.web_question }}{% endif %}</small>{% endif %}{% if message.searches > 1 %}<small class="soft">Thorough answer after {{ message.searches }} searches</small>{% endif %}</p>
   <div class="answer">
     <p class="passage">
       {%- for part in message.answer | split_citations -%}

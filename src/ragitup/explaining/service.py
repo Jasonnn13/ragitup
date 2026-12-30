@@ -179,6 +179,10 @@ def _follow(
             return MISSING, reason, [Fix("Ask the question again.")]
         return NOT_FOUND, *_why_not_found(assistant, searches, passage, settings, edit)
 
+    if place.good and place.left_out:
+        reason = "The search found this passage, but the filter model left it out as not helpful."
+        other = "Choose another filter model for thorough answers, or none."
+        return IGNORED, reason, [Fix(other, "Open Settings", settings), edit]
     if place.good:
         search = place.search
         chosen = [item for item in search["compared"] if item[1] >= search["threshold"]]
@@ -227,6 +231,9 @@ def _why_not_found(
         # With room left, the search returns everything it has.
         again = "The search index does not have it. Process the file again."
         return reason, [Fix(again, "Open file", f"/documents/{passage['document_id']}")]
+    if len(searches) > 1:
+        text = "Say in the instructions for thorough answers what to search for."
+        return reason, [Fix(text, "Open Settings", settings), edit]
     if assistant["candidates"] > limit:
         return reason, [_changed(), edit]
     if limit < MAX_COMPARED:

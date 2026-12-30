@@ -52,6 +52,7 @@ class Question:
     preview: bool
     uploads: list[attachments.Upload]
     web: bool
+    thorough: bool
 
 
 @asynccontextmanager
@@ -77,6 +78,7 @@ async def read_question(request: Request, assistant: Row) -> AsyncIterator[Quest
                 if isinstance(item, UploadFile) and item.filename
             ],
             fields.get("web") == "1",
+            fields.get("thorough") == "1",
         )
 
 
@@ -157,6 +159,7 @@ def chat(
             question.text,
             uploads=question.uploads,
             search_web=question.web,
+            thorough=question.thorough,
         ),
         public=question.preview,
     )
@@ -309,9 +312,13 @@ def _settings_page(
         "form": form,
         "bases": list_knowledge_bases(db, request.state.account["id"]),
         "defaults": {name: model_label(db, model) for name, model in defaults.items()},
-        "chosen": {name: model_label(db, getattr(form, name)) for name in ("llm", "rerank_model")},
+        "chosen": {
+            name: model_label(db, getattr(form, name))
+            for name in ("llm", "rerank_model", "filter_model")
+        },
         "models": {"llm": [], "rerank": []},
         "web_connected": get_key(db) is not None,
+        "searches": service.SEARCHES,
     }
     # Everything except the choice of model still works after a problem.
     try:

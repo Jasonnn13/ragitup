@@ -54,7 +54,11 @@ def list_uses(db: Connection, connection_id: int, account_id: int) -> list[str]:
         uses.append("the default models")
     for table, what, condition in (
         ("knowledge_base", "knowledge base", "embedding_model LIKE %(prefix)s"),
-        ("assistant", "assistant", "llm LIKE %(prefix)s OR rerank_model LIKE %(prefix)s"),
+        (
+            "assistant",
+            "assistant",
+            "llm LIKE %(prefix)s OR rerank_model LIKE %(prefix)s OR filter_model LIKE %(prefix)s",
+        ),
     ):
         rows = db.execute(
             f"SELECT name, {VISIBLE.format(table)} AS visible FROM {table}"  # noqa: S608

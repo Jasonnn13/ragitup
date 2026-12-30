@@ -12,6 +12,7 @@ from ragitup.assistants import service as assistants
 from ragitup.assistants import store as conversations
 from ragitup.assistants.attachments import Upload
 from ragitup.assistants.streaming import NOT_AVAILABLE
+from ragitup.assistants.thorough import Searching
 from ragitup.crypto import DecryptError, Vault
 from ragitup.db import Connection, Database, Row, generation
 from ragitup.forms import FormError, whole_number
@@ -153,7 +154,8 @@ def ask(
     visitor: str = "",
     uploads: Sequence[Upload] = (),
     search_web: bool = False,
-) -> Iterator[str | Row]:
+    thorough: bool = False,
+) -> Iterator[str | Searching | Row]:
     """Answer a question from outside the dashboard, if the assistant is published."""
     publication, assistant = _published(db, assistant_id)
     if not limit.take(assistant_id, publication["hourly_limit"]):
@@ -169,6 +171,7 @@ def ask(
         visitor=visitor.strip()[:MAX_VISITOR],
         uploads=uploads,
         search_web=search_web,
+        thorough=thorough,
     )
 
 
@@ -202,7 +205,7 @@ def answer_in_chat_app(
             for item in ask(
                 db, tools, started, limit, assistant_id, channel, conversation_id, question
             ):
-                if not isinstance(item, str):
+                if isinstance(item, dict):
                     return _with_sources(db, item), (started, item["conversation_id"])
     except (Unpublished, psycopg.IntegrityError):  # Also when it was deleted just now.
         return None

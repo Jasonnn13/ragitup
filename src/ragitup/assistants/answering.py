@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 
 from ragitup.assistants import prompts
 from ragitup.assistants.attachments import AttachedFile
+from ragitup.assistants.thorough import Searching, search_thoroughly
 from ragitup.db import Connection, Row
 from ragitup.providers.client import ProviderError
 from ragitup.providers.models import Models
@@ -69,10 +70,12 @@ def answer(
     question: str,
     files: Sequence[AttachedFile] = (),
     web: Web | None = None,
-) -> Generator[str | Answer]:
+    thorough: bool = False,
+) -> Generator[str | Searching | Answer]:
     """Yield pieces of the answer as they are written, then the finished answer.
 
     Files are attached to this conversation. The model is given all of their text.
+    A thorough answer searches the knowledge several times, and first yields each search.
     """
     model = answer_model(db, assistant)
     search_question = question
@@ -80,44 +83,40 @@ def answer(
         request = prompts.rewrite_messages(history, question)
         search_question = "".join(models.chat(model, request, {"temperature": 0})).strip()
 
-    settings = _search_settings(assistant, get_default_models(db).get("rerank"))
     search_question = search_question or question
-    keywords = ""
-    translations: list[str] = []
-    languages = [name.strip() for name in assistant["languages"].split(",") if name.strip()]
-    if assistant["find_keywords"] or languages:
-        request = prompts.help_messages(search_question, assistant["find_keywords"], languages)
-        reply = "".join(models.chat(model, request, {"temperature": 0}))
-        keywords, translations = prompts.read_help(reply, languages)
-    with trace.step("Search", "retriever", search_question) as step:
-        found = search(
-            db,
-            index,
-            models,
-            knowledge_base_ids,
-            search_question,
-            settings,
-            translations,
-            keywords,
+
+    def find(wanted: str) -> Search:
+        return _search_knowledge(
+            db, index, models, trace, assistant, knowledge_base_ids, model, wanted
         )
-        passages = [Source(item.document_name, item.text, item.chunk_id) for item in found.passages]
-        step.output = [
-            {"document": item.document_name, "score": round(item.score, 3), "text": item.text}
-            for item in found.passages
-        ]
-    passages += [Source(file.name, text) for file in files for text in file.passages]
+
+    others = [Source(file.name, text) for file in files for text in file.passages]
     web_question = ""
     if web is not None:
+        # Before the model reads any passage, so that none can change what is sent to the web.
         web_question, pages = _search_web(web, models, model, trace, question)
-        passages += pages
+        others += pages
+    if thorough:
+        known = [(item.label, item.text) for item in others]
+        searches = yield from search_thoroughly(
+            find, models, model, assistant, search_question, known
+        )
+    else:
+        searches = [find(search_question)]
+    # Several searches can find the same passage.
+    found = {item.chunk_id: item for one in searches for item in one.passages}
+    passages = [Source(item.document_name, item.text, item.chunk_id) for item in found.values()]
+    passages += others
     nothing_found = Answer(
-        assistant["empty_reply"], [found], unanswered=True, web_question=web_question
+        assistant["empty_reply"], searches, unanswered=True, web_question=web_question
     )
     if not passages:
         yield nothing_found
         return
 
-    messages = prompts.answer_messages(_system_prompt(assistant, passages), history, question)
+    messages = prompts.answer_messages(
+        _system_prompt(assistant, passages, thorough), history, question
+    )
     options = {name: assistant[name] for name in MODEL_OPTIONS if assistant[name] is not None}
     text = ""
     shown = 0
@@ -137,7 +136,37 @@ def answer(
         return
     text = prompts.keep_citations(text, len(passages) if assistant["show_citations"] else 0)
     sources = {number: passages[number - 1] for number in prompts.cited_numbers(text)}
-    yield Answer(text, [found], sources=sources, web_question=web_question)
+    yield Answer(text, searches, sources=sources, web_question=web_question)
+
+
+def _search_knowledge(
+    db: Connection,
+    index: Index,
+    models: Models,
+    trace: Trace,
+    assistant: Row,
+    knowledge_base_ids: list[int],
+    model: str,
+    question: str,
+) -> Search:
+    """Search with the assistant's settings, and with keywords and translations if it uses them."""
+    keywords = ""
+    translations: list[str] = []
+    languages = [name.strip() for name in assistant["languages"].split(",") if name.strip()]
+    if assistant["find_keywords"] or languages:
+        request = prompts.help_messages(question, assistant["find_keywords"], languages)
+        reply = "".join(models.chat(model, request, {"temperature": 0}))
+        keywords, translations = prompts.read_help(reply, languages)
+    settings = _search_settings(assistant, get_default_models(db).get("rerank"))
+    with trace.step("Search", "retriever", question) as step:
+        found = search(
+            db, index, models, knowledge_base_ids, question, settings, translations, keywords
+        )
+        step.output = [
+            {"document": item.document_name, "score": round(item.score, 3), "text": item.text}
+            for item in found.passages
+        ]
+    return found
 
 
 def _search_web(
@@ -164,7 +193,7 @@ def answer_model(db: Connection, assistant: Row | None = None) -> str:
     return model
 
 
-def _system_prompt(assistant: Row, passages: list[Source]) -> str:
+def _system_prompt(assistant: Row, passages: list[Source], thorough: bool) -> str:
     knowledge = prompts.numbered([(item.label, item.text) for item in passages])
     values = parse_variables(assistant["variables"]) | {
         "name": assistant["name"],
@@ -177,6 +206,7 @@ def _system_prompt(assistant: Row, passages: list[Source]) -> str:
         values,
         cite=bool(assistant["show_citations"]),
         web=any(item.url for item in passages),
+        thorough=assistant["thorough_prompt"] if thorough else None,
     )
 
 

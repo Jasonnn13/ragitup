@@ -17,6 +17,7 @@ from ragitup.sources.mailbox import Mailbox
 from ragitup.sources.notion import Notion
 from ragitup.sources.origin import MAX_PAGES, Origin
 from ragitup.sources.sitemap import Sitemap
+from ragitup.sources.slack import Slack
 from ragitup.sources.website import website
 
 
@@ -123,6 +124,17 @@ def _key_file(text: str) -> str:
     return json.dumps({name: details[name] for name in ("client_email", "private_key")})
 
 
+def _slack(form: SourceForm) -> Access:
+    return Access(page_limit=_page_limit(form, "Enter how many days to read"))
+
+
+def _bot_token(token: str) -> str:
+    message = "Enter the “Bot User OAuth Token” of your Slack app. It begins with xoxb-."
+    if not token.startswith("xoxb-"):
+        raise FormError(message)
+    return _token(token, message)
+
+
 def _token(token: str, message: str) -> str:
     if not token.isascii() or not token.isprintable() or " " in token:
         raise FormError(message)
@@ -137,10 +149,10 @@ def _password(password: str) -> str:
     return password.replace(" ", "") if grouped else password
 
 
-def _page_limit(form: SourceForm) -> int:
+def _page_limit(form: SourceForm, message: str = "Enter how many pages to read") -> int:
     limit = form.page_limit.strip()
     if not re.fullmatch(r"[0-9]{1,4}", limit) or not 1 <= int(limit) <= MAX_PAGES:
-        raise FormError(f"Enter how many pages to read, from 1 to {MAX_PAGES:,}.")
+        raise FormError(f"{message}, from 1 to {MAX_PAGES:,}.")
     return int(limit)
 
 
@@ -191,5 +203,12 @@ KINDS = {
         lambda access, load, sites: Drive(load, access.address, access.token),
         check_token=_key_file,
         asks_for="key",
+    ),
+    "slack": Kind(
+        "Slack",
+        "of channels that the app was removed from, and of days that are too long ago",
+        _slack,
+        lambda access, load, sites: Slack(load, access.token, access.page_limit),
+        check_token=_bot_token,
     ),
 }

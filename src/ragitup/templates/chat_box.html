@@ -39,6 +39,6 @@
     <input id="question" name="question" maxlength="{{ max_question }}" placeholder="Ask {{ look and look.title or assistant.name }}" autocomplete="off" {% if not embedded %}autofocus{% endif %} required>
     <button>Ask</button>
   </form>
-  {% if tab %}<a href="/assistants/{{ assistant.id }}">Start a new conversation</a>{% endif %}
+  {% if tab %}<div class="actions"><a href="/assistants/{{ assistant.id }}">Start a new conversation</a> <a href="/assistants/{{ assistant.id }}/compare">Compare answer models</a></div>{% endif %}
 </div>
 {% endif %}

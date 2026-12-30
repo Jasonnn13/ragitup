@@ -7,7 +7,7 @@ from ragitup.assistants import prompts
 from ragitup.assistants.attachments import AttachedFile
 from ragitup.assistants.thorough import Searching, search_thoroughly
 from ragitup.db import Connection, Row
-from ragitup.providers.client import ProviderError
+from ragitup.providers.client import ProviderError, Tokens
 from ragitup.providers.models import Models
 from ragitup.providers.store import get_default_models
 from ragitup.retrieval.filters import read_filter
@@ -165,6 +165,7 @@ def write_answer(
     history: list[prompts.Turn],
     question: str,
     thorough: bool = False,
+    tokens: Tokens | None = None,
 ) -> Generator[str | Answer]:
     """Yield pieces of the answer as this model writes them, then the finished answer."""
     passages = found.passages
@@ -181,7 +182,7 @@ def write_answer(
     options = {name: assistant[name] for name in MODEL_OPTIONS if assistant[name] is not None}
     text = ""
     shown = 0
-    for piece in models.chat(model, messages, options):
+    for piece in models.chat(model, messages, options, tokens):
         text += piece
         # Hold back a possible NO_ANSWER, which must not appear on the page.
         if not prompts.NO_ANSWER.startswith(text.strip()[: len(prompts.NO_ANSWER)]):

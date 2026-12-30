@@ -1,3 +1,4 @@
+{% macro title(run, model_names) %}{{ run.started }} UTC{% if run.llm %}, {{ model_names[run.llm] }}{% endif %}{% if run.thorough %}, with thorough answers{% endif %}{% if run.search_web %}, with the web{% endif %}{% endmacro %}
 {% macro score(run) %}
 {% if run.judged %}<p class="score">{{ run.correct | int }} of {{ run.judged }} answers correct</p>{% endif %}
 {% if run.status == "failed" %}<p class="problem">Stopped by a problem: {{ run.message }}</p>{% elif run.status == "stopped" %}<p class="soft">Stopped before the end.</p>{% endif %}

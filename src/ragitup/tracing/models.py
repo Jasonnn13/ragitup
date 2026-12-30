@@ -5,7 +5,7 @@ import httpx
 
 from ragitup.crypto import Vault
 from ragitup.db import Connection
-from ragitup.providers.client import Messages
+from ragitup.providers.client import Messages, Tokens
 from ragitup.providers.models import LABELS, Models
 from ragitup.tracing.trace import Trace
 
@@ -28,10 +28,16 @@ class RecordedModels(Models):
             step.output = scores
             return scores
 
-    def chat(self, ref: str, messages: Messages, options: dict[str, float]) -> Iterator[str]:
+    def chat(
+        self,
+        ref: str,
+        messages: Messages,
+        options: dict[str, float],
+        tokens: Tokens | None = None,
+    ) -> Iterator[str]:
         with self._trace.step(LABELS["llm"], "generation", messages, _model(ref), options) as step:
             text = ""
-            for piece in super().chat(ref, messages, options):
+            for piece in super().chat(ref, messages, options, tokens):
                 step.first_output = step.first_output or time.time_ns()
                 text += piece
                 step.output = text

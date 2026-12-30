@@ -89,6 +89,11 @@ def delete_assistant(db: Connection, assistant_id: int) -> None:
         db.execute("DELETE FROM assistant WHERE id = %s", (assistant_id,))
 
 
+def set_model(db: Connection, assistant_id: int, model: str) -> None:
+    with db.transaction():
+        db.execute("UPDATE assistant SET llm = %s WHERE id = %s", (model, assistant_id))
+
+
 def assigned_knowledge(db: Connection, assistant_id: int) -> list[int]:
     rows = db.execute(
         "SELECT knowledge_base_id FROM assistant_knowledge WHERE assistant_id = %s",

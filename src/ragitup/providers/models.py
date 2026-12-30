@@ -13,7 +13,7 @@ from ragitup.crypto import DecryptError, Vault
 from ragitup.db import Connection, Row
 from ragitup.providers import store
 from ragitup.providers.catalog import PROVIDERS
-from ragitup.providers.client import MODEL_TYPES, Client, Messages, Model, ProviderError
+from ragitup.providers.client import MODEL_TYPES, Client, Messages, Model, ProviderError, Tokens
 
 LABELS = {
     "llm": "Answer model",
@@ -52,9 +52,15 @@ class Models:
         client, model = self._find(ref)
         return client.rerank(model, question, texts)
 
-    def chat(self, ref: str, messages: Messages, options: dict[str, float]) -> Iterator[str]:
+    def chat(
+        self,
+        ref: str,
+        messages: Messages,
+        options: dict[str, float],
+        tokens: Tokens | None = None,
+    ) -> Iterator[str]:
         client, model = self._find(ref)
-        return client.chat(model, messages, options)
+        return client.chat(model, messages, options, tokens)
 
     def look(self, ref: str, instructions: str, text: str, picture: bytes) -> Iterator[str]:
         client, model = self._find(ref)

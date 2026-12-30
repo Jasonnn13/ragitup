@@ -1,0 +1,19 @@
+{# An answer and its sources. id tells several answers on one page apart. #}
+{% macro cited(answer, id) %}
+<p class="passage">
+  {%- for part in answer | split_citations -%}
+  {%- if part is string %}{{ part }}{% else %}<a class="cite" href="#source-{{ id }}-{{ part }}" aria-label="Source {{ part }}">{{ part }}</a>{% endif -%}
+  {%- endfor -%}
+</p>
+{% endmacro %}
+{% macro note(number, source, id, public) %}
+<details class="note source{% if source.url %} web{% endif %}" id="source-{{ id }}-{{ number }}">
+  <summary><strong>{{ number }}. {{ source.document_name }}</strong> {% if source.url %}<span class="soft site">Web page on {{ source.url | site }}</span> {% endif %}<span class="start" aria-hidden="true">{{ source.text | truncate(160) }}</span></summary>
+  <p class="passage">{{ source.text }}</p>
+  {% if source.url %}<p><a href="{{ source.url }}" target="_blank" rel="noreferrer nofollow">Open the web page</a></p>
+  {% elif source.attached %}<p class="soft">From an attached file.</p>
+  {% elif public %}
+  {% elif source.chunk_id %}<p><a href="/passages/{{ source.chunk_id }}">Open in the file</a></p>
+  {% else %}<p class="soft">This passage has been replaced or deleted since.</p>{% endif %}
+</details>
+{% endmacro %}

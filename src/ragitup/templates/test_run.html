@@ -1,10 +1,10 @@
 {% extends "assistant_page.html" %}
-{% from "test_score.html" import score %}
+{% from "test_score.html" import score, title %}
 {% set tab = "Tests" %}
 {% block content %}
 <div class="with-margin">
   <div>
-    <h2>Run of {{ run.started }} UTC{% if run.thorough %}, with thorough answers{% endif %}{% if run.search_web %}, with the web{% endif %}</h2>
+    <h2>Run of {{ title(run, model_names) }}</h2>
     <ul class="results">
       {% for result in results %}
       <li id="result-{{ result.id }}">
@@ -40,6 +40,14 @@
   </div>
   <aside class="margin">
     {{ score(run) }}
+    {% if others %}
+    <form method="get" action="/assistants/{{ assistant.id }}/tests/runs/{{ run.id }}/compare" class="stack">
+      <label>Compare with the run of
+        <select name="other">{% for other in others %}<option value="{{ other.id }}">{{ title(other, model_names) }}</option>{% endfor %}</select>
+      </label>
+      <button class="quiet">Compare</button>
+    </form>
+    {% endif %}
     <p><a href="/assistants/{{ assistant.id }}/tests">All tests</a></p>
   </aside>
 </div>

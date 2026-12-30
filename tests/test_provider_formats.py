@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from ragitup.providers.catalog import PROVIDERS
-from ragitup.providers.client import Client, Model, ProviderError
+from ragitup.providers.client import Client, Model, ProviderError, Tokens
 
 QUESTION = [{"role": "system", "content": "Be brief."}, {"role": "user", "content": "Hi"}]
 Reply = Callable[[httpx.Request], httpx.Response]
@@ -61,6 +61,49 @@ def test_anthropic_problems_during_an_answer() -> None:
     refusal = {"type": "message_delta", "delta": {"stop_reason": "refusal"}}
     with pytest.raises(ProviderError, match="refused"):
         list(client("anthropic", lambda r: events(refusal)).chat("m", QUESTION, {}))
+
+
+def test_anthropic_counts_tokens() -> None:
+    def reply(request: httpx.Request) -> httpx.Response:
+        return events(
+            {"type": "message_start", "message": {"usage": {"input_tokens": 90}}},
+            {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Hi"}},
+            {"type": "message_delta", "delta": {}, "usage": {"output_tokens": 7}},
+        )
+
+    tokens = Tokens()
+    assert list(client("anthropic", reply).chat("m", QUESTION, {}, tokens)) == ["", "Hi", ""]
+    assert tokens == Tokens(90, 7)
+
+
+@pytest.mark.parametrize("kind", ["openai", "openrouter", "mistral", "cohere"])
+@pytest.mark.parametrize("refused", [set(), {"temperature"}, {"stream_options"}, {"top_p"}])
+def test_tokens_are_counted_without_losing_a_setting(kind: str, refused: set[str]) -> None:
+    accepted = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        sent = body(request)
+        if refused & set(sent):
+            return httpx.Response(400)
+        accepted.append(sent)
+        used = {"choices": [], "usage": {"prompt_tokens": 90, "completion_tokens": 7}}
+        return events(said("Hi") | {"usage": None}, used)
+
+    tokens = Tokens()
+    assert "".join(client(kind, reply).chat("m", QUESTION, {"temperature": 0.1}, tokens)) == "Hi"
+    assert tokens == Tokens(90, 7)
+    [sent] = accepted
+    assert ("temperature" in sent) == (refused != {"temperature"})
+    asked = kind in {"openai", "cohere"} and refused != {"stream_options"}
+    assert ("stream_options" in sent) == asked
+
+
+@pytest.mark.parametrize("usage", [None, {}, {"prompt_tokens": "many"}])
+def test_answer_without_a_token_count_is_still_an_answer(usage: Any) -> None:
+    tokens = Tokens()
+    model = client("compatible", lambda r: events(said("Hi") | {"usage": usage}))
+    assert list(model.chat("m", QUESTION, {}, tokens)) == ["Hi"]
+    assert tokens == Tokens()
 
 
 def test_anthropic_models() -> None:

@@ -10,6 +10,10 @@ from ragitup.assistants.routes import Assistant
 from ragitup.assistants.service import MAX_QUESTION
 from ragitup.db import Connection, Row
 from ragitup.forms import FormError
+from ragitup.knowledge.routes import ToolsDep
+from ragitup.providers import service as providers
+from ragitup.providers.client import ProviderError
+from ragitup.providers.store import get_default_models, model_label
 from ragitup.testing import service, store
 from ragitup.testing.service import QuestionForm
 from ragitup.web import Db, templates
@@ -22,6 +26,9 @@ def _day(seconds: int) -> str:
 
 templates.env.filters["day"] = _day
 templates.env.filters["time"] = lambda seconds: f"{datetime.fromtimestamp(seconds, UTC):%H:%M}"
+
+# "1:acme/small" is shown as "small" where there is little room.
+templates.env.filters["short_model"] = lambda model: model.partition(":")[2].rpartition("/")[2]
 
 router = APIRouter(
     prefix="/assistants/{assistant_id}/tests", dependencies=[Depends(require_account)]
@@ -71,30 +78,69 @@ def show_runs(request: Request, db: Db, assistant: Assistant) -> Response:
 def start(
     request: Request,
     db: Db,
+    tools: ToolsDep,
     assistant: Assistant,
     thorough: Annotated[bool, Form()] = False,
     web: Annotated[bool, Form()] = False,
+    llm: Annotated[str, Form()] = "",
 ) -> Response:
     if (thorough and not assistant["allow_thorough"]) or (web and not assistant["searches_web"]):
         raise HTTPException(400)
-    store.start_run(db, assistant["id"], thorough, web)
+    try:
+        model = service.model_of_run(db, tools, assistant, llm)
+    except ProviderError as error:
+        context = _overview(db, assistant) | {"error": str(error)}
+        return templates.TemplateResponse(request, "tests.html", context, status_code=400)
+    store.start_run(db, assistant["id"], model, thorough, web)
     request.app.state.tester.wake()
     return _go(assistant)
 
 
+@router.get("/models")
+def show_models(request: Request, db: Db, tools: ToolsDep, assistant: Assistant) -> Response:
+    """Return the field for the model, which is loaded later because it asks all providers."""
+    context: dict[str, Any] = {"used": _used_label(db, assistant), "models": []}
+    try:
+        models, context["problems"] = providers.open_saved(db, tools.vault, tools.http).offered()
+        context["models"] = models["llm"]
+    except ProviderError as error:
+        context["problems"] = [str(error)]
+    return templates.TemplateResponse(request, "test_models.html", context)
+
+
 @router.get("/runs/{run_id}")
 def show_run(request: Request, db: Db, assistant: Assistant, run_id: int) -> Response:
+    runs = store.list_runs(db, assistant["id"])
     context = {
         "assistant": assistant,
-        "run": _run(db, assistant, run_id),
+        "run": _run(runs, run_id),
+        "others": [run for run in runs if run["id"] != run_id],
+        "model_names": _model_labels(db, runs),
         "results": store.list_results(db, run_id),
     }
     return templates.TemplateResponse(request, "test_run.html", context)
 
 
+@router.get("/runs/{run_id}/compare")
+def compare_runs(
+    request: Request, db: Db, assistant: Assistant, run_id: int, other: int
+) -> Response:
+    runs = store.list_runs(db, assistant["id"])
+    chosen = [_run(runs, run_id), _run(runs, other)]
+    pairs = service.pair_results(store.list_results(db, run_id), store.list_results(db, other))
+    context = {
+        "assistant": assistant,
+        "runs": chosen,
+        "model_names": _model_labels(db, chosen),
+        "pairs": pairs,
+    }
+    return templates.TemplateResponse(request, "test_compare.html", context)
+
+
 @router.post("/runs/{run_id}/stop")
 def stop(db: Db, assistant: Assistant, run_id: int) -> Response:
-    store.end_run(db, _run(db, assistant, run_id)["id"], "stopped")
+    run = _run(store.list_runs(db, assistant["id"]), run_id)
+    store.end_run(db, run["id"], "stopped")
     return _go(assistant)
 
 
@@ -114,11 +160,20 @@ def delete(db: Db, assistant: Assistant, test: Test) -> Response:
     return _go(assistant)
 
 
-def _run(db: Connection, assistant: Row, run_id: int) -> Row:
-    for run in store.list_runs(db, assistant["id"]):
+def _run(runs: list[Row], run_id: int) -> Row:
+    for run in runs:
         if run["id"] == run_id:
             return run
     raise HTTPException(404)
+
+
+def _model_labels(db: Connection, runs: list[Row]) -> dict[str, str]:
+    """Return the names of the models that were used, by how they are saved."""
+    return {model: model_label(db, model) for model in {run["llm"] for run in runs}}
+
+
+def _used_label(db: Connection, assistant: Row) -> str:
+    return model_label(db, assistant["llm"] or get_default_models(db).get("llm"))
 
 
 def _overview(db: Connection, assistant: Row) -> dict[str, Any]:
@@ -132,6 +187,8 @@ def _overview(db: Connection, assistant: Row) -> dict[str, Any]:
         "cost": service.cost_of_run(db, assistant, len(tests), thorough=False),
         "thorough_cost": service.cost_of_run(db, assistant, len(tests), thorough=True),
         "runs": runs,
+        "model_names": _model_labels(db, runs),
+        "used": _used_label(db, assistant),
         "running": running,
         "cells": {(verdict["run_id"], verdict["test_id"]): verdict for verdict in verdicts},
     }

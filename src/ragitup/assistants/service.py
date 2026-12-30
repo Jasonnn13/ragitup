@@ -182,6 +182,19 @@ def save_keep_days(db: Connection, assistant_id: int, days: str) -> None:
     store.set_keep_days(db, assistant_id, whole_number("Days", days, 0, 3650))
 
 
+def use_model(db: Connection, tools: Tools, assistant_id: int, model: str) -> None:
+    """Let an assistant answer with this model from now on."""
+    providers.open_saved(db, tools.vault, tools.http).require("llm", model)
+    store.set_model(db, assistant_id, model)
+
+
+def valid_question(question: str) -> str:
+    question = question.strip()
+    if not question or len(question) > MAX_QUESTION:
+        raise FormError(f"Enter a question of 1 to {MAX_QUESTION:,} characters.")
+    return question
+
+
 def ask(
     db: Connection,
     tools: Tools,
@@ -206,9 +219,7 @@ def ask(
     Uploads are files attached to this question. The whole conversation uses their text,
     and what a model writes about their pictures.
     """
-    question = question.strip()
-    if not question or len(question) > MAX_QUESTION:
-        raise FormError(f"Enter a question of 1 to {MAX_QUESTION:,} characters.")
+    question = valid_question(question)
     earlier = store.list_messages(db, conversation_id) if conversation_id else []
     store.check_generation(db, started)
     if not earlier:  # A bot does not notice when a conversation was deleted.

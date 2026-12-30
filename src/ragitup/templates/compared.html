@@ -1,0 +1,19 @@
+{% from "citations.html" import cited, note %}
+<section class="compared">
+  <h3>{{ name }}</h3>
+  {% if item.answer %}
+  {{ cited(item.answer.text, id) }}
+  {% if item.answer.unanswered %}<p class="soft">Found no answer.</p>{% endif %}
+  {% else %}
+  <p class="message problem">{{ item.problem }}</p>
+  {% endif %}
+  <p class="soft">{{ "%.1f" | format(item.seconds) }} seconds{% if item.tokens.written is not none %}, {% if item.tokens.read is not none %}{{ "{:,}".format(item.tokens.read) }} tokens read and {% endif %}{{ "{:,}".format(item.tokens.written) }} written{% endif %}</p>
+  {% if item.answer %}
+  <button type="button" class="quiet small" value="{{ item.model }}" {% if used %}disabled{% endif %}>{{ "Used by this assistant" if used else "Use this model" }}</button>
+  {% if item.answer.sources %}
+  <div class="margin" role="group" aria-label="Sources">
+    {% for number, source in item.answer.sources | dictsort %}{{ note(number, source, id, false) }}{% endfor %}
+  </div>
+  {% endif %}
+  {% endif %}
+</section>

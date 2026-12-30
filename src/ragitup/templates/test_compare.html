@@ -1,0 +1,41 @@
+{% extends "assistant_page.html" %}
+{% from "test_score.html" import title %}
+{% set tab = "Tests" %}
+{% set root = "/assistants/" ~ assistant.id ~ "/tests" %}
+{% block content %}
+<h2>Two runs next to each other</h2>
+<div class="compare">
+  {% for run in runs %}
+  <div>
+    <h3><a href="{{ root }}/runs/{{ run.id }}">{{ title(run, model_names) }}</a></h3>
+    <p>{% if run.judged %}{{ run.correct | int }} of {{ run.judged }} answers correct{% else %}No answer was checked{% endif %}{% if run.files %}. Right file found for {{ run.files_found | int }} of {{ run.files }}{% endif %}.</p>
+  </div>
+  {% endfor %}
+</div>
+{% if pairs | length < runs | map(attribute="tests") | max %}<p class="soft">Only tests that both runs have in common are shown. A test that was changed or deleted since is left out.</p>{% endif %}
+<ul class="results">
+  {% for pair in pairs %}
+  <li>
+    <h3>{{ pair[0].question }}</h3>
+    <p class="soft lines">Expected: {{ pair[0].expected }}</p>
+    <div class="compare">
+      {% for result in pair %}
+      <div>
+        <h4>
+          {%- if result.status == "waiting" %}<span class="soft">Not asked</span>
+          {%- elif result.correct is none %}Could not be checked
+          {%- elif result.correct %}<span class="good">Correct</span>
+          {%- else %}<span class="problem">Wrong</span>{% endif -%}
+          {%- if result.file_found is not none %}, {{ "the right file was found" if result.file_found else "the right file was not found" }}{% endif %}</h4>
+        {% if result.answer %}<p class="passage">{{ result.answer }}</p>{% endif %}
+        {% if result.reason %}<p class="soft">{{ result.reason }}</p>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </li>
+  {% else %}
+  <li>These runs have no test in common.</li>
+  {% endfor %}
+</ul>
+<p><a href="{{ root }}">All tests</a></p>
+{% endblock %}

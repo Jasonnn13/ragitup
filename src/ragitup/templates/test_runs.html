@@ -11,6 +11,7 @@
     <form method="post" action="{{ root }}/runs">
       <p>A run sends {{ cost.answer }} requests to the answer model{% if cost.search %} and {{ cost.search }} to the models for searching{% endif %}.
         {%- if cost.free_model %} Free models often allow only a small number of requests a day, for example 50 at OpenRouter.{% endif %}</p>
+      <div class="run-model" hx-get="{{ root }}/models" hx-trigger="load">{% include "test_models.html" %}</div>
       {% if assistant.allow_thorough %}
       <label class="check"><input type="checkbox" name="thorough" value="1" autocomplete="off" aria-describedby="thorough-help"> Give thorough answers</label>
       <p id="thorough-help" class="soft">Then a run sends up to {{ thorough_cost.answer }} requests to the answer model{% if thorough_cost.filter %}, up to {{ thorough_cost.filter }} to the filter model{% endif %}{% if thorough_cost.search %} and up to {{ thorough_cost.search }} to the models for searching{% endif %}.</p>
@@ -31,11 +32,12 @@
     </div>
   </div>
   {% set columns = runs | reverse | list %}
+  {% set several = columns | map(attribute="llm") | select | unique | list | length > 1 %}
   <table class="grid">
     <thead>
       <tr>
         <th scope="col">Question</th>
-        {% for run in columns %}<th scope="col"><a href="{{ root }}/runs/{{ run.id }}" title="{{ run.started }} UTC">{{ run.started_at | day }}<br>{{ run.started_at | time }}</a>{% if run.thorough %}<br><small class="soft">Thorough</small>{% endif %}{% if run.search_web %}<br><small class="soft">Web</small>{% endif %}</th>{% endfor %}
+        {% for run in columns %}<th scope="col"><a href="{{ root }}/runs/{{ run.id }}" title="{{ run.started }} UTC{% if run.llm %}, {{ model_names[run.llm] }}{% endif %}">{{ run.started_at | day }}<br>{{ run.started_at | time }}</a>{% if several and run.llm %}<small class="soft short">{{ run.llm | short_model }}</small>{% endif %}{% if run.thorough %}<small class="soft short">Thorough</small>{% endif %}{% if run.search_web %}<small class="soft short">Web</small>{% endif %}</th>{% endfor %}
       </tr>
     </thead>
     <tbody>

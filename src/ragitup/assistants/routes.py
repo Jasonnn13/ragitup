@@ -4,13 +4,14 @@ from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import RedirectResponse, Response, StreamingResponse
+from fastapi.responses import PlainTextResponse, RedirectResponse, Response, StreamingResponse
 from starlette.datastructures import UploadFile
 
 from ragitup.accounts.routes import SignedIn, require_account
-from ragitup.assistants import attachments, prompts, service, store
+from ragitup.assistants import attachments, comparing, prompts, service, store
+from ragitup.assistants.answering import answer_model
 from ragitup.assistants.service import AssistantForm
-from ragitup.assistants.streaming import answer_lines
+from ragitup.assistants.streaming import answer_lines, compared_lines
 from ragitup.db import Connection, Row, generation
 from ragitup.forms import FormError
 from ragitup.knowledge.filter_form import FilterForm, filter_context
@@ -165,6 +166,51 @@ def chat(
         public=question.preview,
     )
     return StreamingResponse(lines, media_type="application/x-ndjson")
+
+
+@router.get("/{assistant_id}/compare")
+def show_compare(request: Request, db: Db, tools: ToolsDep, assistant: Assistant) -> Response:
+    context: dict[str, Any] = {
+        "assistant": assistant,
+        "models": [],
+        "max_models": comparing.MAX_MODELS,
+        "max_question": service.MAX_QUESTION,
+    }
+    try:
+        context["used"] = answer_model(db, assistant)
+        context["used_label"] = model_label(db, context["used"])
+        models, context["problems"] = providers.open_saved(db, tools.vault, tools.http).offered()
+        context["models"] = models["llm"]
+    except ProviderError as error:
+        context["problems"] = [str(error)]
+    return templates.TemplateResponse(request, "compare.html", context)
+
+
+@router.post("/{assistant_id}/compare")
+def compare(
+    request: Request,
+    tools: ToolsDep,
+    assistant: Assistant,
+    question: Annotated[str, Form()] = "",
+    model: Annotated[list[str], Form()] = [],  # noqa: B006
+) -> Response:
+    lines = compared_lines(
+        request.app.state.database,
+        assistant,
+        lambda own_db: comparing.compare(own_db, tools, assistant, question, model),
+    )
+    return StreamingResponse(lines, media_type="application/x-ndjson")
+
+
+@router.post("/{assistant_id}/model")
+def use_model(
+    db: Db, tools: ToolsDep, assistant: Assistant, model: Annotated[str, Form()] = ""
+) -> Response:
+    try:
+        service.use_model(db, tools, assistant["id"], model)
+    except ProviderError as error:
+        return PlainTextResponse(str(error), status_code=400)
+    return Response(status_code=204)
 
 
 @router.post("/{assistant_id}/chat/rating")

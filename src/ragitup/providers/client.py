@@ -5,7 +5,7 @@ import re
 from base64 import b64encode
 from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, ClassVar
 
 import httpx
 
@@ -55,6 +55,14 @@ class Model:
     sees: bool = False
 
 
+@dataclass
+class Tokens:
+    """How much a model read and wrote for one answer. None: the provider did not say it."""
+
+    read: int | None = None
+    written: int | None = None
+
+
 # The content is text, except where a picture is sent.
 Messages = list[dict[str, Any]]
 
@@ -66,6 +74,8 @@ class Client:
     batch = 64
     # Seconds to wait for the next part of an answer.
     patience = 60
+    # What makes the provider say how many tokens an answer used. Empty: it always does.
+    asks_tokens: ClassVar[dict[str, Any]] = {"stream_options": {"include_usage": True}}
 
     def __init__(self, http: httpx.Client, name: str, base_url: str, api_key: str) -> None:
         self._http = http
@@ -112,16 +122,29 @@ class Client:
             raise self._unreadable("a ranking") from error
         return [found.get(index, 0.0) for index in range(len(texts))]
 
-    def chat(self, model: str, messages: Messages, options: dict[str, float]) -> Iterator[str]:
-        """Yield the model's answer in pieces, as they arrive."""
+    def chat(
+        self,
+        model: str,
+        messages: Messages,
+        options: dict[str, float],
+        tokens: Tokens | None = None,
+    ) -> Iterator[str]:
+        """Yield the model's answer in pieces, as they arrive. Count its tokens, if asked to."""
         body = {"model": model, "messages": messages, "stream": True}
-        try:
-            yield from self._stream("/chat/completions", body | options)
-        except _NotAccepted:
-            if not options:
-                raise
-            # Many reasoning models refuse a temperature or a penalty instead of ignoring it.
-            yield from self._stream("/chat/completions", body)
+        asks = self.asks_tokens if tokens else {}
+        # Many reasoning models refuse a temperature or a penalty instead of ignoring it, and some
+        # servers refuse to be asked for the tokens.
+        extras: list[dict[str, Any]] = []
+        for extra in (options | asks, options, asks, {}):
+            if extra not in extras:
+                extras.append(extra)
+        for extra in extras:
+            try:
+                yield from self._stream("/chat/completions", body | extra, tokens)
+                return
+            except _NotAccepted:
+                if extra == extras[-1]:
+                    raise
 
     def look(self, model: str, instructions: str, text: str, picture: bytes) -> Iterator[str]:
         """Yield what a model writes about a JPEG picture, in pieces."""
@@ -156,6 +179,11 @@ class Client:
             raise self._stopped()
         return "".join(choice["delta"].get("content") or "" for choice in event["choices"])
 
+    def _usage(self, event: Any) -> dict[str, Any]:
+        """Return what one event of a streamed answer says about the tokens used so far."""
+        usage = event.get("usage") or {}
+        return {"read": usage.get("prompt_tokens"), "written": usage.get("completion_tokens")}
+
     def _embed_batch(self, model: str, texts: list[str], input_type: str) -> list[list[float]]:
         body = {"model": model, "input": texts, **self._embed_options(input_type)}
         answer = self._post("/embeddings", body)
@@ -171,7 +199,9 @@ class Client:
         except (KeyError, TypeError, AttributeError) as error:
             raise self._unreadable("vectors") from error
 
-    def _stream(self, path: str, body: dict[str, Any]) -> Iterator[str]:
+    def _stream(
+        self, path: str, body: dict[str, Any], tokens: Tokens | None = None
+    ) -> Iterator[str]:
         options: dict[str, Any] = {"headers": self._headers(), "json": body}
         try:
             with self._http.stream(
@@ -188,7 +218,11 @@ class Client:
                     if data == "[DONE]":
                         continue
                     try:
-                        yield self._piece(json.loads(data))
+                        event = json.loads(data)
+                        yield self._piece(event)
+                        for name, count in self._usage(event).items() if tokens else ():
+                            if isinstance(count, int):
+                                setattr(tokens, name, count)
                     except (ValueError, KeyError, TypeError, AttributeError) as error:
                         raise self._unreadable("an answer") from error
         except httpx.ReadTimeout as error:

@@ -1,0 +1,23 @@
+# 0057: Compared models answer from one search
+
+- **Status:** accepted
+- **Context:** A builder cannot tell from its name whether a model is good enough. RAGFlow shows the answers of up to three models next to each other. The answers are only comparable if everything else is the same, and one slow or failing model must not spoil the comparison.
+- **Decision:**
+  - The knowledge is searched once, with the assistant's settings and its own answer model. Two or three models then write their answers at the same time from the same passages and the same instructions.
+  - Each question stands alone. Nothing is saved, and nothing is sent to Langfuse. Only “Use this model” changes the assistant.
+  - The page shows how long each model took to answer, without the search, and how many tokens it read and wrote. The provider is asked for the tokens only here. If it refuses to be asked, it is asked again without that, before any setting of the assistant is left out.
+  - A test run can use another model too. There, the chosen model does everything that the assistant's own would do, also keywords and further searches. The assistant's own model still judges.
+  - Each run records its model. Any two runs can be shown next to each other, limited to tests that did not change.
+- **Why:**
+  - With the same passages, a difference comes from the model and not from the search.
+  - A test run answers another question: how would the assistant do with this model? So nothing is shared there.
+  - One judge for all runs makes their scores comparable, which [0022](0022-answer-model-judges-tests.md) named as a weakness.
+- **Rejected alternatives:**
+  - **A full answer for each model, as in the chat:** each model can word the search differently and get other passages, and it costs a search for each.
+  - **One request of the browser for each model:** needs a place to keep the passages between the requests.
+  - **Show the price:** most providers do not say it, and a table of prices would soon be wrong.
+- **Consequences:**
+  - The comparison has no follow-up questions, attached files, web search or thorough answers. The last two can be compared with test runs.
+  - Each question costs one answer of each model.
+  - After “Use this model”, the new model also judges, so later runs are judged differently from earlier ones.
+  - For models that think first, the tokens written include the thinking if the provider counts it that way.

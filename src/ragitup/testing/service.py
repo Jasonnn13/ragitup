@@ -84,6 +84,29 @@ def cost_of_run(db: Connection, assistant: Row, tests: int, thorough: bool) -> C
     )
 
 
+def model_of_run(db: Connection, tools: Tools, assistant: Row, chosen: str) -> str:
+    """Return the model that a run uses: a chosen one, or that of the assistant."""
+    if not chosen:
+        return answer_model(db, assistant)
+    providers.open_saved(db, tools.vault, tools.http).require("llm", chosen)
+    return chosen
+
+
+def pair_results(first: list[Row], second: list[Row]) -> list[tuple[Row, Row]]:
+    """Return the results of the same tests in two runs, different verdicts first.
+
+    A test that was changed or deleted since, or is new, cannot be compared.
+    """
+    others = {(item["test_id"], item["question"], item["expected"]): item for item in second}
+    pairs = [
+        (item, others[key])
+        for item in sorted(first, key=lambda item: item["id"])
+        if item["test_id"]
+        and (key := (item["test_id"], item["question"], item["expected"])) in others
+    ]
+    return sorted(pairs, key=lambda pair: pair[0]["correct"] == pair[1]["correct"])
+
+
 def check(db: Connection, tools: Tools, test: Row) -> Verdict:
     """Ask the assistant a test question and judge its answer. Nothing is saved."""
     assistant = assistants.get_assistant(db, test["assistant_id"])
@@ -97,7 +120,7 @@ def check(db: Connection, tools: Tools, test: Row) -> Verdict:
         tools.index,
         models,
         Trace(),
-        assistant,
+        assistant | {"llm": test["llm"] or assistant["llm"]},
         base_ids,
         [],
         test["question"],
@@ -107,6 +130,7 @@ def check(db: Connection, tools: Tools, test: Row) -> Verdict:
     given = next(piece for piece in pieces if isinstance(piece, Answer))
 
     text = keep_citations(given.text, 0)
+    # Always the assistant's own model, so that all answers are judged in the same way.
     messages = judge_messages(test["question"], test["expected"], text)
     reply = "".join(models.chat(answer_model(db, assistant), messages, {"temperature": 0}))
     correct, reason = read_verdict(reply)

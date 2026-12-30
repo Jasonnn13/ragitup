@@ -219,6 +219,7 @@ form + details, p + details, details + details, details + p { margin-top: 1rem; 
 .choices li { align-items: start; }
 .after-grid { margin-top: 1.5rem; }
 #runs .grid { margin-top: 2.25rem; }
+.run-model { max-width: 38rem; margin-bottom: 1.2rem; }
 .steps { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; counter-reset: step; }
 .steps li { display: flex; align-items: center; gap: 1.2rem; padding: 1.1rem 0; border-top: 1px solid var(--line); counter-increment: step; }
 .steps li::before { content: counter(step); display: grid; flex: none; place-items: center; width: 2.6rem; height: 2.6rem; border: 2px solid var(--accent); border-radius: 50%; font: 500 1.25rem/1 var(--serif); }
@@ -278,11 +279,21 @@ form + details, p + details, details + details, details + p { margin-top: 1rem; 
 .question small { display: block; font-weight: 400; }
 .chat-form { display: grid; grid-template-columns: minmax(0, 1fr) var(--margin); gap: 1rem 4rem; align-items: center; }
 
+/* Models that answer the same question stand side by side. */
+.models, .answers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: 1.2rem 2.5rem; align-items: start; }
+#compare { display: grid; gap: 1.2rem; margin-bottom: 2.75rem; }
+.compared { display: grid; gap: .8rem; min-width: 0; margin: 0; }
+.compared > * { margin: 0; }
+.compared h3 { font-size: 1.1rem; }
+.compared > .passage { font: 1.12rem/1.6 var(--serif); }
+.answers { margin-top: 1rem; }
+
 /* Tests: one row for each question, one column for each run. */
 .grid { width: 100%; border-collapse: collapse; }
 .grid th { font-weight: 400; text-align: left; }
 .grid thead th { padding: .6rem 0; color: var(--soft); font-size: .85rem; line-height: 1.35; vertical-align: bottom; }
 .grid thead th:not(:first-child), .grid td { width: 4rem; text-align: center; }
+.grid .short { display: block; width: 4rem; padding-inline: .15rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .grid thead a { color: inherit; text-decoration: none; }
 .grid thead a:hover { text-decoration: underline; }
 .grid tbody tr { border-top: 1px solid var(--line); }

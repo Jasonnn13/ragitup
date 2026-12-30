@@ -95,7 +95,8 @@ def test_public_content_opens_for_everyone(content: TestClient, outside: Outside
     ben = join(content, "Ben")
     for method, path in requests_about_content(content):
         if method == "GET":
-            status = ben.get(path, params=DEMO if "/preview" in path else {}).status_code
+            needed = DEMO if "/preview" in path else {"other": "1"} if "/runs/" in path else {}
+            status = ben.get(path, params=needed).status_code
             assert status in {200, 303}, path
     for path in ("/knowledge", "/assistants"):
         assert "Public, from ada" in ben.get(path).text

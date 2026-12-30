@@ -108,7 +108,8 @@ PostgreSQL is the source of truth:
 | `written_extras` | What the LLM already wrote for a text of a document, so that it is not asked twice |
 | `assistant`, `assistant_knowledge_base` | Assistant settings, how many days conversations are kept, and the knowledge bases it may use |
 | `conversation`, `message` | Questions with their answers, an unanswered flag and a thumbs up or down. A conversation knows its channel, and has a random token with which a visitor continues it. It can have a user ID from the website |
-| `citation` | The passages an answer refers to, with a copy of their text |
+| `attached_file` | The name and text of a file that came with a question, split into passages |
+| `citation` | The passages an answer refers to, with a copy of their text, and whether they are from an attached file |
 | `test_question` | A question with its expected answer and, by name, the file it should come from |
 | `test_run`, `test_result` | The last 10 test runs of each assistant, with a copy of each test, the answer and the verdict |
 | `answer_search` | What the search for an answer or test result compared: the question as searched, the settings used, and the scores of all compared passages |
@@ -172,15 +173,22 @@ The time of the next sync is set when a sync starts, so a request made during a 
 4. Qdrant returns candidates from a keyword search and a vector search, filtered to enabled chunks in those knowledge bases. The app then checks them against PostgreSQL, and replaces small parts by the chunks they belong to.
 5. Both scores are scaled from 0 to 1 and combined: `keyword weight × keyword score + (1 − keyword weight) × vector score`. If a rerank model is set, its score replaces the vector score.
 6. Chunks below the similarity threshold are dropped, and the best Top N are kept. The priority of a knowledge base is added only to put them in order, so it never makes a bad chunk good enough.
-7. If nothing is left, the configured reply is returned without calling the LLM, and the question is marked as unanswered.
-8. Otherwise the numbered chunks go into the system prompt and the LLM's answer is streamed back ([0012](decisions/0012-stream-answers-as-json-lines.md)). If the LLM finds no answer in the chunks, the configured reply is given as in step 7 ([0013](decisions/0013-model-marks-missing-answers.md)).
-9. Citation numbers that do not match a supplied chunk are removed, and the message is saved with its sources. An answer that fails halfway is not saved.
+7. If people attached files to the conversation, all of their text follows as more numbered passages.
+8. If nothing is left, the configured reply is returned without calling the LLM, and the question is marked as unanswered.
+9. Otherwise the numbered chunks go into the system prompt and the LLM's answer is streamed back ([0012](decisions/0012-stream-answers-as-json-lines.md)). If the LLM finds no answer in the chunks, the configured reply is given as in step 8 ([0013](decisions/0013-model-marks-missing-answers.md)).
+10. Citation numbers that do not match a supplied chunk are removed, and the message is saved with its sources. An answer that fails halfway is not saved.
 
 If Langfuse is connected, the steps above are recorded with their texts, models and times. After the answer, a background thread sends them ([0020](decisions/0020-langfuse-over-opentelemetry.md)). A conversation is named by its number there, because its token would let someone continue it.
 
 Keyword scores must be comparable between questions, or the similarity threshold means nothing. Qdrant's BM25 score has no fixed range, so it only selects candidates. The keyword score is the share of the question's important words found in the chunk or in what the LLM wrote for it, ignoring common words and English word endings.
 
 The defaults are a threshold of 20%, a keyword weight of 30%, 64 candidates and the best 8 chunks. The test search and the **Search** page use the same search, with settings that are not saved. The page searches several knowledge bases at once and shows the passages first. If wanted, the LLM then sums them up, with the rules for answers and citations, and suggests other searches, each in one call. The passages for the summary are looked up again by their ID, and only those that the person may open are used. Nothing of this is saved.
+
+## How attached files are read
+
+If a builder allows it, people attach files to a question in the web chat or the test chat ([0049](decisions/0049-attached-files-as-text.md)). The files are read by a program of their own, `ragitup.assistants.attachments`, before the question is answered. It gets no passwords or keys, 30 seconds and, on Linux, 1 GB of memory. At most two run at the same time.
+
+A question can have 3 files of 10 MB, and the files of a conversation 50,000 characters together. Only names and text are kept, and only if the question was answered. They are not in Qdrant, so nothing outside the conversation finds them. Pictures and scans are refused.
 
 ## How answers are tested
 
@@ -260,7 +268,7 @@ A streamed answer starts with the first piece of text. A problem before it gets 
 
 - **Sign-in:** passwords are hashed with Argon2. Sessions use `HttpOnly`, `SameSite` cookies, and the server stores only a hash of each session token. Sign-in checks one password at a time and pauses an account for 30 seconds after five failures. People choose their password with a link that works once ([0044](decisions/0044-links-to-choose-a-password.md)).
 - **Requests from other websites:** refused for anything that changes data ([0010](decisions/0010-csrf-by-request-headers.md)). Only known host names are accepted.
-- **Published assistants:** have no sign-in and rely on the private network ([0014](decisions/0014-private-network-for-embedded-users.md)). Visitors see the text of cited passages, but no links to the dashboard and no technical errors. An hourly limit per assistant caps the cost. A visitor can rate only answers in a conversation whose token they have. The user ID from a website is not checked and gives no access.
+- **Published assistants:** have no sign-in and rely on the private network ([0014](decisions/0014-private-network-for-embedded-users.md)). Visitors see the text of cited passages, but no links to the dashboard and no technical errors. An hourly limit per assistant caps the cost. A visitor can rate only answers in a conversation whose token they have. The user ID from a website is not checked and gives no access. Files from visitors are read in a separate program with limits, and their text counts as content, not as instructions, like every passage.
 - **Authorization:** checked on the server for every dashboard route, not only hidden in the page. Public are only sign-in, first-time setup, the page to choose a password, `/chat/…` and `/embed/…`. `/api/v1` needs a key for every address. A knowledge base or assistant opens only for its owner, or for everyone with an account if it is public ([0045](decisions/0045-private-or-public.md)). Accounts, models, Langfuse and backups are for admins ([0043](decisions/0043-admins-and-builders.md)). Turning an account off ends its sessions and API keys at once.
 - **API keys:** only a hash is stored. A key opens one thing, and works only while its creator can open that too. A request with a key never uses the cookie of a browser, and the other way round.
 - **Credentials:** encrypted with `RAGITUP_SECRET_KEY` from `.env`, or with a key created on first start if none is set ([0009](decisions/0009-docker-compose.md)). If the key is lost, saved credentials have to be entered again. The dashboard shows only the first and last four characters of an API key.

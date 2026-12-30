@@ -334,9 +334,9 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Files in the chat**
 
-- [ ] Visitors attach files with text to a question, if the builder turns it on. Off by default
-- [ ] The files count only for that conversation. They never become knowledge, and are deleted with the conversation
-- [ ] Limits on number, size and reading time, so that a visitor cannot keep the app busy
+- [x] Visitors attach files with text to a question, if the builder turns it on. Off by default ([0049](decisions/0049-attached-files-as-text.md))
+- [x] The files count only for that conversation. They never become knowledge, and are deleted with the conversation
+- [x] Limits on number, size and reading time, so that a visitor cannot keep the app busy
 
 **Web search**
 
@@ -370,6 +370,7 @@ Not scheduled. An item moves into a phase only by agreement. The full list of se
 - **Voice:** asking by voice, and answers read aloud, with speech models from a provider
 - **Web search:** other services than Tavily
 - **Chat window:** its own words in other languages
+- **Files in the chat:** longer files, of which only the fitting passages are used, and files in Discord, Telegram and the API
 - **Chat apps:** only chosen people or groups may ask a Telegram bot, WhatsApp, Lark, DingTalk, WeCom and QQ
 - **Knowledge:** a page with all files, tags, metadata with filters, own patterns for headings, the first passage as context for all others
 - **People:** several teams, a role that can only ask and search, sign-in through a company account

@@ -28,7 +28,7 @@ async function ask(exchange) {
   let started = false;
   for await (const line of readLines(response)) {
     if (line.error) throw new Error(line.error);
-    if (line.text) {
+    if (line.text && !("whole" in form.dataset)) {
       if (!started) answer.textContent = "";
       answer.classList.remove("soft");
       started = true;

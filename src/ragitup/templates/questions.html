@@ -15,7 +15,7 @@
       <li>
         <div class="what">
           <h3><a href="/assistants/{{ assistant.id }}?conversation={{ item.token }}">{{ item.question | truncate(200) }}</a></h3>
-          <p class="soft">{{ item.asked }} UTC, {{ channels[item.channel] }}</p>
+          <p class="soft">{{ item.asked }} UTC, {{ channels[item.channel] }}{% if item.visitor %}, user “{{ item.visitor }}”{% endif %}</p>
         </div>
         {% if item.unanswered %}<span class="state problem">Unanswered</span>{% endif %}
         {% if item.rating %}<span class="state {{ "good" if item.rating == 1 else "problem" }}">{{ "Liked" if item.rating == 1 else "Disliked" }}</span>{% endif %}

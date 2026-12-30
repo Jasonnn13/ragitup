@@ -145,11 +145,13 @@ def ask(
     conversation_id: int | None,
     question: str,
     history: list[prompts.Turn] | None = None,
+    visitor: str = "",
 ) -> Iterator[str | Row]:
     """Answer and save a question. Yield pieces of the answer, then the saved message.
 
     Started is the generation of the data from before the conversation was looked up.
     History replaces the saved conversation, for programs that send it with each question.
+    Visitor is a label for whoever asks. It is saved with a new conversation.
     """
     question = question.strip()
     if not question or len(question) > MAX_QUESTION:
@@ -196,6 +198,7 @@ def ask(
                         conversation_id,
                         question,
                         piece,
+                        visitor,
                     )
                     message = store.get_message(db, message_id)
                     whole.output = piece.text

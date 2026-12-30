@@ -25,15 +25,30 @@ logger = logging.getLogger(__name__)
 
 THEMES = {"auto": "Same as the visitor's device", "light": "Light", "dark": "Dark"}
 POSITIONS = {"right": "Bottom right", "left": "Bottom left"}
+MAX_VISITOR = 255
+# What the WCAG guidelines ask for normal text.
+READABLE_CONTRAST = 4.5
+_LINK = re.compile(r"https?://[^\s/][^\s]*")
 _SITE = re.compile(r"https?://(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)*(:\d{1,5})?")
 
 
 class LookForm(BaseModel):
+    """The fields as text. An unchecked box is empty, like everything a browser leaves out."""
+
+    title: str = ""
     color: str = ""
     theme: str = ""
     position: str = ""
     subtitle: str = ""
     footer: str = ""
+    footer_link: str = ""
+    hide_picture: str = ""
+    whole_answers: str = ""
+    own_colors: str = ""
+    background: str = "#faf9f5"
+    text_color: str = "#1f1e1b"
+    header_color: str = "#ebe6da"
+    footer_color: str = "#ebe6da"
     allowed_sites: str = ""
     hourly_limit: str = ""
 
@@ -77,28 +92,52 @@ def save_look(db: Connection, assistant_id: int, form: LookForm) -> None:
     )
 
 
-def checked_look(form: LookForm) -> dict[str, str]:
-    if not re.fullmatch(r"#[0-9a-fA-F]{6}", form.color):
-        raise FormError("Choose a color.")
+def checked_look(form: LookForm) -> Row:
+    look: Row = {
+        "theme": form.theme,
+        "position": form.position,
+        "hide_picture": bool(form.hide_picture),
+        "whole_answers": bool(form.whole_answers),
+        "own_colors": bool(form.own_colors),
+    }
+    for name in ("color", "background", "text_color", "header_color", "footer_color"):
+        look[name] = getattr(form, name)
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", look[name]):
+            raise FormError("Choose a color.")
     if form.theme not in THEMES or form.position not in POSITIONS:
         raise FormError("Choose a theme and a position from the list.")
-    look = {"color": form.color, "theme": form.theme, "position": form.position}
-    for name, label in (("subtitle", "Subtitle"), ("footer", "Footer")):
-        look[name] = str(getattr(form, name)).strip()
-        if len(look[name]) > 200:
-            raise FormError(f"{label} can have at most 200 characters.")
+    for name, label, limit in (
+        ("title", "Title", 100),
+        ("subtitle", "Subtitle", 200),
+        ("footer", "Footer", 200),
+        ("footer_link", "Link of the footer", 500),
+    ):
+        look[name] = getattr(form, name).strip()
+        if len(look[name]) > limit:
+            raise FormError(f"{label} can have at most {limit} characters.")
+    if look["footer_link"] and not _LINK.fullmatch(look["footer_link"]):
+        raise FormError("The link of the footer must look like this: https://example.com/help")
     return look
 
 
 def text_color(background: str) -> str:
-    """Return black or white, whichever is easier to read on this color (WCAG contrast)."""
-    channels = [int(background[index : index + 2], 16) / 255 for index in (1, 3, 5)]
+    """Return black or white, whichever is easier to read on this color."""
+    return max("#000000", "#ffffff", key=lambda text: contrast(text, background))
+
+
+def contrast(one: str, other: str) -> float:
+    """Return how different two colors are, from 1 to 21, as WCAG measures it."""
+    dark, light = sorted((_luminance(one), _luminance(other)))
+    return (light + 0.05) / (dark + 0.05)
+
+
+def _luminance(color: str) -> float:
+    channels = [int(color[index : index + 2], 16) / 255 for index in (1, 3, 5)]
     red, green, blue = (
         value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
         for value in channels
     )
-    luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue
-    return "#000000" if luminance > 0.179 else "#ffffff"
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
 
 
 def ask(
@@ -110,12 +149,22 @@ def ask(
     channel: str,
     conversation_id: int | None,
     question: str,
+    visitor: str = "",
 ) -> Iterator[str | Row]:
     """Answer a question from outside the dashboard, if the assistant is published."""
     publication, assistant = _published(db, assistant_id)
     if not limit.take(assistant_id, publication["hourly_limit"]):
         raise FormError("Too many questions were asked. Try again later.")
-    yield from assistants.ask(db, tools, started, assistant, channel, conversation_id, question)
+    yield from assistants.ask(
+        db,
+        tools,
+        started,
+        assistant,
+        channel,
+        conversation_id,
+        question,
+        visitor=visitor.strip()[:MAX_VISITOR],
+    )
 
 
 def _published(db: Connection, assistant_id: int) -> tuple[Row, Row]:

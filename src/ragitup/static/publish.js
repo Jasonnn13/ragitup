@@ -4,6 +4,8 @@ const preview = document.querySelector("#preview");
 let wait;
 
 function update() {
+  // Such as a link that is only half written.
+  if (!look.checkValidity()) return;
   const chosen = new FormData(look);
   chosen.delete("allowed_sites");
   chosen.delete("hourly_limit");

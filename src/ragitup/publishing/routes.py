@@ -30,7 +30,7 @@ def get_published(db: Db, public_id: str) -> Row:
     return publication
 
 
-def get_preview(look: Annotated[LookForm, Query()]) -> dict[str, str]:
+def get_preview(look: Annotated[LookForm, Query()]) -> Row:
     try:
         return service.checked_look(look)
     except FormError as error:
@@ -38,7 +38,7 @@ def get_preview(look: Annotated[LookForm, Query()]) -> dict[str, str]:
 
 
 Published = Annotated[Row, Depends(get_published)]
-Preview = Annotated[dict[str, str], Depends(get_preview)]
+Preview = Annotated[Row, Depends(get_preview)]
 
 
 @public.get("/embed/{public_id}.js")
@@ -69,6 +69,7 @@ def answer(
     publication: Published,
     question: Annotated[str, Form()] = "",
     conversation: Annotated[str, Form()] = "",
+    user: Annotated[str, Form()] = "",
 ) -> Response:
     assistant_id = publication["assistant_id"]
     started = generation(db)
@@ -88,6 +89,7 @@ def answer(
             "web",
             conversation_id,
             question,
+            user,
         ),
         public=True,
     )
@@ -183,10 +185,10 @@ def _assistant(db: Connection, publication: Row) -> Row:
     return assistant
 
 
-def _widget(request: Request, assistant: Row, look: Row | dict[str, str], path: str) -> Response:
+def _widget(request: Request, assistant: Row, look: Row, path: str) -> Response:
     config = {
         "url": str(request.base_url).rstrip("/") + path,
-        "name": assistant["name"],
+        "name": look["title"] or assistant["name"],
         "color": look["color"],
         "textColor": service.text_color(look["color"]),
         "position": look["position"],
@@ -198,7 +200,7 @@ def _widget(request: Request, assistant: Row, look: Row | dict[str, str], path: 
 def _public_chat(
     request: Request,
     assistant: Row,
-    look: Row | dict[str, str],
+    look: Row,
     action: str,
     framed_by: str | None = None,
     preview: bool = False,
@@ -206,7 +208,7 @@ def _public_chat(
     context = {
         "assistant": assistant,
         "look": look,
-        "text_color": service.text_color(look["color"]),
+        "text_on": service.text_color,
         "action": action,
         "embedded": framed_by is not None,
         "preview": preview,
@@ -228,6 +230,9 @@ def _publish_page(request: Request, db: Connection, assistant: Row, **context: A
         "positions": service.POSITIONS,
         "link": f"{address}chat/{publication['public_id']}",
         "snippet": f'<script src="{address}embed/{publication["public_id"]}.js" defer></script>',
+        "hard_to_read": publication["own_colors"]
+        and service.contrast(publication["background"], publication["text_color"])
+        < service.READABLE_CONTRAST,
         "only_here": request.url.hostname in {"localhost", "127.0.0.1"},
         "chat_apps": CHAT_APPS,
         # The status of each bot that the assistant has.

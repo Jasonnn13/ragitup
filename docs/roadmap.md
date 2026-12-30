@@ -263,10 +263,6 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 - [ ] Google Drive
 - [ ] Slack
 
-**Audio**
-
-- [ ] Turn recordings into text with a speech model from a provider
-
 **Exit criteria**
 
 - One prepared file of each new type gives the expected passages.
@@ -287,6 +283,7 @@ Their tasks and exit criteria are agreed when they start.
 Not scheduled. An item moves into a phase only by agreement. The full list of settings is in [IDEA.md](../IDEA.md#settings).
 
 - **Models:** Azure OpenAI, Amazon Bedrock, vision, speech and decision models, comparing two models side by side
+- **Files:** recordings, turned into text with a speech model from a provider
 - **Data sources:** properties of Notion database entries, databases and the other RAGFlow sources
 - **Chat apps:** WhatsApp, Lark, DingTalk, WeCom and QQ
 - **Knowledge:** a page with all files, tags, metadata with filters, own patterns for headings, the first passage as context for all others

@@ -57,7 +57,8 @@ def list_uses(db: Connection, connection_id: int, account_id: int) -> list[str]:
         (
             "assistant",
             "assistant",
-            "llm LIKE %(prefix)s OR rerank_model LIKE %(prefix)s OR filter_model LIKE %(prefix)s",
+            "llm LIKE %(prefix)s OR rerank_model LIKE %(prefix)s OR filter_model LIKE %(prefix)s"
+            " OR picture_model LIKE %(prefix)s",
         ),
     ):
         rows = db.execute(

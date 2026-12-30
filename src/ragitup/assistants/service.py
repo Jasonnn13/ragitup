@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from ragitup.assistants import prompts, store
 from ragitup.assistants.answering import Answer, Web, answer, parse_variables
 from ragitup.assistants.attachments import Upload, check_length, read_files
+from ragitup.assistants.looking import look_at, picture_model
 from ragitup.assistants.thorough import Searching
 from ragitup.db import Connection, Row
 from ragitup.forms import (
@@ -88,6 +89,7 @@ class AssistantForm(BaseModel):
     max_searches: str = ""
     thorough_prompt: str = ""
     filter_model: str = ""
+    picture_model: str = ""
 
 
 NEW = AssistantForm(
@@ -157,6 +159,7 @@ def save(
         ("llm", "llm"),
         ("rerank_model", "rerank"),
         ("filter_model", "llm"),
+        ("picture_model", "picture"),
     ):
         model = str(values[field])
         # A saved model is not checked again, so other settings can be saved while offline.
@@ -200,7 +203,8 @@ def ask(
     Started is the generation of the data from before the conversation was looked up.
     History replaces the saved conversation, for programs that send it with each question.
     Visitor is a label for whoever asks. It is saved with a new conversation.
-    Uploads are files attached to this question. The whole conversation uses their text.
+    Uploads are files attached to this question. The whole conversation uses their text,
+    and what a model writes about their pictures.
     """
     question = question.strip()
     if not question or len(question) > MAX_QUESTION:
@@ -213,11 +217,11 @@ def ask(
         raise FormError("This assistant does not accept files.")
     if thorough and not assistant["allow_thorough"]:
         raise FormError("This assistant gives only quick answers. Reload the page.")
-    new_files = read_files(uploads)
+    looks_with = picture_model(db, assistant)
+    new_files = read_files(uploads, with_pictures=bool(looks_with))
     files = store.list_attached_files(db, conversation_id) if conversation_id else []
-    files += new_files
     if new_files:
-        check_length(files)
+        check_length(files + new_files)
     web = None
     if search_web:
         if not assistant["searches_web"]:
@@ -242,18 +246,26 @@ def ask(
     langfuse = get_settings(db)
     try:
         with trace.step(assistant["name"], "chain", question) as whole:
+            models = RecordedModels(db, tools.vault, tools.http, trace)
+            seen = {
+                number: look_at(models, looks_with, file, question)
+                for number, file in enumerate(new_files)
+                if file.picture
+            }
+            new_files = [seen.get(number, file) for number, file in enumerate(new_files)]
             pieces = answer(
                 db,
                 tools.index,
-                RecordedModels(db, tools.vault, tools.http, trace),
+                models,
                 trace,
                 assistant,
                 store.assigned_knowledge(db, assistant["id"]),
                 history[-MAX_HISTORY:],
                 question,
-                files,
+                files + new_files,
                 web,
                 thorough,
+                [text for file in seen.values() for text in file.passages],
             )
             # Closing ends every step before the trace is sent.
             with closing(pieces):
@@ -311,6 +323,7 @@ def _checked(form: AssistantForm) -> dict[str, store.Value]:
         "allow_thorough": bool(form.allow_thorough),
         "max_searches": whole_number("Most searches", form.max_searches, *SEARCHES),
         "filter_model": form.filter_model.strip(),
+        "picture_model": form.picture_model.strip(),
         "find_keywords": bool(form.find_keywords),
         "languages": valid_languages(form.languages, MAX_LANGUAGES),
         "threshold": int(form.threshold),

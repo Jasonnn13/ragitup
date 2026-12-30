@@ -40,10 +40,12 @@ def list_assistants(db: Connection, account_id: int) -> list[Row]:
 
 
 def get_assistant(db: Connection, assistant_id: int) -> Row | None:
-    """Return an assistant with its owner's name, and whether it is published and has the web."""
+    """Return an assistant with its owner's name, whether it is published and what it can use."""
     row: Row | None = db.execute(
         "SELECT assistant.*, username AS owner, coalesce(published, false) AS published,"
-        " allow_web AND EXISTS (SELECT 1 FROM tavily) AS searches_web"
+        " allow_web AND EXISTS (SELECT 1 FROM tavily) AS searches_web,"
+        " allow_files AND (picture_model <> ''"
+        " OR EXISTS (SELECT 1 FROM default_model WHERE type = 'picture')) AS reads_pictures"
         " FROM assistant JOIN account ON account.id = owner_id"
         " LEFT JOIN publication ON assistant_id = assistant.id WHERE assistant.id = %s",
         (assistant_id,),

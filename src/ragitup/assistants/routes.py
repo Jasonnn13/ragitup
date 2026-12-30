@@ -322,9 +322,9 @@ def _settings_page(
         "defaults": {name: model_label(db, model) for name, model in defaults.items()},
         "chosen": {
             name: model_label(db, getattr(form, name))
-            for name in ("llm", "rerank_model", "filter_model")
+            for name in ("llm", "rerank_model", "filter_model", "picture_model")
         },
-        "models": {"llm": [], "rerank": []},
+        "models": {"llm": [], "rerank": [], "picture": []},
         "web_connected": get_key(db) is not None,
         "searches": service.SEARCHES,
     }

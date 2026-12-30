@@ -68,6 +68,13 @@
       <small id="multi-help">Completes questions such as “And for managers?” before searching. Uses the answer model once more per follow-up.</small>
       <label class="check"><input type="checkbox" name="allow_files" aria-describedby="files-help" {% if form.allow_files %}checked{% endif %}> Let people attach files to a question</label>
       <small id="files-help">In the web chat and the test chat. Up to {{ attachments.MAX_FILES }} files of {{ attachments.MAX_FILE_BYTES // 1024**2 }} MB at once, and {{ "{:,}".format(attachments.MAX_CHARACTERS) }} characters in a conversation. Their text is sent to the answer model with every question of the conversation, so long files cost more. They never become knowledge, and are deleted with the conversation.</small>
+      <label>Picture model
+        <select name="picture_model" aria-describedby="picture-help">
+          <option value="">Default: {{ defaults.picture or "none, so no pictures" }}</option>
+          {{ model_options(models.picture, form.picture_model, chosen.picture_model) }}
+        </select>
+        <small id="picture-help">With one, people can attach pictures too, if you let them attach files. It describes each picture once. The answer model reads the description, and the picture itself is not kept.</small>
+      </label>
       <label class="check"><input type="checkbox" name="allow_web" aria-describedby="web-help" {% if form.allow_web %}checked{% endif %}> Let people search the web too</label>
       <small id="web-help">Adds a globe to the web chat and the test chat, with which people choose the web for a question. Only their question is sent to the search service Tavily, for one credit each. Web pages can be wrong, so their sources are marked.{% if not web_connected %} <strong>An admin has to connect Tavily on the Models page first.</strong>{% endif %}</small>
 

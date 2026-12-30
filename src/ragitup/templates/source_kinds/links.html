@@ -1,0 +1,12 @@
+<label>Address of the first page
+  <input name="address" type="url" value="{{ form.address }}" maxlength="2000" placeholder="https://www.example.com/" aria-describedby="address-help" required>
+  <small id="address-help">RagItUp starts here and follows the links to other pages of the same website.</small>
+</label>
+<label>Only addresses that begin with
+  <input name="scope" type="url" value="{{ form.scope }}" maxlength="2000" placeholder="https://www.example.com/help/" aria-describedby="scope-help">
+  <small id="scope-help">Leave this empty to read the whole website. The first page may be outside of this part.</small>
+</label>
+<label>Pages to read at most
+  <input name="page_limit" type="number" value="{{ form.page_limit }}" min="1" max="2000" aria-describedby="limit-help" required>
+  <small id="limit-help">Pages near the first one come first. If the limit is reached, the rest is left out.</small>
+</label>

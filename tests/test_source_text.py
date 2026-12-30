@@ -2,7 +2,7 @@ import pytest
 
 from ragitup.knowledge.webpage import decode_html, read_html
 from ragitup.sources.notion import plain_text
-from ragitup.sources.sitemap import website
+from ragitup.sources.website import website
 
 
 def test_only_the_main_part_of_a_web_page_is_read() -> None:
@@ -22,6 +22,21 @@ def test_only_the_main_part_of_a_web_page_is_read() -> None:
     assert content.text == (
         "Leave\nEveryone has 25 days, every year.\nAsk first.\nBonn\t3 days\none\ntwo"
     )
+
+
+def test_only_links_of_a_usual_length_and_number_are_kept() -> None:
+    long, short = f'<base href="/{"x" * 3000}"><a href="/{"x" * 3000}">', '<a href="/a">' * 20_000
+    page = read_html(long + short)
+    assert page.base == ""
+    assert page.links == ["/a"] * 10_000
+
+
+def test_links_are_found_in_menus_too() -> None:
+    page = read_html(
+        """<base href="/docs/"><nav><a href="a">A</a></nav><main><a href=" b?x=1&amp;y=2 ">B</a>
+        <a name="top">Top</a><a rel="nofollow" href="/login">Sign in</a></main>"""
+    )
+    assert (page.base, page.links) == ("/docs/", ["a", " b?x=1&y=2 "])
 
 
 @pytest.mark.parametrize(

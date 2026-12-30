@@ -75,11 +75,11 @@
   <button class="quiet">Find</button>
 </form>
 {% if document.source_id %}
-<p>This page comes from a <a href="/sources/{{ document.source_id }}">data source</a>. <a href="{{ document.url }}" target="_blank" rel="noreferrer">Open the original</a></p>
+<p>This {{ 'page' if document.kind == 'txt' else 'file' }} comes from a <a href="/sources/{{ document.source_id }}">data source</a>. {% if document.url %}<a href="{{ document.url }}" target="_blank" rel="noreferrer">Open the original</a>{% endif %}</p>
 {% endif %}
 <section>
   <h2>This file</h2>
-  <p>Processing it again replaces passages you edited, added or turned off by hand.{% if document.source_id %} The same happens when the page changes at its source.{% endif %}{% if writes %} The answer model gets one request for each passage that it has not written anything for yet.{% endif %}</p>
+  <p>Processing it again replaces passages you edited, added or turned off by hand.{% if document.source_id %} The same happens when it changes at its source.{% endif %}{% if writes %} The answer model gets one request for each passage that it has not written anything for yet.{% endif %}</p>
   <form method="post" action="/documents/{{ document.id }}/process"><button class="quiet">Process again</button></form>
   {% if document.kind == "pdf" %}
   <form method="post" action="/documents/{{ document.id }}/pages" class="stack">

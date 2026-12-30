@@ -249,23 +249,20 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Scans and images**
 
-- [ ] Read the text in scanned PDFs, photos and screenshots on the machine, without a provider
+- [X] Read the text in scanned PDFs, photos and screenshots on the machine, without a provider ([0036](decisions/0036-rapidocr-for-scans.md))
 
 **More websites and Notion files**
 
-- [ ] Websites without a sitemap, by following links up to a limit
-- [ ] Files attached to Notion pages
+- [X] Websites without a sitemap, by following links up to a limit ([0037](decisions/0037-follow-links-of-one-website.md))
+- [X] Files attached to Notion pages ([0038](decisions/0038-notion-files-as-documents.md))
 
 **More sources**
 
-- [ ] GitHub
-- [ ] Email inbox (IMAP)
-- [ ] Google Drive
-- [ ] Slack
-
-**Audio**
-
-- [ ] Turn recordings into text with a speech model from a provider
+- [X] Documents in GitHub repositories ([0039](decisions/0039-documents-from-github.md))
+- [X] A folder of a mailbox, over IMAP ([0040](decisions/0040-emails-over-imap.md))
+- [X] A Google Drive folder ([0041](decisions/0041-google-drive-with-a-service-account.md))
+- [X] Slack channels ([0042](decisions/0042-slack-by-channel-and-day.md))
+- [ ] Try email, Google Drive and Slack with real accounts. The tests use stand-ins
 
 **Exit criteria**
 
@@ -287,7 +284,8 @@ Their tasks and exit criteria are agreed when they start.
 Not scheduled. An item moves into a phase only by agreement. The full list of settings is in [IDEA.md](../IDEA.md#settings).
 
 - **Models:** Azure OpenAI, Amazon Bedrock, vision, speech and decision models, comparing two models side by side
-- **Data sources:** properties of Notion database entries, databases and the other RAGFlow sources
+- **Files:** recordings, turned into text with a speech model from a provider
+- **Data sources:** code, issues and wikis on GitHub, files in Slack, Microsoft 365 mailboxes, properties of Notion database entries, databases and the other RAGFlow sources
 - **Chat apps:** WhatsApp, Lark, DingTalk, WeCom and QQ
 - **Knowledge:** a page with all files, tags, metadata with filters, own patterns for headings, the first passage as context for all others
 - **Other:** ready-made Docker image

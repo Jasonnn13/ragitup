@@ -1,0 +1,8 @@
+<label>Address of the repository or folder
+  <input name="address" type="url" value="{{ form.address }}" maxlength="2000" placeholder="https://github.com/name/repository" aria-describedby="address-help" required>
+  <small id="address-help">Open the repository on GitHub, go to a folder if you want only that one, and copy the address from your browser.</small>
+</label>
+<label>{{ "New token" if source and source.token_encrypted else "Token" }}
+  <input name="token" type="password" autocomplete="off" aria-describedby="token-help">
+  <small id="token-help">{% if source and source.token_encrypted %}A token is saved. Enter another one only to replace it.{% else %}Needed for private repositories, and for more than about 50 files. Stored encrypted.{% endif %}</small>
+</label>

@@ -1,8 +1,7 @@
 import time
-from collections.abc import Callable
-from urllib.parse import urlsplit
-
-from pydantic import BaseModel
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
+from dataclasses import replace
 
 from ragitup.crypto import DecryptError
 from ragitup.db import Connection, Row
@@ -11,11 +10,10 @@ from ragitup.knowledge import store as knowledge
 from ragitup.knowledge.service import Tools, remove_files
 from ragitup.sources import store
 from ragitup.sources.download import Downloader
-from ragitup.sources.notion import Notion
-from ragitup.sources.origin import MAX_PAGES, Origin, SourceError
-from ragitup.sources.sitemap import Sitemap, website
+from ragitup.sources.kinds import KINDS, Access, SourceForm, default_name
+from ragitup.sources.mailbox import Mailbox
+from ragitup.sources.origin import Origin, SourceError
 
-KINDS = {"sitemap": "Website", "notion": "Notion"}
 INTERVALS = {
     0: "Only on request",
     1: "Every hour",
@@ -25,17 +23,7 @@ INTERVALS = {
 }
 
 
-class SourceForm(BaseModel):
-    name: str = ""
-    address: str = ""
-    scope: str = ""
-    token: str = ""
-    interval_hours: str = ""
-    auto_process: str = ""
-    remove_deleted: str = ""
-
-
-NEW = SourceForm(interval_hours="24", auto_process="on", remove_deleted="on")
+NEW = SourceForm(page_limit="200", interval_hours="24", auto_process="on", remove_deleted="on")
 
 
 def form_of(source: Row) -> SourceForm:
@@ -43,6 +31,8 @@ def form_of(source: Row) -> SourceForm:
         name=source["name"],
         address=source["address"],
         scope=source["scope"],
+        account=source["account"],
+        page_limit=str(source["page_limit"]),
         interval_hours=str(source["interval_hours"]),
         auto_process="on" if source["auto_process"] else "",
         remove_deleted="on" if source["remove_deleted"] else "",
@@ -52,8 +42,8 @@ def form_of(source: Row) -> SourceForm:
 def try_connection(tools: Tools, form: SourceForm, saved: Row) -> str:
     """Try the settings in the form, and describe what was found."""
     kind = saved["kind"]
-    address, scope, token = _connection(tools, kind, form, saved)
-    return _describe(open_origin(tools, kind, address, scope, token, _do_not_wait))
+    with open_origin(tools, kind, _access(tools, kind, form, saved), _do_not_wait) as origin:
+        return origin.test()
 
 
 def save_source(
@@ -68,27 +58,30 @@ def save_source(
     if form.interval_hours not in {str(hours) for hours in INTERVALS}:
         raise FormError("Choose how often to look for changes.")
     interval = int(form.interval_hours)
-    address, scope, token = _connection(tools, kind, form, saved)
-    default_name = (urlsplit(address).hostname or "Website") if address else "Notion"
-    name = valid_name(form.name.strip() or default_name[:100])
+    access = _access(tools, kind, form, saved)
+    name = valid_name(form.name.strip() or default_name(kind, access)[:100])
     now = int(time.time())
     next_sync_at: int | None = now
     unchanged = (
         saved is not None
         and not form.token.strip()
-        and (address, scope) == (saved["address"], saved["scope"])
+        and (access.address, access.scope, access.page_limit, access.account)
+        == (saved["address"], saved["scope"], saved["page_limit"], saved["account"])
     )
     if saved is None or not unchanged:
-        _describe(open_origin(tools, kind, address, scope, token, _do_not_wait))
+        with open_origin(tools, kind, access, _do_not_wait) as origin:
+            origin.test()
     elif interval != saved["interval_hours"]:
         next_sync_at = now + interval * 3600 if interval else None
     else:
         next_sync_at = saved["next_sync_at"]
     settings: dict[str, object] = {
         "name": name,
-        "address": address,
-        "scope": scope,
-        "token_encrypted": tools.vault.encrypt(token) if token else None,
+        "address": access.address,
+        "scope": access.scope,
+        "account": access.account,
+        "token_encrypted": tools.vault.encrypt(access.token) if access.token else None,
+        "page_limit": access.page_limit,
         "interval_hours": interval,
         "auto_process": bool(form.auto_process),
         "remove_deleted": bool(form.remove_deleted),
@@ -108,42 +101,41 @@ def delete_source(db: Connection, tools: Tools, source: Row) -> None:
     remove_files(tools, store.delete_source(db, source["id"]))
 
 
-def open_saved(tools: Tools, source: Row, pause: Callable[[float], None]) -> Origin:
+def open_saved(
+    tools: Tools, source: Row, pause: Callable[[float], None]
+) -> AbstractContextManager[Origin]:
     token = _saved_token(tools, source)
-    return open_origin(tools, source["kind"], source["address"], source["scope"], token, pause)
+    access = Access(
+        source["address"], source["scope"], token, source["page_limit"], source["account"]
+    )
+    return open_origin(tools, source["kind"], access, pause)
 
 
+@contextmanager
 def open_origin(
-    tools: Tools,
-    kind: str,
-    address: str,
-    scope: str,
-    token: str,
-    pause: Callable[[float], None],
-) -> Origin:
-    downloader = Downloader(tools.http, pause)
-    if kind == "notion":
-        return Notion(downloader, token)
-    return Sitemap(downloader, address, scope, tools.private_sites)
+    tools: Tools, kind: str, access: Access, pause: Callable[[float], None]
+) -> Iterator[Origin]:
+    origin = KINDS[kind].open(access, Downloader(tools.http, pause), tools.private_sites)
+    try:
+        yield origin
+    finally:
+        if isinstance(origin, Mailbox):
+            origin.close()
 
 
-def _connection(
-    tools: Tools, kind: str, form: SourceForm, saved: Row | None
-) -> tuple[str, str, str]:
-    """Return the checked address, scope and token."""
-    if kind == "notion":
-        token = form.token.strip()
-        if not token and saved is not None:
-            token = _saved_token(tools, saved)
-        if not token or not token.isascii() or not token.isprintable() or " " in token:
-            raise FormError("Enter the API token exactly as Notion shows it.")
-        return "", "", token
-    address, scope = form.address.strip(), form.scope.strip()
-    if website(address) is None or len(address) > 2000:
-        raise FormError("Enter the full address of the sitemap, starting with https://.")
-    if scope and website(scope) != website(address):
-        raise FormError("“Only addresses that begin with” must be on the same website.")
-    return address, scope, ""
+def _access(tools: Tools, kind: str, form: SourceForm, saved: Row | None) -> Access:
+    """Check the form, and take the saved token if there is no new one."""
+    about = KINDS[kind]
+    access = about.check(form)
+    if about.check_token is None:
+        return access
+    if token := form.token.strip():
+        token = about.check_token(token)
+    elif saved is not None:
+        token = _saved_token(tools, saved)
+    if not token and about.token_required:
+        raise FormError(f"Enter the {about.asks_for}.")
+    return replace(access, token=token)
 
 
 def _saved_token(tools: Tools, source: Row) -> str:
@@ -155,14 +147,6 @@ def _saved_token(tools: Tools, source: Row) -> str:
         raise SourceError(
             "The saved token cannot be read, because the app's secret key changed. Enter it again."
         ) from error
-
-
-def _describe(origin: Origin) -> str:
-    listing = origin.list_pages()
-    count = len(listing.pages)
-    if not listing.complete:
-        return f"It works. There are more than {MAX_PAGES:,} pages, and only that many are read."
-    return f"It works. Found {count:,} {'page' if count == 1 else 'pages'}."
 
 
 def _do_not_wait(seconds: float) -> None:

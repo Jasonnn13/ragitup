@@ -16,7 +16,7 @@ from email import message_from_bytes
 from email.header import decode_header
 from email.message import EmailMessage
 from email.policy import default as email_policy
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import IO, Any
 
 import docx
@@ -32,9 +32,9 @@ from pptx.shapes.graphfrm import GraphicFrame
 from pptx.shapes.group import GroupShape
 from pptx.table import Table as SlideTable
 from pptx.table import _Cell as SlideCell
-from pypdf import PdfReader
+from pypdf import PageObject, PdfReader
 
-from ragitup.knowledge.layout import LayoutError, read_layout
+from ragitup.knowledge.layout import LayoutError, read_layout, read_scans
 from ragitup.knowledge.webpage import (
     BrokenWebPage,
     WebPage,
@@ -54,6 +54,13 @@ KINDS = {
     ".html": "html",
     ".htm": "html",
     ".eml": "eml",
+    ".png": "picture",
+    ".jpg": "picture",
+    ".jpeg": "picture",
+    ".webp": "picture",
+    ".tif": "picture",
+    ".tiff": "picture",
+    ".bmp": "picture",
 }
 MAX_UNPACKED_BYTES = 100 * 1024 * 1024
 MAX_PAGES = 10_000
@@ -67,6 +74,7 @@ MAX_ROWS = 1_048_576
 MAX_CELLS = 50_000_000
 # An email to thousands of people has a very long header.
 MAX_HEADER = 10_000
+MAX_ATTACHMENTS = 50
 TOO_LONG = "This file is too long. Split it into smaller files."
 
 
@@ -79,7 +87,7 @@ class Block:
     """A paragraph, line, heading or table row. All texts together are the text of the file."""
 
     text: str
-    # Pages count from 1. Only PDFs and slides have them.
+    # Pages count from 1. Only PDFs, slides and pictures have them.
     page: int = 0
     heading: bool = False
     # 1 is the highest. 0 means that the file does not say it.
@@ -128,10 +136,13 @@ def page_ranges(text: str) -> list[range]:
     return ranges
 
 
-def read_blocks(path: Path, kind: str, thorough: bool = False, pages: str = "") -> list[Block]:
+def read_blocks(
+    path: Path, kind: str, thorough: bool = False, pages: str = "", scans: bool = False
+) -> list[Block]:
     """Read a file. Thorough finds headings, columns and tables in a PDF, but takes longer.
 
-    pages chooses pages of a PDF. Empty means all of them.
+    pages chooses pages of a PDF. Empty means all of them. With scans, the text in the pictures of
+    pages without any other text is read too.
     """
     if path.stat().st_size == 0:
         raise UnreadableFile("This file is empty.")
@@ -143,18 +154,17 @@ def read_blocks(path: Path, kind: str, thorough: bool = False, pages: str = "") 
         "csv": _read_csv,
         "html": _read_html,
         "eml": _read_email,
+        "picture": _read_picture,
     }
     if kind == "pdf":
         chosen = page_ranges(pages) if pages else []
-        found = (_read_pdf_thoroughly if thorough else _read_pdf)(path, chosen)
+        found = _read_pdf(path, chosen, thorough, scans)
     else:
         found = readers[kind](path)
     blocks = list(_limited(found))
     if not any(block.text.strip() for block in blocks):
-        raise UnreadableFile(
-            "No text was found. If this is a scan or a photo, convert it to a file with"
-            " selectable text first."
-        )
+        hint = " If this is a scan, turn on “Read scanned pages” in the settings."
+        raise UnreadableFile("No text was found." + (hint if kind == "pdf" and not scans else ""))
     return blocks
 
 
@@ -167,23 +177,42 @@ def _limited(blocks: Iterable[Block]) -> Iterator[Block]:
         yield block
 
 
-def _read_pdf_thoroughly(path: Path, chosen: list[range]) -> Iterator[Block]:
+def _read_pdf(path: Path, chosen: list[range], thorough: bool, scans: bool) -> Iterator[Block]:
     # The fast reader refuses unusable files with a clear reason, and knows which pages exist.
-    pages = {block.page for block in _limited(_read_pdf(path, chosen))}
-    if not pages:
-        return
+    scanned: list[int] = []
+    blocks = list(_limited(_read_pdf_text(path, chosen, scanned)))
+    if not scans:
+        scanned = []
+    pages = {block.page for block in blocks}.difference(scanned)
     try:
-        found = read_layout(path, min(pages), max(pages))
+        if thorough and pages:
+            blocks = _found(read_layout(path, min(pages), max(pages)))
+        blocks = [block for block in blocks if block.page in pages]
+        if scanned:
+            tables = max((block.table for block in blocks), default=0)
+            blocks += _found(read_scans(path, scanned), tables)
     except LayoutError as error:
         raise UnreadableFile(str(error)) from error
-    for item in found:
-        if item["page"] not in pages:
-            continue
+    yield from sorted(blocks, key=lambda block: block.page)
+
+
+def _read_picture(path: Path) -> Iterator[Block]:
+    try:
+        yield from _found(read_scans(path, []))
+    except LayoutError as error:
+        raise UnreadableFile(str(error)) from error
+
+
+def _found(items: list[dict[str, Any]], tables: int = 0) -> list[Block]:
+    """Return what Docling found as blocks. Tables are counted on from the given number."""
+    blocks = []
+    for item in items:
         if "cells" in item:
             cells = [(column, text) for column, text in item["cells"]]
-            yield _row(cells, item["table"], item["page"], item["contents"])
+            blocks.append(_row(cells, tables + item["table"], item["page"], item["contents"]))
         else:
-            yield Block(item["text"] + "\n", item["page"], item["heading"])
+            blocks.append(Block(item["text"] + "\n", item["page"], item["heading"]))
+    return blocks
 
 
 def _row(cells: list[tuple[int, str]], table: int, page: int = 0, contents: bool = False) -> Block:
@@ -191,7 +220,8 @@ def _row(cells: list[tuple[int, str]], table: int, page: int = 0, contents: bool
     return Block(text, page, table=table, row=tuple(cells), contents=contents)
 
 
-def _read_pdf(path: Path, chosen: list[range]) -> Iterator[Block]:
+def _read_pdf_text(path: Path, chosen: list[range], scanned: list[int]) -> Iterator[Block]:
+    """Return the lines of each page. Adds the pages to scanned that only have pictures."""
     try:
         reader = PdfReader(path)
         if reader.is_encrypted and not reader.decrypt(""):
@@ -208,12 +238,20 @@ def _read_pdf(path: Path, chosen: list[range]) -> Iterator[Block]:
             )
         for number in numbers:
             page = reader.pages[number - 1]
-            for line in (page.extract_text() + "\n").splitlines(keepends=True):
+            text = page.extract_text()
+            if not text.strip() and _has_picture(page):
+                scanned.append(number)
+            for line in (text + "\n").splitlines(keepends=True):
                 yield Block(line, number)
     except UnreadableFile:
         raise
     except Exception as error:  # pypdf raises many different types for damaged files
         raise UnreadableFile("This PDF is damaged and cannot be read.") from error
+
+
+def _has_picture(page: PageObject) -> bool:
+    resources = page.get("/Resources")
+    return bool(resources is not None and resources.get_object().get("/XObject"))
 
 
 def _read_docx(path: Path) -> Iterator[Block]:
@@ -569,6 +607,31 @@ def _body(message: EmailMessage, kind: str) -> str:
         return ""
     charset = part.get_content_charset()
     return decode_text(data, charset) if charset else decode_html(data)
+
+
+@dataclass(frozen=True)
+class Email:
+    subject: str
+    # The name, type and content of each attachment that can be read, without pictures.
+    files: list[tuple[str, str, bytes]]
+
+
+def open_email(data: bytes) -> Email:
+    """Raise UnreadableFile if this is not an email."""
+    try:
+        message = message_from_bytes(data, policy=_EMAIL_POLICY)
+        files: list[tuple[str, str, bytes]] = []
+        for part in message.iter_attachments():
+            name = _header_text(part.get_filename() or "")
+            kind = KINDS.get(PurePosixPath(name).suffix.lower())
+            # Most pictures in emails are logos and signatures.
+            if kind and kind != "picture" and len(files) < MAX_ATTACHMENTS:
+                content = part.get_payload(decode=True)
+                if isinstance(content, bytes) and content:
+                    files.append((name, kind, content))
+        return Email(_header_text(message["Subject"] or ""), files)
+    except Exception as error:  # The standard library raises many types for damaged emails
+        raise UnreadableFile("This email is damaged and cannot be read.") from error
 
 
 def _read_email(path: Path) -> Iterator[Block]:

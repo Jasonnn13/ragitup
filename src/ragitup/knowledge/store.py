@@ -49,7 +49,8 @@ def update_knowledge_base(
         db.execute(
             "UPDATE knowledge_base SET name = %(name)s, parser = %(parser)s,"
             " chunk_size = %(chunk_size)s, overlap = %(overlap)s, delimiters = %(delimiters)s,"
-            " pdf_reader = %(pdf_reader)s, heading_level = %(heading_level)s,"
+            " pdf_reader = %(pdf_reader)s, read_scans = %(read_scans)s,"
+            " heading_level = %(heading_level)s,"
             " combine_sections = %(combine_sections)s, skip_page_edges = %(skip_page_edges)s,"
             " skip_contents = %(skip_contents)s, tables_apart = %(tables_apart)s,"
             " table_context = %(table_context)s, part_size = %(part_size)s,"
@@ -119,7 +120,8 @@ def get_document(db: Connection, document_id: int) -> Row | None:
     return _one(
         db,
         "SELECT document.*, embedding_model, parser, chunk_size, overlap, delimiters,"
-        " pdf_reader, heading_level, combine_sections, skip_page_edges, skip_contents,"
+        " pdf_reader, read_scans, heading_level, combine_sections, skip_page_edges,"
+        " skip_contents,"
         " tables_apart, table_context, part_size, name_weight,"
         " write_keywords, write_questions, write_summary,"
         " knowledge_base.name AS knowledge_base_name"
@@ -147,7 +149,7 @@ def list_pages(db: Connection, source_id: int) -> list[Row]:
 
 def add_page(db: Connection, knowledge_base_id: int, page: dict[str, Any]) -> int:
     """Add a page from a data source. Runs in the caller's transaction, like add_document."""
-    document_id = add_document(db, knowledge_base_id, page["name"], "txt", page["size"])
+    document_id = add_document(db, knowledge_base_id, page["name"], page["kind"], page["size"])
     db.execute(
         "UPDATE document SET source_id = %(source_id)s, external_id = %(external_id)s"
         " WHERE id = %(id)s",

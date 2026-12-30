@@ -1,0 +1,21 @@
+# 0041: Google Drive is read with a service account
+
+- **Status:** accepted
+- **Context:** Google lets programs read a Drive in two ways: a person signs in and allows it (OAuth), or the program has a Google account of its own, called a service account.
+- **Decision:**
+  - A source is one Drive folder with all folders in it, shared with a service account whose key is entered in RagItUp.
+  - Google Docs, Sheets and Slides are loaded as Office files. Other files are loaded as they are, if RagItUp can read their type.
+  - A file is loaded again only when its time of last change or its name differs.
+  - Of the key file, only the email address and the private key are kept, encrypted.
+- **Why:**
+  - Sharing a folder is something people already know, and it shows exactly what RagItUp can read. A person's sign-in would open their whole Drive.
+  - It needs no public address, and the access does not end when a person leaves.
+  - The app already has the library that signs the requests.
+- **Rejected alternatives:**
+  - **OAuth:** needs an address that Google accepts to return to. While the Google project is in test mode, its access ends after a week.
+  - **Google's client library:** several packages for three kinds of requests.
+- **Consequences:**
+  - The setup in Google Cloud has several steps. The page describes each one.
+  - Some companies do not allow keys for service accounts.
+  - Google does not hand out its own files that are larger than 10 MB.
+  - Shortcuts to files in other folders are not followed.

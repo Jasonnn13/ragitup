@@ -29,6 +29,8 @@ _WEB_ENCODING = re.compile(
 TOO_LONG = "This web page is too long. Split it into smaller files."
 # Pieces of text between two tags, and table cells. Each one needs memory and time.
 MAX_PIECES = 2_000_000
+MAX_LINKS = 10_000
+MAX_ADDRESS = 2000
 
 
 class BrokenWebPage(Exception):
@@ -73,6 +75,9 @@ class _Piece(NamedTuple):
 class WebPage:
     title: str
     text: str
+    # As they are written in the page, also those of its menus. They start from the base.
+    links: list[str]
+    base: str
     _pieces: list[_Piece]
     # The tables with data. The others only arrange the page, which is common in emails.
     _tables: set[int]
@@ -128,7 +133,8 @@ def read_html(html: str) -> WebPage:
         raise BrokenWebPage("This web page is damaged and cannot be read.") from error
     pieces = reader.main if _tidy(reader.main) else reader.body
     title = " ".join("".join(reader.title).split())
-    return WebPage(title, _tidy(pieces), pieces, reader.wide - reader.nesting)
+    tables = reader.wide - reader.nesting
+    return WebPage(title, _tidy(pieces), reader.links, reader.base, pieces, tables)
 
 
 def _tidy(pieces: list[_Piece]) -> str:
@@ -193,6 +199,8 @@ class _Reader(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
         self.title: list[str] = []
+        self.links: list[str] = []
+        self.base = ""
         self.body: list[_Piece] = []
         self.main: list[_Piece] = []
         # The numbers of tables with several columns, and of tables around another one.
@@ -207,6 +215,8 @@ class _Reader(HTMLParser):
         self._preformatted = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in {"a", "area", "base"}:
+            self._add_link(tag, dict(attrs))
         if tag == "title":
             # Pictures can have titles too, so only the first one counts.
             self._in_title = not self.title
@@ -253,6 +263,15 @@ class _Reader(HTMLParser):
             self.title.append(data)
         else:
             self._add(data if self._preformatted else re.sub(r"\s+", " ", data))
+
+    def _add_link(self, tag: str, attrs: dict[str, str | None]) -> None:
+        address = attrs.get("href") or ""
+        if len(address) > MAX_ADDRESS:
+            return
+        if tag == "base":
+            self.base = self.base or address
+        elif address and "nofollow" not in (attrs.get("rel") or "") and len(self.links) < MAX_LINKS:
+            self.links.append(address)
 
     def _start_row_or_cell(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         table = self._tables[-1]

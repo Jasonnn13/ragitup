@@ -29,7 +29,7 @@ flowchart LR
     Core --> SeaweedFS[(SeaweedFS)]
     Core --> Providers[Model providers]
     Core -.-> Langfuse
-    Syncer --> Sources[Websites and Notion]
+    Syncer --> Sources[Websites, Notion, GitHub, Google Drive, Slack and mailboxes]
 ```
 
 ## Stack
@@ -44,7 +44,7 @@ flowchart LR
 | Background work | A job table, and one thread each for files, syncs, tests and deleting old conversations inside the app | [0008](decisions/0008-single-app-process.md) |
 | Running it | Docker Compose | [0009](decisions/0009-docker-compose.md) |
 | Models | The providers' HTTP APIs, using httpx | [0018](decisions/0018-model-providers-over-http.md) |
-| File reading | Docling and pypdf for PDFs, python-docx, openpyxl, python-pptx | [0029](decisions/0029-docling-for-pdfs.md), [0035](decisions/0035-own-readers-for-office-files.md) |
+| File reading | Docling and pypdf for PDFs, RapidOCR for scans and pictures, python-docx, openpyxl, python-pptx | [0029](decisions/0029-docling-for-pdfs.md), [0035](decisions/0035-own-readers-for-office-files.md), [0036](decisions/0036-rapidocr-for-scans.md) |
 | Discord | discord.py | [0008](decisions/0008-single-app-process.md) |
 | Encryption and passwords | cryptography, argon2-cffi | |
 
@@ -73,7 +73,7 @@ src/ragitup/
   testing/        test questions, runs, judging answers
   explaining/     records the search of each answer, explains bad answers
   publishing/     widget, full-page chat, Discord channel
-  sources/        data source settings, website and Notion readers, sync
+  sources/        data source settings, a reader for each kind of source, sync
   backup/         saves and restores everything, copies the database before an update
   jobs/           job table, worker, and what all background threads share
   tracing/        Langfuse settings, recording and sending the steps of a question
@@ -119,7 +119,7 @@ Uploaded files and the text of synced pages are stored in one SeaweedFS bucket, 
 ## How a document becomes searchable
 
 1. The upload is checked for type and size, saved, and added to the job table.
-2. The worker reads the file as a list of blocks: lines, paragraphs, headings and table rows. A file with no text fails with a reason. With the thorough PDF reader, Docling reads PDFs in a program of its own ([0029](decisions/0029-docling-for-pdfs.md)). What is hidden in Excel and PowerPoint files is left out, except for rows ([0035](decisions/0035-own-readers-for-office-files.md)).
+2. The worker reads the file as a list of blocks: lines, paragraphs, headings and table rows. A file with no text fails with a reason. With the thorough PDF reader, Docling reads PDFs in a program of its own ([0029](decisions/0029-docling-for-pdfs.md)). The same program reads photos, screenshots and PDF pages that are only pictures, with either reader ([0036](decisions/0036-rapidocr-for-scans.md)). What is hidden in Excel and PowerPoint files is left out, except for rows ([0035](decisions/0035-own-readers-for-office-files.md)).
 3. Repeated page headers and footers and tables of contents are left out, unless that is turned off ([0031](decisions/0031-leave-out-page-text.md)).
 4. The blocks are split into chunks in the way chosen for the knowledge base: by length, question, heading, table row, page or slide, or not at all ([0030](decisions/0030-split-by-kind-of-document.md)). Chunk size is in tokens, estimated as four characters each. A file without headings or tables is split by length, and the file list says so. A long table gets chunks of its own, each with the column names.
 5. If the knowledge base is set up that way, the LLM writes keywords, questions and a summary for each chunk, in one request with four at the same time ([0034](decisions/0034-write-extras-in-one-request.md)). If it fails, the document goes on without them, and the file list says so.
@@ -139,16 +139,23 @@ Each knowledge base uses one embedding model, because vectors from different mod
 One thread syncs one source at a time, so a long sync delays other sources but not the processing of files. A source belongs to one knowledge base ([0015](decisions/0015-source-belongs-to-one-knowledge-base.md)).
 
 1. The source is asked for its list of pages. If that fails or the list is empty, the sync fails and nothing changes.
-2. New pages and pages that may have changed are read. A website's pages are always read. A Notion page is read when its time of last change differs, or is so recent that another change could have the same time, because Notion rounds it to the minute.
+2. New pages and pages that may have changed are read. A website's pages are always read. A Notion page is read when its time of last change differs, or is so recent that another change could have the same time, because Notion rounds it to the minute. The other sources give each page a version, such as a hash or a time, and only pages with a new version are read.
 3. The text of a page is compared with the hash of the last version. If it is the same, nothing happens, so nothing is embedded again.
-4. Otherwise the text is saved like an uploaded text file and added to the job table. The old passages stay in use until the new ones are ready. If automatic processing is off, the page is only marked, and the builder starts the processing.
+4. Otherwise the text or file is saved like an uploaded one and added to the job table. The old passages stay in use until the new ones are ready. If automatic processing is off, the page is only marked, and the builder starts the processing.
 5. Pages that no longer exist are removed, if the source is set up that way ([0016](decisions/0016-when-a-sync-removes-pages.md)).
 
 A page that cannot be read keeps its old text and is named in the sync log. After ten such pages in a row, the sync fails. A busy server is asked again up to three times, after the time it asks for but at most a minute.
 
 The time of the next sync is set when a sync starts, so a request made during a sync starts another one. A sync that was interrupted when the app stopped runs again on the next start.
 
-**Websites:** the pages come from a sitemap, a sitemap index or a packed sitemap. The text is taken from the `<main>` part of a page, or else from the whole page without navigation, header and footer. **Notion:** the pages are those that the connection may see, read as Markdown.
+**Websites:** the pages come from a sitemap, a sitemap index or a packed sitemap, or from following the links of the website up to a limit ([0037](decisions/0037-follow-links-of-one-website.md)). The text is taken from the `<main>` part of a page, or else from the whole page without navigation, header and footer. **Notion:** the pages are those that the connection may see, read as Markdown. Files on them become documents of their own ([0038](decisions/0038-notion-files-as-documents.md)).
+
+| Source | A page is | Version | Decision |
+| --- | --- | --- | --- |
+| GitHub | A document in a repository or folder | Hash of its content | [0039](decisions/0039-documents-from-github.md) |
+| Email | One of the newest emails in a folder, or an attachment | None needed, emails never change | [0040](decisions/0040-emails-over-imap.md) |
+| Google Drive | A file in a folder or the folders in it | Time of last change and name | [0041](decisions/0041-google-drive-with-a-service-account.md) |
+| Slack | The messages of one channel and day | Hash of the messages and their number of replies | [0042](decisions/0042-slack-by-channel-and-day.md) |
 
 ## How a question is answered
 
@@ -233,9 +240,10 @@ An assistant answers outside the dashboard only while it is published. Every que
 - **Credentials:** encrypted with `RAGITUP_SECRET_KEY` from `.env`, or with a key created on first start if none is set ([0009](decisions/0009-docker-compose.md)). If the key is lost, saved credentials have to be entered again. The dashboard shows only the first and last four characters of an API key.
 - **Network:** the app listens only on the same machine by default. The ports of PostgreSQL, Qdrant and SeaweedFS are not published. SeaweedFS opens only its S3 service to the app, with a password.
 - **Model servers:** the admin may enter any address, also in the private network, because local models are there. Link-local and cloud metadata addresses are refused when it is saved. Redirects are not followed, and a saved key is not sent to a changed address.
+- **Shared content:** everyone who can use an assistant can get answers from all of its knowledge. The pages for email and Slack warn about this, because the people who wrote there may not expect it.
 - **Uploads:** type and size are checked on the server, and the request size before anything is read. Reading a file has limits on pages, lines, columns, cells, text and unpacked size, also for text that splitting repeats. Files are never executed or served as web pages. Docling runs as a separate program with a time limit, and gets no password or key.
 - **Untrusted text:** document text could contain instructions aimed at the model. Assistants have no tools, so the worst result is a wrong answer. The rule to ignore requests in passages is always added to the system prompt. Answers are shown as plain text, never as HTML.
-- **Data sources:** a website source only fetches pages on the sitemap's own host, also after a redirect. The host's IP address is checked before every request and must be public, unless the host is allowed by name ([0017](decisions/0017-private-websites-must-be-allowed.md)). A website therefore cannot make the app read servers in the private network. A sync reads at most 2,000 pages, 5 MB for each web page and 60 seconds for each request.
+- **Data sources:** a website source only fetches pages on its own host, also after a redirect. Files on Notion pages can be on any host, and get no token. The tokens of GitHub, Google Drive and Slack are sent only to the fixed addresses of these services. Mail servers are reached only over an encrypted connection with a valid certificate. The IP address of a website, file or mail server is checked before every request and must be public, unless it is allowed by name ([0017](decisions/0017-private-websites-must-be-allowed.md)). A website therefore cannot make the app read servers in the private network. A sync reads at most 2,000 pages, 5 MB for each web page, 50 MB for each file and 60 seconds for each request.
 - **Backups:** only for signed-in people. The file is not encrypted, except for the credentials in it. A restore replaces the account, so only trusted files should be restored. A changed file cannot make the app send saved credentials to another address, because they are only restored from a file with a valid signature.
 - **Logs:** never contain keys, passwords, questions or answers. A provider's own error text appears only on dashboard pages, because it could repeat what was sent.
 
@@ -244,11 +252,11 @@ An assistant answers outside the dashboard only while it is published. Every que
 - **Embeddings exist only in Qdrant.** If its data is lost, the index can be restored from a backup. Without one, every chunk has to be embedded again, which costs money.
 - **One app process only.** The background threads and the Discord bot must not run twice, so the app cannot be scaled across several processes or machines.
 - **Sign-in can be blocked by others.** The pause after failed sign-ins applies to everyone, so someone who can reach the app can keep the admin from signing in. People who are already signed in are not affected. Revisit this when the app has more accounts.
-- **A slow file delays the others.** Files are processed one at a time. The thorough PDF reader takes 1 to 5 seconds for each page and is stopped after 2 minutes plus 20 seconds for each page, at most 2 hours. The other readers have no time limit. The dashboard stays usable.
-- **The thorough PDF reader needs about 3 GB of free memory.** Without it, the file fails with that reason. The fast reader still works.
-- **Text in pictures, charts and attachments of emails is not read.**
-- **A website sync reads every page every time.** Dates in sitemaps are often wrong, so they are not trusted. `robots.txt` is not checked, because the builder chooses the website.
-- **Some content is not synced:** pages that need a browser or a sign-in to show their text, and the properties, comments and files of Notion pages.
+- **A slow file delays the others.** Files are processed one at a time. The thorough PDF reader takes 1 to 5 seconds for each page and is stopped after 2 minutes plus 20 seconds for each page, at most 2 hours. A scanned page takes about 10 seconds, with a limit of 60. The other readers have no time limit. The dashboard stays usable.
+- **The thorough PDF reader and scans need about 3 GB of free memory.** Without it, the file fails with that reason. The fast reader still works for PDFs with text.
+- **Text in pictures, charts and attachments of emails is not read**, unless a picture is a whole page of a PDF or a file of its own.
+- **A website sync reads every page every time.** Dates in sitemaps are often wrong, so they are not trusted. `robots.txt` is only checked when links are followed. A sitemap already says which pages are meant to be read.
+- **Some content is not synced:** pages that need a browser or a sign-in to show their text, and the properties, comments, pictures and recordings of Notion pages. The decisions above say what is left out of the other sources.
 - **The question limit restarts with the app.** It is counted in memory.
 - **Model types are guessed.** Most providers only list names, so a model with an unusual name can be missing or in the wrong list. It can be added by hand.
 - **Test verdicts can be wrong.** A model gives them, and a weak model judges weakly. The run shows the reason and both answers.

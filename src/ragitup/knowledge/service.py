@@ -59,7 +59,7 @@ class Tools:
 
 @dataclass(frozen=True)
 class SyncedPage:
-    """A page from a data source."""
+    """A page or file from a data source."""
 
     source_id: int
     external_id: str
@@ -67,6 +67,9 @@ class SyncedPage:
     version: str | None
     title: str
     text: str
+    # The content of a file, which is used instead of the text.
+    data: bytes | None = None
+    kind: str = "txt"
 
 
 def create_knowledge_base(db: Connection, name: str, parser: str) -> int:
@@ -92,6 +95,7 @@ def save_settings(
     overlap: str,
     delimiters: str,
     pdf_reader: str,
+    read_scans: str,
     heading_level: str,
     combine_sections: str,
     skip_page_edges: str,
@@ -122,6 +126,7 @@ def save_settings(
         "overlap": whole_number("Overlap", overlap, 0, 50),
         "delimiters": " ".join(ends),
         "pdf_reader": pdf_reader,
+        "read_scans": bool(read_scans),
         "heading_level": whole_number("Lowest heading", heading_level, 0, 6),
         "combine_sections": bool(combine_sections),
         "skip_page_edges": bool(skip_page_edges),
@@ -191,11 +196,12 @@ def save_page(
     title, body = (
         text.encode(errors="replace").decode().replace("\0", "") for text in (page.title, page.text)
     )
-    data = f"{title}\n\n{body}".encode()
+    data = f"{title}\n\n{body}".encode() if page.data is None else page.data
     details = {
         "source_id": page.source_id,
         "external_id": page.external_id,
         "name": title[:255],
+        "kind": page.kind,
         "size": len(data),
         "url": page.url,
         "content_hash": hashlib.sha256(data).hexdigest(),
@@ -267,7 +273,8 @@ def process_document(db: Connection, tools: Tools, document_id: int) -> None:
     try:
         with tools.files.open(document_id) as path:
             thorough = document["pdf_reader"] == "thorough"
-            blocks = parsing.read_blocks(path, document["kind"], thorough, document["pages"])
+            pages, scans = document["pages"], document["read_scans"]
+            blocks = parsing.read_blocks(path, document["kind"], thorough, pages, scans)
         # The thorough reader leaves out headers and footers itself.
         if document["skip_page_edges"] and document["kind"] == "pdf" and not thorough:
             blocks = cleaning.without_page_edges(blocks)

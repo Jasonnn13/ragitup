@@ -1,6 +1,7 @@
 import logging
 import time
 from collections.abc import Callable
+from dataclasses import replace
 
 from ragitup.db import Connection, Database, Row
 from ragitup.files import FilesUnavailable
@@ -10,13 +11,18 @@ from ragitup.knowledge import store as documents
 from ragitup.knowledge.service import SyncedPage, Tools
 from ragitup.retrieval.index import IndexUnavailable
 from ragitup.sources import service, store
-from ragitup.sources.origin import MAX_PAGES, Origin, PageGone, SourceError
+from ragitup.sources.origin import (
+    MAX_FAILURES_IN_A_ROW,
+    Listing,
+    Origin,
+    PageGone,
+    SourceError,
+    many_failures,
+)
 from ragitup.sources.store import Changes
 
 logger = logging.getLogger(__name__)
 
-# After this many failures in a row, the source itself has a problem.
-MAX_FAILURES_IN_A_ROW = 10
 SHOWN_PROBLEMS = 5
 
 
@@ -38,8 +44,9 @@ class Syncer(Loop):
         source, run_id = started
         changes = Changes()
         try:
-            origin = service.open_saved(self._tools, source, self._pause)
-            status, message = "done", sync(db, self._tools, source, origin, changes, self._pause)
+            with service.open_saved(self._tools, source, self._pause) as origin:
+                message = sync(db, self._tools, source, origin, changes, self._pause)
+            status = "done"
         except Exception as error:
             if self._stopping.is_set():
                 return True
@@ -74,11 +81,11 @@ def sync(
     listing = origin.list_pages()
     known = {page["external_id"]: page for page in documents.list_pages(db, source["id"])}
     pages, gone = list(listing.pages), []
-    for external_id in known.keys() - {page.id for page in pages}:
+    for external_id in sorted(known.keys() - {page.id for page in pages}):
         pause(0)
         if page := origin.find(external_id):
             pages.append(page)
-        elif listing.complete:
+        elif listing.complete or listing.others_gone:
             gone.append(known[external_id])
 
     problems: list[str] = []
@@ -96,18 +103,32 @@ def sync(
                 gone.append(document)
             continue
         except SourceError as error:
-            problems.append(f"{page.url}: {error}")
+            problems.append(f"{page.url or page.id}: {error}")
             changes.skipped += 1
             failures += 1
             if failures == MAX_FAILURES_IN_A_ROW:
-                raise SourceError(
-                    f"Stopped, because {failures} pages in a row could not be read. {problems[-1]}"
-                ) from error
+                raise many_failures(problems[-1]) from error
             continue
         readable += 1
         failures = 0
+        if content.files:
+            listed = {page.id for page in pages}
+            files = [file for file in content.files if file.id not in listed]
+            room = max(listing.limit - len(pages), 0)
+            pages += files[:room]
+            if len(files) > room:
+                listing = replace(listing, complete=False)
+        # Read this page again next time, in case one of its new files cannot be saved now.
+        new_files = any(file.id not in known for file in content.files)
         synced = SyncedPage(
-            source["id"], page.id, page.url, page.version, content.title, content.text
+            source_id=source["id"],
+            external_id=page.id,
+            url=page.url,
+            version=None if new_files else page.version,
+            title=content.title,
+            text=content.text,
+            data=content.data,
+            kind=content.kind,
         )
         process = bool(source["auto_process"])
         base_id = source["knowledge_base_id"]
@@ -126,14 +147,14 @@ def sync(
             if full := documents.get_document(db, document["id"]):
                 knowledge.delete_document(db, tools, full)
                 changes.removed += 1
-    return _note(listing.complete, problems)
+    return _note(listing, problems)
 
 
-def _note(complete: bool, problems: list[str]) -> str:
+def _note(listing: Listing, problems: list[str]) -> str:
     lines = []
-    if not complete:
+    if not listing.complete:
         lines.append(
-            f"There are more pages than the limit of {MAX_PAGES:,}. The rest was left out."
+            f"There are more pages than the limit of {listing.limit:,}. The rest was left out."
         )
     lines += problems[:SHOWN_PROBLEMS]
     if len(problems) > SHOWN_PROBLEMS:

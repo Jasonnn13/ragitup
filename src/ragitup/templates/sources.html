@@ -9,7 +9,7 @@
   <li>
     <div class="what">
       <h3><a href="/sources/{{ source.id }}">{{ source.name }}</a></h3>
-      <p class="soft">{{ kinds[source.kind] }}, {{ source.pages }} {{ "page" if source.pages == 1 else "pages" }}. Looks for changes: {{ intervals[source.interval_hours] | lower }}.</p>
+      <p class="soft">{{ kinds[source.kind].label }}, {{ source.pages }} {{ "page" if source.pages == 1 else "pages" }}. Looks for changes: {{ intervals[source.interval_hours] | lower }}.</p>
     </div>
     {% if source.last_status == "failed" %}<span class="state problem">Last sync failed</span>{% endif %}
   </li>
@@ -17,12 +17,13 @@
 </ul>
 {% endif %}
 <p class="actions">
-  <a class="button" href="/knowledge/{{ base.id }}/sources/new/sitemap">Add a website</a>
-  <a class="button" href="/knowledge/{{ base.id }}/sources/new/notion">Add Notion</a>
+  {% for kind, about in kinds.items() if kind != "links" %}
+  <a class="button" href="/knowledge/{{ base.id }}/sources/new/{{ kind }}">Add {{ "a website" if about.label == "Website" else about.label }}</a>
+  {% endfor %}
 </p>
 </div>
 <aside class="margin">
-<p>A source copies pages from a website or from Notion into this knowledge base and keeps them up to date.</p>
+<p>A source copies content from a website or another service into this knowledge base and keeps it up to date.</p>
 </aside>
 </div>
 {% endblock %}

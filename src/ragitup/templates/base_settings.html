@@ -17,6 +17,10 @@
     </select>
     <small id="reader-help">Thorough recognizes headings, columns and tables. It takes a few seconds for each page and about 3 GB of memory. Fast reads only the text.</small>
   </label>
+  <div>
+    <label class="check"><input type="checkbox" name="read_scans" aria-describedby="scans-help" {% if form.read_scans %}checked{% endif %}> Read scanned pages of PDFs</label>
+    <small id="scans-help">Recognizes the text in pages that are only pictures, on this machine. Takes about 10 seconds for each of these pages and about 3 GB of memory. Photos and screenshots are always read this way.</small>
+  </div>
   <label class="check"><input type="checkbox" name="skip_page_edges" {% if form.skip_page_edges %}checked{% endif %}> Leave out repeated headers, footers and page numbers of PDFs</label>
   <label class="check"><input type="checkbox" name="skip_contents" {% if form.skip_contents %}checked{% endif %}> Leave out tables of contents</label>
   <details>

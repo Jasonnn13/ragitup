@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current phase: none.** Phases 1 to 11 are done, except for the [open tests](#open-tests). The next phase is chosen from the [backlog](#backlog). The stack is described in [architecture.md](architecture.md).
+**Current phase: 12, Organized knowledge.** Status: planned, waiting for approval. Phases 1 to 11 are done, except for the [open tests](#open-tests). The stack is described in [architecture.md](architecture.md).
 
 Phases 1 to 5 make up the first version: one complete path from content to a published assistant. The open tests need real accounts or people. The reasons behind the project are in [IDEA.md](../IDEA.md).
 
@@ -17,6 +17,7 @@ Phases 1 to 5 make up the first version: one complete path from content to a pub
 | 9. More content         | More file types and data sources                                                             | Done, except for open tests |
 | 10. People and API      | Several people build together, and other programs can ask questions                          | Done, except for open tests |
 | 11. Channels and extras | More places to chat and more ways to answer                                                  | Done, except for open tests |
+| 12. Organized knowledge | Builders keep many files in order, and assistants understand pictures                        | Current                     |
 
 A phase starts only when the previous one meets its exit criteria and the project owner agrees. The owner agreed to start phases 6 to 11 with these tests open.
 
@@ -362,20 +363,58 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 - An instruction hidden in a passage, file or web page cannot change what is sent to Tavily, and cannot make an assistant search knowledge it was not given.
 - For at least 10 prepared questions that need two or more documents, a thorough answer gets all needed passages more often than a quick one, and never goes over its limit.
 
+## Phase 12: Organized knowledge
+
+**Goal:** builders keep hundreds of files in order, assistants search only the files that matter for a question, and pictures are understood instead of only read.
+
+**Files and labels**
+
+- [ ] Find files by name, status and label, and sort them. Rename and download a file, and turn it off without deleting it
+- [ ] Choose several files, then label, process, turn off or delete them together
+- [ ] Labels of a knowledge base, such as "Department" or "Valid until", as text, a number, a date or a choice from a list
+- [ ] Labels filled in by the answer model if the builder turns it on. Labels that a person wrote are never replaced
+- [ ] A page with the files of all knowledge bases that the account can open
+
+**Searching by label**
+
+- [ ] An assistant uses only files with chosen labels, for example only "Department: HR", or only files that are still valid today
+- [ ] The same filter in the test search, on the search page, in the API and for test questions
+- [ ] "Why is this answer bad?" says when the filter left out a file that has the answer
+
+**Pictures**
+
+- [ ] A default model for pictures, next to the other default models, with a connection test
+- [ ] Pictures, diagrams and scans in files get a description that can be found and is shown as such. Off by default, with own instructions and a limit per file
+- [ ] Visitors attach pictures to a question, if the builder allows attached files and the assistant has a model for pictures
+
+**The same answers everywhere**
+
+- [ ] Web search and thorough answers in Discord, Telegram and the API, and web search in test questions, each turned on by the builder
+- [ ] A thorough answer counts more than a quick one towards the hourly limit
+- [ ] Only chosen people and groups may ask a Telegram bot, if the builder wants that
+
+**Exit criteria**
+
+- In a knowledge base with 1,000 files, the file list and a search with a filter each answer in less than one second on the test computer, without the time of the models.
+- For each place that answers or searches, a test shows that a file outside the filter is never found, also with thorough answers. A question, passage or request to the API cannot widen the filter of an assistant.
+- A file that is turned off, or whose label changes, is left out or found again with the next question, without processing it again.
+- With a stand-in for the picture model, a question about a diagram without any text finds its file. If the model fails, the text of the file is still processed and the page says what is missing.
+- Someone who was not chosen gets no answer from a Telegram bot, and their message is not sent to a model.
+- After the update, existing files, assistants and published chats answer as before, without processing anything again.
+
 ## Backlog
 
 Not scheduled. An item moves into a phase only by agreement. The full list of settings is in [IDEA.md](../IDEA.md#settings).
 
-- **Models:** Azure OpenAI, Amazon Bedrock, vision models, also for pictures in the chat, comparing two models side by side
+- **Models:** Azure OpenAI, Amazon Bedrock, comparing two models side by side
 - **Files:** recordings, turned into text with a speech model from a provider
 - **Data sources:** code, issues and wikis on GitHub, files in Slack, Microsoft 365 mailboxes, properties of Notion database entries, databases and the other RAGFlow sources
 - **Voice:** asking by voice, and answers read aloud, with speech models from a provider
-- **Web search:** other services than Tavily, and web search in Discord, Telegram, the API and test questions
-- **Thorough answers:** also in Discord, Telegram and the API, and a higher count towards the hourly limit
+- **Web search:** other services than Tavily
 - **Chat window:** its own words in other languages
 - **Files in the chat:** longer files, of which only the fitting passages are used, and files in Discord, Telegram and the API
-- **Chat apps:** only chosen people or groups may ask a Telegram bot, WhatsApp, Lark, DingTalk, WeCom and QQ
-- **Knowledge:** a page with all files, tags, metadata with filters, own patterns for headings, the first passage as context for all others
+- **Chat apps:** WhatsApp, Lark, DingTalk, WeCom and QQ
+- **Knowledge:** labels for single passages, table columns as labels, own patterns for headings, the first passage as context for all others
 - **People:** several teams, a role that can only ask and search, sign-in through a company account
 - **Search page:** a mind map of the results
 - **API:** creating and changing assistants, knowledge bases and passages

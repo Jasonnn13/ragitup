@@ -38,6 +38,7 @@ A phase starts only when the previous one meets its exit criteria and the projec
 - [ ] Phase 11: search the web with a real Tavily key and a real answer model
 - [ ] Phase 11: give thorough answers with a real answer model and a real filter model
 - [ ] Phase 12: let a real answer model fill in labels
+- [ ] Phase 12: describe pictures in files and questions with a real picture model
 
 ## New design
 
@@ -384,9 +385,9 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Pictures**
 
-- [ ] A default model for pictures, next to the other default models, with a connection test
-- [ ] Pictures, diagrams and scans in files get a description that can be found and is shown as such. Off by default, with own instructions and a limit per file
-- [ ] Visitors attach pictures to a question, if the builder allows attached files and the assistant has a model for pictures
+- [X] A default model for pictures, next to the other default models, with a connection test
+- [X] Pictures, diagrams and scans in files get a description that can be found and is shown as such. Off by default, with own instructions and a limit per file
+- [X] Visitors attach pictures to a question, if the builder allows attached files and the assistant has a model for pictures
 
 **The same answers everywhere**
 

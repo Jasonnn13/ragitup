@@ -1,0 +1,24 @@
+# 0054: A picture model turns pictures into text
+
+- **Status:** accepted
+- **Context:** Text in scans can be recognized ([0036](0036-rapidocr-for-scans.md)), but a diagram, a chart or a photo without text cannot be found or used in an answer. RAGFlow has a setting for this in a knowledge base, with a vision model and instructions. People also want to attach a picture to a question, which [0049](0049-attached-files-as-text.md) refuses.
+- **Decision:**
+  - "Picture model" is a model type of its own, with an optional default. OpenRouter says which of its models see pictures. For other providers all answer models are offered. The connection test sends a red square and asks for its color.
+  - A knowledge base can describe up to 200 pictures of each file. This is off by default. Each description is a passage of its own, whose first line says that a model wrote it. Pictures that only decorate get none.
+  - A program of its own takes the pictures out of PDF, Word and PowerPoint files, with limits on time and memory. A picture that is a file of its own, and a scanned page on which no text was found, count as a whole picture.
+  - If an assistant allows attached files and has a picture model, people can attach PNG, JPEG and WebP pictures too. The model describes each once, with the question in view. The picture is not kept.
+  - The question for the search may be completed with what an attached picture shows. The question for the web never is.
+- **Why:**
+  - Text works with every search model, answer model and channel, and with citations.
+  - A passage of its own can be corrected, turned off and cited like any other, and the text around it does not change.
+  - Describing costs a request for each picture, so the builder decides, with a limit.
+- **Rejected alternatives:**
+  - **Send the picture to the answer model:** more exact, but every answer model would have to see pictures. Each later question would send the picture again, so it would have to be kept.
+  - **Write the description into the text around the picture:** gives it context, but the pieces would be split differently, and a mistake of the model would look like the text of the file.
+  - **A search model for pictures:** few providers have one, and the answer model would still need text.
+- **Consequences:**
+  - In PDF pages with text, pictures are found only with the thorough reader. The fast reader does not know where they are.
+  - Charts and shapes drawn in Word or PowerPoint, and pictures in Excel files, emails and web pages, are not described.
+  - A later question about a detail that the description of an attached picture leaves out cannot be answered. The person has to attach it again.
+  - Choosing a default picture model lets people attach pictures to every assistant that allows files.
+  - A provider can list models that do not see pictures. The connection test then says so.

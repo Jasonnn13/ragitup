@@ -73,7 +73,7 @@ src/ragitup/
   addresses.py    checks the address of a service that the admin connects
   accounts/       first-time setup, sign-in, sessions, and the page where admins manage accounts
   providers/      provider connections, default models, one client per API format
-  knowledge/      knowledge bases, files, labels, parsing, PDF layout, web pages, cleaning, splitting, chunk editing
+  knowledge/      knowledge bases, files, labels, parsing, PDF layout, web pages, pictures, cleaning, splitting, chunk editing
   retrieval/      Qdrant index, keyword scores, hybrid search and reranking
   assistants/     assistant settings, prompts, answers, conversations
   testing/        test questions, runs, judging answers
@@ -110,6 +110,7 @@ PostgreSQL is the source of truth:
 | `chunk` | Text, position in the document, enabled flag, the ID of its Qdrant entry, and the keywords, questions and summary that the LLM wrote for it |
 | `chunk_part` | Small parts of a chunk and what the LLM wrote for it, each with a Qdrant entry of its own that leads to the chunk |
 | `written_extras` | What the LLM already wrote for a text of a document, so that it is not asked twice |
+| `described_picture` | What the picture model already wrote about a picture of a document, for the same reason |
 | `assistant`, `assistant_knowledge_base` | Assistant settings, conditions for the labels of files, how many days conversations are kept, and the knowledge bases it may use |
 | `conversation`, `message` | Questions with their answers, an unanswered flag and a thumbs up or down. A conversation knows its channel, and has a random token with which a visitor continues it. It can have a user ID from the website |
 | `attached_file` | The name and text of a file that came with a question, split into passages |
@@ -136,11 +137,12 @@ Uploaded files and the text of synced pages are stored in one SeaweedFS bucket, 
 3. Repeated page headers and footers and tables of contents are left out, unless that is turned off ([0031](decisions/0031-leave-out-page-text.md)).
 4. The blocks are split into chunks in the way chosen for the knowledge base: by length, question, heading, table row, page or slide, or not at all ([0030](decisions/0030-split-by-kind-of-document.md)). Chunk size is in tokens, estimated as four characters each. A file without headings or tables is split by length, and the file list says so. A long table gets chunks of its own, each with the column names.
 5. If the knowledge base is set up that way, the LLM writes keywords, questions and a summary for each chunk, in one request with four at the same time ([0034](decisions/0034-write-extras-in-one-request.md)). If it fails, the document goes on without them, and the file list says so.
-6. Chunks are sent to the embedding model in batches. If the knowledge base has a size for small passages, their parts are sent too ([0032](decisions/0032-search-small-passages-too.md)), and so is what the LLM wrote. The vector of the file name is mixed into each one with the file name weight.
-7. If the knowledge base has labels that the LLM fills in, it gets one request with the start of the file. It never replaces what a person chose. If it fails, the document goes on, and the file list says so.
-8. The new entries are written to Qdrant.
-9. One database transaction replaces the document's old chunks with the new ones and marks it "ready".
-10. The old Qdrant entries are deleted.
+6. If the knowledge base is set up that way, a program of its own takes the pictures out of the file, and the picture model describes them ([0054](decisions/0054-describe-pictures-with-a-model.md)). Each description becomes a chunk that says what it is. If it fails, the document goes on without them, and the file list says so.
+7. Chunks are sent to the embedding model in batches. If the knowledge base has a size for small passages, their parts are sent too ([0032](decisions/0032-search-small-passages-too.md)), and so is what the LLM wrote. The vector of the file name is mixed into each one with the file name weight.
+8. If the knowledge base has labels that the LLM fills in, it gets one request with the start of the file. It never replaces what a person chose. If it fails, the document goes on, and the file list says so.
+9. The new entries are written to Qdrant.
+10. One database transaction replaces the document's old chunks with the new ones and marks it "ready".
+11. The old Qdrant entries are deleted.
 
 Search ignores any Qdrant entry that no current, enabled chunk in PostgreSQL points to. A failure between these steps therefore never shows half a document or outdated text. Editing a chunk works the same way: it gets a new Qdrant entry, and the old one is removed.
 
@@ -173,7 +175,7 @@ The time of the next sync is set when a sync starts, so a request made during a 
 
 ## How a question is answered
 
-1. For a follow-up question, multi-turn optimization can rewrite it to stand on its own. This is one extra call to the LLM. Up to six earlier questions of the conversation are taken into account.
+1. For a follow-up question, multi-turn optimization can rewrite it to stand on its own. This is one extra call to the LLM. Up to six earlier questions of the conversation are taken into account. The same happens with a question that came with a picture, which is then described first.
 2. If the assistant is set up that way, the LLM gives keywords for the question and translates it, in one extra call ([0033](decisions/0033-help-with-the-question.md)).
 3. The question and its translations are embedded with the model of each assigned knowledge base.
 4. Qdrant returns candidates from a keyword search and a vector search, filtered to enabled chunks in those knowledge bases, without the files that are turned off or do not meet the assistant's conditions for labels ([0053](decisions/0053-filter-files-by-label.md)). The app then checks them against PostgreSQL, and replaces small parts by the chunks they belong to.
@@ -214,7 +216,9 @@ Web pages are marked for the LLM, which is told to prefer the other passages if 
 
 If a builder allows it, people attach files to a question in the web chat or the test chat ([0049](decisions/0049-attached-files-as-text.md)). The files are read by a program of their own, `ragitup.assistants.attachments`, before the question is answered. It gets no passwords or keys, 30 seconds and, on Linux, 1 GB of memory. At most two run at the same time.
 
-A question can have 3 files of 10 MB, and the files of a conversation 50,000 characters together. Only names and text are kept, and only if the question was answered. They are not in Qdrant, so nothing outside the conversation finds them. Pictures and scans are refused.
+A question can have 3 files of 10 MB, and the files of a conversation 50,000 characters together. Only names and text are kept, and only if the question was answered. They are not in Qdrant, so nothing outside the conversation finds them. Scanned pages are refused.
+
+Pictures can be attached too if the assistant has a picture model. The same program makes them smaller, and the model describes each one once, with the question in view ([0054](decisions/0054-describe-pictures-with-a-model.md)). Only the description is kept, and used like the text of a file.
 
 ## How answers are tested
 
@@ -316,7 +320,7 @@ A streamed answer starts with the first piece of text. A problem before it gets 
 - **Sign-in can be blocked by others.** Someone who can reach the app and knows a username can keep that person from signing in, because Docker hides the addresses of visitors. People who are already signed in are not affected.
 - **A slow file delays the others.** Files are processed one at a time. The thorough PDF reader takes 1 to 5 seconds for each page and is stopped after 2 minutes plus 20 seconds for each page, at most 2 hours. A scanned page takes about 10 seconds, with a limit of 60. The other readers have no time limit. The dashboard stays usable.
 - **The thorough PDF reader and scans need about 3 GB of free memory.** Without it, the file fails with that reason. The fast reader still works for PDFs with text.
-- **Text in pictures, charts and attachments of emails is not read**, unless a picture is a whole page of a PDF or a file of its own.
+- **Not every picture is understood.** Without a picture model, text in a picture is read only if it is a whole page of a PDF or a file of its own. With one, charts and shapes drawn in Office files and pictures in Excel files, emails and web pages are still left out. Attachments of emails are not read.
 - **A website sync reads every page every time.** Dates in sitemaps are often wrong, so they are not trusted. `robots.txt` is only checked when links are followed. A sitemap already says which pages are meant to be read.
 - **Some content is not synced:** pages that need a browser or a sign-in to show their text, and the properties, comments, pictures and recordings of Notion pages. The decisions above say what is left out of the other sources.
 - **The question limit restarts with the app.** It is counted in memory.

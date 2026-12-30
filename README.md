@@ -22,6 +22,8 @@ With many files, define labels such as “Department” or “Valid until” in 
 
 To let people ask about their own files, open the **Settings** of an assistant and turn on **Let people attach files to a question** under **Advanced**. The files count only for that conversation.
 
+To make diagrams, charts and photos count too, choose a **Picture model** on the **Models** page. Then set how many pictures of each file are described, in the **Settings** of a knowledge base. The descriptions are found like any other passage. People can then also attach pictures to a question, if the assistant accepts files.
+
 To let people search the web too, an admin connects [Tavily](https://tavily.com) on the **Models** page. Then turn on **Let people search the web too** in the same settings. A globe appears beside the question. Only questions asked with it are sent to Tavily, never files or answers.
 
 For questions that need several files, turn on **Let people choose a thorough answer** there. A magnifying glass appears beside the question. With it, the answer model looks at what was found and searches again for what is missing. Such answers take longer and cost more.

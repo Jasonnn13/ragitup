@@ -104,6 +104,7 @@ def test_every_value_is_copied(old_file: Path, db: Connection) -> None:
                     row |= {"allow_files": False, "allow_web": False}
                     row |= {"allow_thorough": False, "max_searches": 5}
                     row |= {"thorough_prompt": "", "filter_model": ""}
+                    row |= {"file_filter": "", "filter_missing": False}
                 if table == "citation":
                     row |= {"attached": False, "url": ""}
                 if table == "message":

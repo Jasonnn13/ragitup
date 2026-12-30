@@ -33,10 +33,12 @@ class Message(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    """What programs send to OpenAI. Everything else in a request is ignored."""
+    """What programs send to OpenAI, and two choices of our own. Everything else is ignored."""
 
     messages: list[Message] = Field(min_length=1)
     stream: bool | None = False
+    thorough: bool | None = False
+    web: bool | None = False
 
 
 def create_key(
@@ -75,6 +77,13 @@ def _end_of(day: str) -> int | None:
 
 def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def check_choices(assistant: Row, body: ChatRequest) -> None:
+    if body.thorough and not assistant["allow_thorough"]:
+        raise FormError("This assistant gives only quick answers. Its settings can change that.")
+    if body.web and not assistant["searches_web"]:
+        raise FormError("This assistant does not search the web. Its settings can change that.")
 
 
 def read_messages(messages: list[Message]) -> tuple[str, list[Turn]]:
@@ -150,6 +159,7 @@ def _sources(db: Connection, message: Row) -> list[dict[str, object]]:
             "number": source["number"],
             "document": source["document_name"],
             "text": source["text"],
+            "url": source["url"],
         }
         for source in conversations.list_citations(db, message["id"])
     ]

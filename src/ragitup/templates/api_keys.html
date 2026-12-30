@@ -67,6 +67,7 @@ for source in answer.sources:
   {{ example("curl", "Command line", 'curl ' ~ address ~ '/chat/completions \\
   -H "Authorization: Bearer YOUR_KEY" -H "Content-Type: application/json" \\
   -d \'{"messages": [{"role": "user", "content": "How many vacation days do I have?"}]}\'') }}
+  <p>Two choices can be added, if the <a href="/assistants/{{ assistant.id }}/settings">settings</a> let people make them: <code>"thorough": true</code> for a thorough answer, and <code>"web": true</code> to search the web too. In OpenAI's library they go into <code>extra_body</code>. The web search gets only the last message, so write it as a complete question. Sources from the web have a <code>url</code>.</p>
   <p>Add <code>"stream": true</code> to get the answer while it is written. The last piece then has the <code>sources</code>. For a follow-up question, send the earlier messages too. Instructions and settings such as the temperature come from this assistant, so those in a request are ignored.</p>
   {% else %}
   {{ example("search", "Search", 'curl ' ~ address ~ '/search \\

@@ -7,6 +7,19 @@
   <input name="scope" type="url" value="{{ form.scope }}" maxlength="2000" placeholder="https://www.example.com/help/" aria-describedby="scope-help">
   <small id="scope-help">Leave this empty to read all pages in the sitemap.</small>
 </label>
+{% elif kind == "links" %}
+<label>Address of the first page
+  <input name="address" type="url" value="{{ form.address }}" maxlength="2000" placeholder="https://www.example.com/" aria-describedby="address-help" required>
+  <small id="address-help">RagItUp starts here and follows the links to other pages of the same website.</small>
+</label>
+<label>Only addresses that begin with
+  <input name="scope" type="url" value="{{ form.scope }}" maxlength="2000" placeholder="https://www.example.com/help/" aria-describedby="scope-help">
+  <small id="scope-help">Leave this empty to read the whole website. The first page may be outside of this part.</small>
+</label>
+<label>Pages to read at most
+  <input name="page_limit" type="number" value="{{ form.page_limit }}" min="1" max="2000" aria-describedby="limit-help" required>
+  <small id="limit-help">Pages near the first one come first. If the limit is reached, the rest is left out.</small>
+</label>
 {% else %}
 <label>{{ "New API token" if source else "API token" }}
   <input name="token" type="password" autocomplete="off" aria-describedby="token-help" {% if not source %}required{% endif %}>
@@ -14,7 +27,7 @@
 </label>
 {% endif %}
 <label>Name
-  <input name="name" value="{{ form.name }}" maxlength="100" placeholder="{{ 'www.example.com' if kind == 'sitemap' else 'Notion' }}">
+  <input name="name" value="{{ form.name }}" maxlength="100" placeholder="{{ 'Notion' if kind == 'notion' else 'www.example.com' }}">
 </label>
 <label>Look for changes
   <select name="interval_hours">
@@ -27,5 +40,5 @@
 </div>
 <div>
   <label class="check"><input type="checkbox" name="remove_deleted" aria-describedby="remove-help" {% if form.remove_deleted %}checked{% endif %}> Remove pages that were deleted at the source</label>
-  <small id="remove-help">This also applies to pages {{ "that are no longer in the sitemap" if kind == "sitemap" else "that the connection can no longer see" }}.</small>
+  <small id="remove-help">This also applies to pages {{ {"sitemap": "that are no longer in the sitemap", "links": "beyond the limit", "notion": "that the connection can no longer see"}[kind] }}.</small>
 </div>

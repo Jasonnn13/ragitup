@@ -91,6 +91,8 @@ def test_every_value_is_copied(old_file: Path, db: Connection) -> None:
                     row |= {"write_keywords": 0, "write_questions": 0, "write_summary": False}
                 if table == "document":
                     row["pages"] = ""
+                if table == "source":
+                    row["page_limit"] = 2000
                 if table == "assistant":
                     row["keep_days"] = 0  # Newer too.
                     row |= {"find_keywords": False, "languages": ""}

@@ -17,9 +17,9 @@ from ragitup.main import create_app
 from ragitup.retrieval.index import Index
 from ragitup.sources import store
 from ragitup.sources.download import Downloader
-from ragitup.sources.origin import SourceError
+from ragitup.sources.origin import MAX_FAILURES_IN_A_ROW, SourceError
 from ragitup.sources.sitemap import Sitemap
-from ragitup.sources.syncer import MAX_FAILURES_IN_A_ROW, Syncer
+from ragitup.sources.syncer import Syncer
 from tests.conftest import (
     Outside,
     ask,
@@ -40,6 +40,7 @@ WEBSITE = {
     "auto_process": "on",
     "remove_deleted": "on",
 }
+LINKS = WEBSITE | {"address": SITE, "page_limit": "50"}
 NOTION = {"token": TOKEN, "interval_hours": "24", "auto_process": "on", "remove_deleted": "on"}
 LONG_AGO = "2026-01-05T10:00:00.000Z"
 

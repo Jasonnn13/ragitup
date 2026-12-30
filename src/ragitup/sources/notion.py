@@ -23,6 +23,9 @@ class Notion:
         self._token = token
         self._titles: dict[str, str] = {}
 
+    def test(self) -> str:
+        return self.list_pages().describe()
+
     def list_pages(self) -> Listing:
         pages: dict[str, Page] = {}
         cursor = None

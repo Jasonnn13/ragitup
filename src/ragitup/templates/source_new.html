@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ "Add a website" if kind == "sitemap" else "Add Notion" }}{% endblock %}
+{% block title %}{{ "Add Notion" if kind == "notion" else "Add a website" }}{% endblock %}
 {% block above %}<p class="above"><a href="/knowledge/{{ base.id }}/sources">{{ base.name }}</a></p>{% endblock %}
 {% block content %}
 <div class="with-margin">
@@ -19,6 +19,12 @@
 </ol>
 {% else %}
 <p>RagItUp reads the public pages of one website. Pages behind a sign-in cannot be read. Use a website whose content you may copy.</p>
+{% if kind == "sitemap" %}
+<p>No sitemap? <a href="/knowledge/{{ base.id }}/sources/new/links">Follow the links of the website</a> instead.</p>
+{% else %}
+<p>If the website has a sitemap, <a href="/knowledge/{{ base.id }}/sources/new/sitemap">use it</a>. It is faster, and also finds pages that no link leads to.</p>
+<p>Pages that the website closes to programs in its robots.txt are left out.</p>
+{% endif %}
 {% endif %}
 </aside>
 </div>

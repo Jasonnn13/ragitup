@@ -1,6 +1,7 @@
 """Fetches the pages of one website, and never those of another one."""
 
-from dataclasses import dataclass
+from contextlib import suppress
+from dataclasses import dataclass, field
 from urllib.parse import urljoin, urlsplit
 
 from ragitup.knowledge.webpage import BrokenWebPage, decode_html, read_html
@@ -12,12 +13,17 @@ MAX_PAGE_BYTES = 5 * 1024 * 1024
 MAX_REDIRECTS = 5
 
 
+class NotAPage(SourceError):
+    """The address leads to a file of another type."""
+
+
 @dataclass(frozen=True)
 class Found:
     # After redirects.
     url: str
     title: str
     text: str
+    links: list[str] = field(default_factory=list)
 
     def content(self) -> Content:
         if not self.text:
@@ -43,7 +49,7 @@ class Website:
         content_type = reply.headers.get("content-type", "")
         kind = content_type.split(";")[0].strip().lower()
         if kind not in {"text/plain", "text/html", "application/xhtml+xml"}:
-            raise SourceError("This is not a web page.")
+            raise NotAPage("This is not a web page.")
         text = decode_html(reply.body, content_type)
         if kind == "text/plain":
             return Found(url, "", text.strip())
@@ -51,7 +57,7 @@ class Website:
             page = read_html(text)
         except BrokenWebPage as error:
             raise SourceError(str(error)) from error
-        return Found(url, page.title, page.text)
+        return Found(url, page.title, page.text, _absolute(urljoin(url, page.base), page.links))
 
     def fetch(self, url: str, max_bytes: int) -> tuple[str, Reply]:
         """Return the answer and the address it came from, after redirects."""
@@ -79,6 +85,14 @@ def website(url: str) -> tuple[str, int | None] | None:
     if parts.scheme not in {"http", "https"} or not host or "@" in parts.netloc:
         return None
     return host.removeprefix("www."), port
+
+
+def _absolute(base: str, links: list[str]) -> list[str]:
+    found = []
+    for link in links:
+        with suppress(ValueError):
+            found.append(urljoin(base, link.strip()))
+    return found
 
 
 def require_success(reply: Reply) -> None:

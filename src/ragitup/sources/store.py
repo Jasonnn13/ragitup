@@ -43,10 +43,10 @@ def add_source(
         source_id: int = single(
             db,
             "INSERT INTO source (knowledge_base_id, kind, name, address, scope, token_encrypted,"
-            " interval_hours, auto_process, remove_deleted, next_sync_at)"
+            " page_limit, interval_hours, auto_process, remove_deleted, next_sync_at)"
             " VALUES (%(knowledge_base_id)s, %(kind)s, %(name)s, %(address)s, %(scope)s,"
-            " %(token_encrypted)s, %(interval_hours)s, %(auto_process)s, %(remove_deleted)s,"
-            " %(next_sync_at)s) RETURNING id",
+            " %(token_encrypted)s, %(page_limit)s, %(interval_hours)s, %(auto_process)s,"
+            " %(remove_deleted)s, %(next_sync_at)s) RETURNING id",
             {**settings, "knowledge_base_id": knowledge_base_id, "kind": kind},
         )["id"]
     return source_id
@@ -56,7 +56,8 @@ def update_source(db: Connection, source_id: int, settings: dict[str, object]) -
     with db.transaction():
         db.execute(
             "UPDATE source SET name = %(name)s, address = %(address)s, scope = %(scope)s,"
-            " token_encrypted = %(token_encrypted)s, interval_hours = %(interval_hours)s,"
+            " token_encrypted = %(token_encrypted)s, page_limit = %(page_limit)s,"
+            " interval_hours = %(interval_hours)s,"
             " auto_process = %(auto_process)s, remove_deleted = %(remove_deleted)s,"
             " next_sync_at = %(next_sync_at)s WHERE id = %(id)s",
             {**settings, "id": source_id},

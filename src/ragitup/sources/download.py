@@ -28,7 +28,7 @@ class Downloader:
     def __init__(self, client: httpx.Client, pause: Callable[[float], None]) -> None:
         """pause waits this many seconds. It may raise an exception to give up instead."""
         self._client = client
-        self._pause = pause
+        self.pause = pause
 
     def fetch(self, method: str, url: str | httpx.URL, max_bytes: int, **options: Any) -> Reply:
         """Send a request, and repeat it if the server is busy. Redirects are not followed."""
@@ -37,7 +37,7 @@ class Downloader:
             if reply.status not in BUSY:
                 return reply
             wanted = reply.headers.get("retry-after", "")
-            self._pause(min(int(wanted), MAX_PAUSE) if wanted.isdecimal() else 5)
+            self.pause(min(int(wanted), MAX_PAUSE) if wanted.isdecimal() else 5)
         return self._fetch_once(method, url, max_bytes, **options)
 
     def _fetch_once(

@@ -10,13 +10,18 @@ from ragitup.knowledge import store as documents
 from ragitup.knowledge.service import SyncedPage, Tools
 from ragitup.retrieval.index import IndexUnavailable
 from ragitup.sources import service, store
-from ragitup.sources.origin import MAX_PAGES, Origin, PageGone, SourceError
+from ragitup.sources.origin import (
+    MAX_FAILURES_IN_A_ROW,
+    Listing,
+    Origin,
+    PageGone,
+    SourceError,
+    many_failures,
+)
 from ragitup.sources.store import Changes
 
 logger = logging.getLogger(__name__)
 
-# After this many failures in a row, the source itself has a problem.
-MAX_FAILURES_IN_A_ROW = 10
 SHOWN_PROBLEMS = 5
 
 
@@ -74,11 +79,11 @@ def sync(
     listing = origin.list_pages()
     known = {page["external_id"]: page for page in documents.list_pages(db, source["id"])}
     pages, gone = list(listing.pages), []
-    for external_id in known.keys() - {page.id for page in pages}:
+    for external_id in sorted(known.keys() - {page.id for page in pages}):
         pause(0)
         if page := origin.find(external_id):
             pages.append(page)
-        elif listing.complete:
+        elif listing.complete or listing.others_gone:
             gone.append(known[external_id])
 
     problems: list[str] = []
@@ -100,9 +105,7 @@ def sync(
             changes.skipped += 1
             failures += 1
             if failures == MAX_FAILURES_IN_A_ROW:
-                raise SourceError(
-                    f"Stopped, because {failures} pages in a row could not be read. {problems[-1]}"
-                ) from error
+                raise many_failures(problems[-1]) from error
             continue
         readable += 1
         failures = 0
@@ -126,14 +129,14 @@ def sync(
             if full := documents.get_document(db, document["id"]):
                 knowledge.delete_document(db, tools, full)
                 changes.removed += 1
-    return _note(listing.complete, problems)
+    return _note(listing, problems)
 
 
-def _note(complete: bool, problems: list[str]) -> str:
+def _note(listing: Listing, problems: list[str]) -> str:
     lines = []
-    if not complete:
+    if not listing.complete:
         lines.append(
-            f"There are more pages than the limit of {MAX_PAGES:,}. The rest was left out."
+            f"There are more pages than the limit of {listing.limit:,}. The rest was left out."
         )
     lines += problems[:SHOWN_PROBLEMS]
     if len(problems) > SHOWN_PROBLEMS:

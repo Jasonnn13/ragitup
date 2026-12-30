@@ -24,6 +24,14 @@ def test_only_the_main_part_of_a_web_page_is_read() -> None:
     )
 
 
+def test_links_are_found_in_menus_too() -> None:
+    page = read_html(
+        """<base href="/docs/"><nav><a href="a">A</a></nav><main><a href=" b?x=1&amp;y=2 ">B</a>
+        <a name="top">Top</a><a rel="nofollow" href="/login">Sign in</a></main>"""
+    )
+    assert (page.base, page.links) == ("/docs/", ["a", " b?x=1&y=2 "])
+
+
 @pytest.mark.parametrize(
     "page",
     [

@@ -23,6 +23,9 @@ class Sitemap:
         self._address = address
         self._scope = scope
 
+    def test(self) -> str:
+        return self.list_pages().describe()
+
     def list_pages(self) -> Listing:
         text = self._read_sitemap(self._address)
         if "<sitemapindex" not in text:

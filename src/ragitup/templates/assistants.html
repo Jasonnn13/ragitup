@@ -14,7 +14,7 @@
     <p>Give the first one a name and say what it may use to answer. Everything else has a good default.</p>
     <p><a class="button quiet" href="/assistants/new">Create the first assistant</a></p>
     {% endif %}
-    {% if not ready %}<p class="message">First <a href="/models">choose the default models</a> and <a href="/knowledge">create a knowledge base</a>.</p>{% endif %}
+    {% if not ready %}<p class="message">{% if request.state.account.is_admin %}First <a href="/models">choose the default models</a>{% else %}First an admin has to choose the default models{% endif %}. Then <a href="/knowledge">create a knowledge base</a>.</p>{% endif %}
   </div>
   <aside class="margin">
     <p>An assistant answers questions from the knowledge bases you give it, and shows where each answer comes from.</p>

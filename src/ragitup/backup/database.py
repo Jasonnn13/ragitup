@@ -8,8 +8,9 @@ from psycopg.sql import SQL, Composed, Identifier
 
 from ragitup.db import Connection, migrate, newest_version, schema_version, single
 
-# The version is created again by the migrations. Nobody should stay signed in after a restore.
-_LEFT_OUT = {"migration", "session"}
+# The version is created again by the migrations. After a restore, nobody should be signed in,
+# and no link to choose a password should work.
+_LEFT_OUT = {"migration", "session", "account_link"}
 _BLOCK = 1024 * 1024
 _SEQUENCES = (
     "SELECT sequencename AS name, last_value AS last FROM pg_sequences"

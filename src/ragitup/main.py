@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from qdrant_client import QdrantClient
 
 from ragitup import overview
+from ragitup.accounts import management
 from ragitup.accounts import routes as accounts
 from ragitup.accounts.service import SignInGuard
 from ragitup.assistants import routes as assistants
@@ -124,6 +125,7 @@ def create_app(
     app.mount("/static", StaticFiles(directory=PACKAGE / "static"), name="static")
     app.include_router(accounts.public)
     app.include_router(accounts.private)
+    app.include_router(management.router)
     app.include_router(overview.router)
     app.include_router(providers.router)
     app.include_router(tracing.router)
@@ -139,6 +141,10 @@ def create_app(
     @app.exception_handler(RedirectTo)
     async def redirect(request: Request, exc: RedirectTo) -> Response:
         return RedirectResponse(exc.url, status_code=303)
+
+    @app.exception_handler(403)
+    async def not_allowed(request: Request, exc: HTTPException) -> Response:
+        return templates.TemplateResponse(request, "not_allowed.html", status_code=403)
 
     @app.exception_handler(404)
     async def not_found(request: Request, exc: HTTPException) -> Response:

@@ -7,6 +7,7 @@
   (has_files, "/knowledge", "Add files to a knowledge base"),
   (assistants, "/assistants", "Create an assistant"),
 ] %}
+{% set admin = request.state.account.is_admin %}
 {% set ready = steps | rejectattr(0) | list | length == 0 %}
 {% block head %}{% if ready %}<script src="/static/overview.js" defer></script>{% endif %}{% endblock %}
 {% block heading %}
@@ -41,7 +42,7 @@
   {% else %}
   <ol class="steps">
     {% for done, url, label in steps %}
-    <li {% if done %}class="done"{% endif %}><h3><a href="{{ url }}">{{ label }}</a></h3> <span class="{{ "good" if done else "soft" }}">{{ "Done" if done else "To do" }}</span></li>
+    <li {% if done %}class="done"{% endif %}><h3>{% if url == "/models" and not admin %}{{ label }}{% else %}<a href="{{ url }}">{{ label }}</a>{% endif %}</h3> <span class="{{ "good" if done else "soft" }}">{{ "Done" if done else "To do" if admin or url != "/models" else "For an admin" }}</span></li>
     {% endfor %}
   </ol>
   {% endif %}
@@ -58,10 +59,14 @@
     {% endif %}
     {% if search_ready %}
     <h2>Working</h2>
-    <p>The search service is running.{% if connections %} Models come from {{ connections | join(", ", attribute="name") }}.{% endif %}</p>
+    <p>The search service is running.{% if admin and connections %} Models come from {{ connections | join(", ", attribute="name") }}.{% endif %}</p>
     {% endif %}
+    {% if admin %}
+    <h2>Accounts</h2>
+    <p><a href="/accounts">Add people</a> who build knowledge bases and assistants with you.</p>
     <h2>Backup</h2>
     <p><a href="/backup">Save or restore everything</a> in one file.</p>
+    {% endif %}
   </aside>
 </div>
 {% endblock %}

@@ -59,6 +59,8 @@ def copy_from_sqlite(db: Connection, path: Path) -> None:
         with db.transaction():
             for table in TABLES:
                 _copy(old, db, table)
+            # There was only one kind of account.
+            db.execute("UPDATE account SET is_admin = TRUE")
     logger.warning("Copied the data from %s", path)
 
 

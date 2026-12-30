@@ -13,6 +13,7 @@ from typing import Any
 import boto3
 import httpx
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from psycopg.sql import SQL, Identifier
 from pypdf import PdfReader
@@ -208,6 +209,22 @@ def visitor(config: Config, outside: Outside, index: Index) -> Iterator[TestClie
 def admin(visitor: TestClient) -> TestClient:
     assert visitor.post("/setup", data=ADMIN).status_code == 303
     return visitor
+
+
+def join(admin: TestClient, username: str, role: str = "builder") -> TestClient:
+    """Add an account and return a second browser in which that person is signed in."""
+    page = admin.post("/accounts", data={"username": username, "role": role}).text
+    assert isinstance(admin.app, FastAPI)
+    # The app is already running, so this client must not start it again.
+    client = TestClient(admin.app, follow_redirects=False)
+    form = {"token": link_token(page), "password": f"password of {username}"}
+    assert client.post("/join", data=form).headers["location"] == "/"
+    return client
+
+
+def link_token(page: str) -> str:
+    [token] = re.findall(r"/join#name=[^&]*&amp;token=([\w-]+)<", page)
+    return str(token)
 
 
 @pytest.fixture

@@ -1,9 +1,10 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 
 from ragitup.accounts import service, store
+from ragitup.db import Row
 from ragitup.web import Db, RedirectTo, templates
 
 SESSION_COOKIE = "ragitup_session"
@@ -11,11 +12,21 @@ SESSION_COOKIE = "ragitup_session"
 public = APIRouter()
 
 
-def require_account(request: Request, db: Db) -> None:
-    username = service.signed_in_username(db, request.cookies.get(SESSION_COOKIE))
-    if username is None:
+def require_account(request: Request, db: Db) -> Row:
+    account = service.signed_in_account(db, request.cookies.get(SESSION_COOKIE))
+    if account is None:
         raise RedirectTo("/login" if store.account_exists(db) else "/setup")
-    request.state.username = username
+    # For the head of every page.
+    request.state.account = account
+    return account
+
+
+SignedIn = Annotated[Row, Depends(require_account)]
+
+
+def require_admin(account: SignedIn) -> None:
+    if not account["is_admin"]:
+        raise HTTPException(403)
 
 
 private = APIRouter(dependencies=[Depends(require_account)])
@@ -67,16 +78,77 @@ def log_in(
     return _start_session(request, token)
 
 
+@public.get("/join")
+def show_join(request: Request) -> Response:
+    # The browser keeps the token in the address to itself, and a script enters it in the form.
+    return templates.TemplateResponse(request, "join.html", {"min": service.MIN_PASSWORD})
+
+
+@public.post("/join")
+def join(
+    request: Request,
+    db: Db,
+    token: Annotated[str, Form()] = "",
+    password: Annotated[str, Form()] = "",
+) -> Response:
+    context: dict[str, object] = {"min": service.MIN_PASSWORD}
+    try:
+        context |= {"username": service.link_account(db, token)["username"], "token": token}
+        session = service.use_link(db, token, password)
+    except service.AccountError as error:
+        context["error"] = str(error)
+        return templates.TemplateResponse(request, "join.html", context, status_code=400)
+    return _start_session(request, session)
+
+
+@private.get("/account")
+def show_own_account(request: Request, changed: bool = False) -> Response:
+    return _own_account(request, changed=changed)
+
+
+@private.post("/account")
+def change_password(
+    request: Request,
+    db: Db,
+    account: SignedIn,
+    current: Annotated[str, Form()] = "",
+    password: Annotated[str, Form()] = "",
+) -> Response:
+    guard = request.app.state.sign_in_guard
+    try:
+        token = service.change_password(db, guard, account, current, password)
+    except service.AccountError as error:
+        return _own_account(request, error=str(error))
+    return _start_session(request, token, "/account?changed=1")
+
+
+@private.post("/logout/everywhere")
+def log_out_everywhere(db: Db, account: SignedIn) -> Response:
+    with db.transaction():
+        store.delete_access(db, account["id"])
+    return _signed_out()
+
+
 @private.post("/logout")
 def log_out(request: Request, db: Db) -> Response:
     service.sign_out(db, request.cookies[SESSION_COOKIE])
+    return _signed_out()
+
+
+def _signed_out() -> Response:
     response = RedirectResponse("/login", status_code=303)
     response.delete_cookie(SESSION_COOKIE)
     return response
 
 
-def _start_session(request: Request, token: str) -> Response:
-    response = RedirectResponse("/", status_code=303)
+def _own_account(request: Request, **context: object) -> Response:
+    context["min"] = service.MIN_PASSWORD
+    status = 400 if "error" in context else 200
+    return templates.TemplateResponse(request, "own_account.html", context, status_code=status)
+
+
+def _start_session(request: Request, token: str, url: str = "/") -> Response:
+    response = RedirectResponse(url, status_code=303)
     response.set_cookie(
         SESSION_COOKIE,
         token,

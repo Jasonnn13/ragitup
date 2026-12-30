@@ -76,7 +76,7 @@ header + main > .band { margin-top: -1px; }
 .bar nav a:hover { background: color-mix(in srgb, var(--page) 55%, transparent); }
 .bar nav [aria-current] { background: var(--page); font-weight: 600; }
 .bar form { display: flex; align-items: center; gap: 1rem; margin-left: auto; }
-.bar form span { max-width: 12rem; overflow: hidden; color: var(--soft); text-overflow: ellipsis; white-space: nowrap; }
+.bar form a { max-width: 12rem; overflow: hidden; color: var(--soft); text-overflow: ellipsis; white-space: nowrap; }
 .band .brand { margin: 0; color: var(--accent); font: 600 1.5rem/1.3 var(--serif); text-decoration: none; }
 .above { margin-block: .6rem -1rem; font-size: .92rem; }
 .title { display: flex; align-items: center; gap: 1.1rem; padding-block: 1.6rem; }

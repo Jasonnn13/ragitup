@@ -4,7 +4,7 @@ from contextlib import closing
 from pydantic import BaseModel
 
 from ragitup.assistants import prompts, store
-from ragitup.assistants.answering import answer, parse_variables
+from ragitup.assistants.answering import Web, answer, parse_variables
 from ragitup.assistants.attachments import Upload, check_length, read_files
 from ragitup.db import Connection, Row
 from ragitup.forms import (
@@ -24,6 +24,7 @@ from ragitup.sharing import is_owner
 from ragitup.tracing.models import RecordedModels
 from ragitup.tracing.store import get_settings
 from ragitup.tracing.trace import Trace
+from ragitup.websearch.service import open_tavily
 
 MAX_QUESTION = 2000
 # Older questions are left out, so a long conversation does not get more and more expensive.
@@ -63,6 +64,7 @@ class AssistantForm(BaseModel):
     show_citations: str = ""
     multi_turn: str = ""
     allow_files: str = ""
+    allow_web: str = ""
     find_keywords: str = ""
     languages: str = ""
     threshold: str = ""
@@ -90,7 +92,7 @@ NEW = AssistantForm(
 
 
 def form_of(db: Connection, assistant: Row) -> AssistantForm:
-    boxes = {"show_citations", "multi_turn", "rerank", "find_keywords", "allow_files"}
+    boxes = {"show_citations", "multi_turn", "rerank", "find_keywords", "allow_files", "allow_web"}
     fields: dict[str, str | list[int]] = {
         name: ("on" if value else "") if name in boxes else "" if value is None else str(value)
         for name, value in dict(assistant).items()
@@ -149,6 +151,7 @@ def ask(
     history: list[prompts.Turn] | None = None,
     visitor: str = "",
     uploads: Sequence[Upload] = (),
+    search_web: bool = False,
 ) -> Iterator[str | Row]:
     """Answer and save a question. Yield pieces of the answer, then the saved message.
 
@@ -171,6 +174,16 @@ def ask(
     files += new_files
     if new_files:
         check_length(files)
+    web = None
+    if search_web:
+        if not assistant["searches_web"]:
+            raise FormError("This assistant does not search the web. Reload the page.")
+        # Questions asked without the web stay here, also as part of a later one.
+        asked = [message["web_question"] for message in earlier if message["web_question"]]
+        web = Web(
+            open_tavily(db, tools.vault, tools.http),
+            asked[-MAX_HISTORY:] if assistant["multi_turn"] else [],
+        )
     if history is None:
         history = [
             (message["question"], message["answer"])
@@ -195,6 +208,7 @@ def ask(
                 history[-MAX_HISTORY:],
                 question,
                 files,
+                web,
             )
             # Closing ends every step before the trace is sent.
             with closing(pieces):
@@ -248,6 +262,7 @@ def _checked(form: AssistantForm) -> dict[str, store.Value]:
         "show_citations": bool(form.show_citations),
         "multi_turn": bool(form.multi_turn),
         "allow_files": bool(form.allow_files),
+        "allow_web": bool(form.allow_web),
         "find_keywords": bool(form.find_keywords),
         "languages": valid_languages(form.languages, MAX_LANGUAGES),
         "threshold": int(form.threshold),

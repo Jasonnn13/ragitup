@@ -70,6 +70,7 @@
     <p>{{ subject.question }}</p>
     {% if subject.search and subject.search.question != subject.question %}<p class="soft lines">Searched for: {{ subject.search.question }}</p>{% endif %}
     {% if subject.files %}<p class="soft">Attached: {{ subject.files | join(", ") }}. The answer model was given all of their text. This page looks only at the knowledge.</p>{% endif %}
+    {% if subject.web_question %}<p class="soft">Searched the web for: {{ subject.web_question }}. This page looks only at the knowledge.</p>{% endif %}
     <h2>Answer</h2>
     <p class="passage">{{ subject.answer }}</p>
   </aside>

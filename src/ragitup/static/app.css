@@ -240,6 +240,8 @@ form + details, p + details, details + details, details + p { margin-top: 1rem; 
 .source { margin: 0 0 1rem; transition: border-color .15s, background .15s; }
 .source summary { display: block; width: auto; color: inherit; }
 .source summary::-webkit-details-marker { display: none; }
+.web { border-left-style: dashed; border-color: var(--field-line); }
+.site { display: block; font-weight: 400; }
 .source .start { display: block; font: 1rem/1.5 var(--serif); }
 .source[open] .start { display: none; }
 .source > :not(summary) { margin: .3rem 0; }
@@ -256,6 +258,8 @@ form + details, p + details, details + details, details + p { margin-top: 1rem; 
 .attach svg { width: 1.35rem; fill: none; stroke: var(--soft); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .attach:hover { background: var(--tint); }
 .attach:has(:focus-visible) { outline: 2px solid var(--button, var(--accent)); }
+.attach:has(:checked) { background: var(--button, var(--accent)); }
+.attach:has(:checked) svg { stroke: var(--on-button, var(--on-accent)); }
 #attached { display: flex; grid-column: 1 / -1; align-items: center; gap: .75rem; max-width: none; margin: 0; font-size: .92rem; overflow-wrap: anywhere; }
 #attached button { flex: none; padding: .15rem .6rem; }
 .question small { display: block; font-weight: 400; }

@@ -23,6 +23,12 @@
     </label>
     <span id="attach-help" class="hidden">{{ limits }}</span>
     {% endif %}
+    {% if assistant.searches_web %}
+    <label class="attach" title="Search the web too. Your question is then sent to the search service Tavily."><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c-5 5.5-5 12.5 0 18M12 3c5 5.5 5 12.5 0 18"/></svg><span class="hidden">Search the web too</span>
+      <input class="hidden" type="checkbox" name="web" value="1" autocomplete="off" aria-describedby="web-search-help">
+    </label>
+    <span id="web-search-help" class="hidden">Your question is then sent to the search service Tavily.</span>
+    {% endif %}
     <label class="hidden" for="question">Question</label>
     <input id="question" name="question" maxlength="{{ max_question }}" placeholder="Ask {{ look and look.title or assistant.name }}" autocomplete="off" {% if not embedded %}autofocus{% endif %} required>
     <button>Ask</button>

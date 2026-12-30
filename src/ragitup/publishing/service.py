@@ -152,6 +152,7 @@ def ask(
     question: str,
     visitor: str = "",
     uploads: Sequence[Upload] = (),
+    search_web: bool = False,
 ) -> Iterator[str | Row]:
     """Answer a question from outside the dashboard, if the assistant is published."""
     publication, assistant = _published(db, assistant_id)
@@ -167,6 +168,7 @@ def ask(
         question,
         visitor=visitor.strip()[:MAX_VISITOR],
         uploads=uploads,
+        search_web=search_web,
     )
 
 

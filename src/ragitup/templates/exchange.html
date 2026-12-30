@@ -1,5 +1,5 @@
 <article class="exchange">
-  <p class="question"><span class="hidden">You: </span>{{ message.question }}{% if message.files %}<small class="soft">Attached: {{ message.files | join(", ") }}</small>{% endif %}</p>
+  <p class="question"><span class="hidden">You: </span>{{ message.question }}{% if message.files %}<small class="soft">Attached: {{ message.files | join(", ") }}</small>{% endif %}{% if message.web_question %}<small class="soft">Searched the web {% if message.web_question == message.question %}too{% else %}for: {{ message.web_question }}{% endif %}</small>{% endif %}</p>
   <div class="answer">
     <p class="passage">
       {%- for part in message.answer | split_citations -%}
@@ -24,10 +24,11 @@
   {% if sources %}
   <div class="margin" role="group" aria-label="Sources">
     {% for source in sources %}
-    <details class="note source" id="source-{{ message.id }}-{{ source.number }}">
-      <summary><strong>{{ source.number }}. {{ source.document_name }}</strong> <span class="start" aria-hidden="true">{{ source.text | truncate(160) }}</span></summary>
+    <details class="note source{% if source.url %} web{% endif %}" id="source-{{ message.id }}-{{ source.number }}">
+      <summary><strong>{{ source.number }}. {{ source.document_name }}</strong> {% if source.url %}<span class="soft site">Web page on {{ source.url | site }}</span> {% endif %}<span class="start" aria-hidden="true">{{ source.text | truncate(160) }}</span></summary>
       <p class="passage">{{ source.text }}</p>
-      {% if source.attached %}<p class="soft">From an attached file.</p>
+      {% if source.url %}<p><a href="{{ source.url }}" target="_blank" rel="noreferrer nofollow">Open the web page</a></p>
+      {% elif source.attached %}<p class="soft">From an attached file.</p>
       {% elif public %}
       {% elif source.chunk_id %}<p><a href="/passages/{{ source.chunk_id }}">Open in the file</a></p>
       {% else %}<p class="soft">This passage has been replaced or deleted since.</p>{% endif %}

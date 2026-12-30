@@ -1,0 +1,8 @@
+<label>Address of the folder
+  <input name="address" type="url" value="{{ form.address }}" maxlength="2000" placeholder="https://drive.google.com/drive/folders/…" aria-describedby="address-help" required>
+  <small id="address-help">Open the folder in Google Drive and copy the address from your browser. Folders inside of it are read too.</small>
+</label>
+<label>{{ "New key" if source else "Key" }}
+  <textarea name="token" rows="5" autocomplete="off" spellcheck="false" aria-describedby="token-help" {% if not source %}required{% endif %}></textarea>
+  <small id="token-help">{% if source %}A key is saved. Enter another one only to replace it.{% else %}The whole content of the JSON file from Google. Stored encrypted.{% endif %}</small>
+</label>

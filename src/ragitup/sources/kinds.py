@@ -1,5 +1,6 @@
 """The kinds of data sources: what each one needs, and what reads it."""
 
+import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -9,6 +10,7 @@ from pydantic import BaseModel
 
 from ragitup.forms import FormError
 from ragitup.sources.download import Downloader
+from ragitup.sources.drive import Drive, folder_id, read_key
 from ragitup.sources.github import GitHub, parse_address
 from ragitup.sources.links import Links
 from ragitup.sources.mailbox import Mailbox
@@ -53,14 +55,16 @@ class Kind:
     # Checks a new token, if this kind has one.
     check_token: Callable[[str], str] | None = None
     token_required: bool = True
+    # What people call the token.
+    asks_for: str = "API token"
 
 
 def default_name(kind: str, access: Access) -> str:
     parts = urlsplit(access.address)
     if kind == "github":
         return parts.path.strip("/")
-    if kind == "email":
-        return access.account
+    if kind in {"email", "drive"}:
+        return access.account or KINDS[kind].label
     return parts.hostname or KINDS[kind].label
 
 
@@ -98,6 +102,25 @@ def _email(form: SourceForm) -> Access:
     if not folder.isprintable() or len(folder) > 250:
         raise FormError("Enter the name of the folder as your email program shows it.")
     return Access(host, folder, page_limit=_page_limit(form), account=account)
+
+
+def _drive(form: SourceForm) -> Access:
+    address = form.address.strip()
+    if folder_id(address) is None:
+        raise FormError(
+            "Enter the address of a folder, like https://drive.google.com/drive/folders/…"
+        )
+    return Access(address)
+
+
+def _key_file(text: str) -> str:
+    """Return the two parts of the key file that are needed."""
+    try:
+        read_key(text)
+        details = json.loads(text)
+    except ValueError as error:
+        raise FormError("Enter the whole content of the JSON key file from Google.") from error
+    return json.dumps({name: details[name] for name in ("client_email", "private_key")})
 
 
 def _token(token: str, message: str) -> str:
@@ -159,5 +182,14 @@ KINDS = {
             access.address, access.account, access.token, access.scope, access.page_limit, sites
         ),
         check_token=_password,
+        asks_for="password",
+    ),
+    "drive": Kind(
+        "Google Drive",
+        "that are no longer in the folder",
+        _drive,
+        lambda access, load, sites: Drive(load, access.address, access.token),
+        check_token=_key_file,
+        asks_for="key",
     ),
 }

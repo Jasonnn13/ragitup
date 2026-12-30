@@ -134,7 +134,7 @@ def _access(tools: Tools, kind: str, form: SourceForm, saved: Row | None) -> Acc
     elif saved is not None:
         token = _saved_token(tools, saved)
     if not token and about.token_required:
-        raise FormError("Enter the password." if kind == "email" else "Enter the API token.")
+        raise FormError(f"Enter the {about.asks_for}.")
     return replace(access, token=token)
 
 

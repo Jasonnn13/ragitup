@@ -92,14 +92,17 @@ def count_search_models(db: Connection, assistant_id: int) -> int:
     return count
 
 
-def start_run(db: Connection, assistant_id: int, thorough: bool) -> bool:
+def start_run(
+    db: Connection, assistant_id: int, thorough: bool = False, search_web: bool = False
+) -> bool:
     """Plan a run of all tests. Return False if one is already running or there are no tests."""
     with db.transaction():
         run_id = db.execute(
-            "INSERT INTO test_run (assistant_id, thorough) SELECT %(id)s, %(thorough)s"
+            "INSERT INTO test_run (assistant_id, thorough, search_web)"
+            " SELECT %(id)s, %(thorough)s, %(search_web)s"
             " WHERE EXISTS (SELECT 1 FROM test_question WHERE assistant_id = %(id)s)"
             " ON CONFLICT DO NOTHING RETURNING id",
-            {"id": assistant_id, "thorough": thorough},
+            {"id": assistant_id, "thorough": thorough, "search_web": search_web},
         ).fetchone()
         if run_id is None:
             return False
@@ -128,7 +131,7 @@ def end_run(db: Connection, run_id: int, status: str, message: str = "") -> None
 def next_waiting(db: Connection) -> Row | None:
     """Return the next test to check, with its assistant's ID and the kind of answer."""
     row: Row | None = db.execute(
-        "SELECT test_result.*, assistant_id, thorough FROM test_result"
+        "SELECT test_result.*, assistant_id, thorough, search_web FROM test_result"
         " JOIN test_run ON test_run.id = run_id"
         " WHERE test_run.status = 'running' AND test_result.status = 'waiting'"
         " ORDER BY test_result.id LIMIT 1"

@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from pydantic import BaseModel
 
 from ragitup.assistants import store as assistants
-from ragitup.assistants.answering import Answer, answer, answer_model
+from ragitup.assistants.answering import Answer, Web, answer, answer_model
 from ragitup.assistants.prompts import keep_citations
 from ragitup.assistants.service import MAX_QUESTION
 from ragitup.db import Connection, Row
@@ -16,6 +16,7 @@ from ragitup.testing import store
 from ragitup.testing.judge import judge_messages, read_verdict
 from ragitup.testing.store import Verdict
 from ragitup.tracing.trace import Trace
+from ragitup.websearch.service import open_tavily
 
 MAX_EXPECTED = 5000
 
@@ -40,7 +41,7 @@ def form_from_message(db: Connection, message: Row) -> QuestionForm:
     """Prepare a test from a question that was really asked. A bad answer is left out."""
     if message["unanswered"] or message["rating"] == -1:
         return QuestionForm(question=message["question"])
-    # A test has no attached files and no web, so only a file of the knowledge can be expected.
+    # Only a file of the knowledge can be expected, not an attached file or a web page.
     names = [
         source["document_name"]
         for source in assistants.list_citations(db, message["id"])
@@ -90,6 +91,7 @@ def check(db: Connection, tools: Tools, test: Row) -> Verdict:
         raise ProviderError("The assistant was deleted.")
     models = providers.open_saved(db, tools.vault, tools.http)
     base_ids = assistants.assigned_knowledge(db, assistant["id"])
+    web = Web(open_tavily(db, tools.vault, tools.http), []) if test["search_web"] else None
     pieces = answer(
         db,
         tools.index,
@@ -99,6 +101,7 @@ def check(db: Connection, tools: Tools, test: Row) -> Verdict:
         base_ids,
         [],
         test["question"],
+        web=web,
         thorough=test["thorough"],
     )
     given = next(piece for piece in pieces if isinstance(piece, Answer))

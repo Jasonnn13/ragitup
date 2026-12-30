@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current phase: 12, Organized knowledge.** Status: in progress. Phases 1 to 11 are done, except for the [open tests](#open-tests). The stack is described in [architecture.md](architecture.md).
+**Current phase: 13, Compare and share.** Status: planned. Phases 1 to 12 are done, except for the [open tests](#open-tests). The stack is described in [architecture.md](architecture.md).
 
 Phases 1 to 5 make up the first version: one complete path from content to a published assistant. The open tests need real accounts or people. The reasons behind the project are in [IDEA.md](../IDEA.md).
 
@@ -17,9 +17,10 @@ Phases 1 to 5 make up the first version: one complete path from content to a pub
 | 9. More content         | More file types and data sources                                                             | Done, except for open tests |
 | 10. People and API      | Several people build together, and other programs can ask questions                          | Done, except for open tests |
 | 11. Channels and extras | More places to chat and more ways to answer                                                  | Done, except for open tests |
-| 12. Organized knowledge | Builders keep many files in order, and assistants understand pictures                        | Current                     |
+| 12. Organized knowledge | Builders keep many files in order, and assistants understand pictures                        | Done, except for open tests |
+| 13. Compare and share   | Builders choose a model by its answers, and other people can start the app quickly           | Current                     |
 
-A phase starts only when the previous one meets its exit criteria and the project owner agrees. The owner agreed to start phases 6 to 12 with these tests open.
+A phase starts only when the previous one meets its exit criteria and the project owner agrees. The owner agreed to start phases 6 to 13 with these tests open.
 
 ### Open tests
 
@@ -407,23 +408,61 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 - Someone who was not chosen gets no answer from a Telegram bot, and their message is not sent to a model.
 - After the update, existing files, assistants and published chats answer as before, without processing anything again.
 
+## Phase 13: Compare and share
+
+**Goal:** a builder chooses a model by its answers instead of its name, tables and long files can be asked about precisely, and someone else can start RagItUp without building it.
+
+**Comparing models** (RAGFlow's multi-model comparison)
+
+- [ ] One question to up to three answer models side by side, with the same passages and settings. Nothing changes in the assistant
+- [ ] Each answer shows its sources, how long it took and how many tokens it used, if the provider says so
+- [ ] "Use this model" saves the chosen model for the assistant
+- [ ] Test questions with another model than the one of the assistant, and two test runs next to each other
+
+**Tables** (RAGFlow's column roles)
+
+- [ ] For each column of a table: search in it, use it as a label of the row, or both. As before until a builder changes it
+- [ ] Filters for assistants, the test search, the search page, the API and test questions work on rows too
+- [ ] "Why is this answer bad?" says when the filter left out a row that has the answer
+
+**Files in the chat**
+
+- [ ] Longer files: only the passages that fit the question go to the answer model, and the page says so. Short files are still used as a whole
+- [ ] Files and pictures in Discord, Telegram and the API, if the builder turned on attached files for the assistant
+- [ ] Limits on size, number and reading time that hold in every place
+
+**Ready to share**
+
+- [ ] All checks run on GitHub for every push
+- [ ] A ready-made image, so that a tester needs only Docker, one file and one command. It is published only after the project owner agrees
+- [ ] A license, chosen by the project owner, and the licenses of the models and programs in the image
+- [ ] The file storage works on a small disk, and the app warns before the disk is full ([problem 0007](problems/0007-file-storage-stops-on-a-small-disk.md))
+
+**Exit criteria**
+
+- With stand-ins for three models, one question gives three answers from the same passages. A model that fails or is slow does not hold up the others, and the assistant stays unchanged until "Use this model".
+- In a table with 1,000 rows, a filter on a column finds only matching rows in every place that answers or searches. A question or request cannot widen the filter of an assistant.
+- A question about the last page of a 200-page file is answered from that page. No other conversation, search or assistant can find the file, and it is gone after the conversation is deleted.
+- With stand-ins for Discord and Telegram, a file is used only if the builder allows it, and a file that is too large gets a reply with the reason.
+- On a computer without the source code, the published file and one command lead to the setup page. The image contains no keys and no data.
+- With 6 GB of space, files can still be added after the storage has restarted. When space runs low, admins see a warning before files are refused.
+- After the update, existing tables, chats and test runs behave as before, without processing anything again.
+
 ## Backlog
 
 Not scheduled. An item moves into a phase only by agreement. The full list of settings is in [IDEA.md](../IDEA.md#settings).
 
-- **Models:** Azure OpenAI, Amazon Bedrock, comparing two models side by side
+- **Models:** Azure OpenAI, Amazon Bedrock
 - **Files:** recordings, turned into text with a speech model from a provider
 - **Data sources:** code, issues and wikis on GitHub, files in Slack, Microsoft 365 mailboxes, properties of Notion database entries, databases and the other RAGFlow sources
 - **Voice:** asking by voice, and answers read aloud, with speech models from a provider
 - **Web search:** other services than Tavily
 - **Chat window:** its own words in other languages
-- **Files in the chat:** longer files, of which only the fitting passages are used, and files in Discord, Telegram and the API
 - **Chat apps:** WhatsApp, Lark, DingTalk, WeCom and QQ
-- **Knowledge:** labels for single passages, table columns as labels, own patterns for headings, the first passage as context for all others
+- **Knowledge:** labels for single passages of other files than tables, own patterns for headings, the first passage as context for all others
 - **People:** several teams, a role that can only ask and search, sign-in through a company account
 - **Search page:** a mind map of the results
 - **API:** creating and changing assistants, knowledge bases and passages
-- **Other:** ready-made Docker image
 
 ## Not planned
 

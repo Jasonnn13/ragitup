@@ -1,0 +1,146 @@
+"""Reads the files that people attach to a question.
+
+Anyone who can open a published chat can send them. They are therefore read in a program of its
+own with little time and memory: python -m ragitup.assistants.attachments <folder>
+"""
+
+import json
+import logging
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path, PurePath
+from typing import Any, BinaryIO
+
+from ragitup.forms import FormError
+from ragitup.knowledge import chunking, parsing
+from ragitup.knowledge.layout import safe_variables
+
+logger = logging.getLogger(__name__)
+
+# The name and content of a file.
+Upload = tuple[str, BinaryIO]
+
+MAX_FILES = 3
+MAX_FILE_BYTES = 10 * 1024 * 1024
+# For all files of a conversation together, because each question sends them to the answer model.
+MAX_CHARACTERS = 50_000
+# Reading pictures and scans takes too much time and memory to offer it to everyone.
+KINDS = {suffix: kind for suffix, kind in parsing.KINDS.items() if kind != "picture"}
+SECONDS = 30
+WAIT_SECONDS = 5
+MEMORY_BYTES = 1024**3
+RULES = chunking.Rules(size=512, overlap=0, delimiters=["\n", "."])
+
+# Each reading keeps one processor busy, and the app needs some for itself.
+_places = threading.BoundedSemaphore(2)
+
+
+@dataclass(frozen=True)
+class AttachedFile:
+    name: str
+    passages: list[str]
+
+
+def read_files(uploads: Sequence[Upload]) -> list[AttachedFile]:
+    """Return the text of the files. Raise FormError if one cannot be used."""
+    if not uploads:
+        return []
+    if len(uploads) > MAX_FILES:
+        raise FormError(f"Attach at most {MAX_FILES} files to a question.")
+    names = [PurePath(name.replace("\\", "/")).name[-255:] for name, _ in uploads]
+    for name, (_, content) in zip(names, uploads, strict=True):
+        if PurePath(name).suffix.lower() not in KINDS:
+            raise FormError(
+                f"{name}: this type of file cannot be read. These can: {', '.join(KINDS)}."
+            )
+        if content.seek(0, 2) > MAX_FILE_BYTES:
+            raise FormError(f"{name}: the file is larger than {MAX_FILE_BYTES // 1024**2} MB.")
+        content.seek(0)
+    if not _places.acquire(timeout=WAIT_SECONDS):
+        raise FormError("Other files are being read right now. Try again in a minute.")
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            for number, (_, content) in enumerate(uploads):
+                with (Path(folder) / str(number)).open("wb") as file:
+                    shutil.copyfileobj(content, file)
+            result = _run(Path(folder), names)
+    finally:
+        _places.release()
+    if "problem" in result:
+        raise FormError(result["problem"])
+    return [
+        AttachedFile(name, passages) for name, passages in zip(names, result["files"], strict=True)
+    ]
+
+
+def check_length(files: Sequence[AttachedFile]) -> None:
+    """Raise FormError if the files of a conversation are too long together."""
+    if sum(len(passage) for file in files for passage in file.passages) > MAX_CHARACTERS:
+        raise FormError(
+            f"The files of this conversation have more than {MAX_CHARACTERS:,} characters"
+            " together. Attach a shorter file, or start a new conversation."
+        )
+
+
+def _run(folder: Path, names: list[str]) -> dict[str, Any]:
+    try:
+        done = subprocess.run(  # noqa: S603
+            [sys.executable, "-m", __name__, str(folder)],
+            env=safe_variables(),
+            input=json.dumps(names).encode(),
+            capture_output=True,
+            timeout=SECONDS,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise FormError("Reading the attached files took too long. Attach shorter ones.") from error
+    if done.returncode != 0:
+        # Only the kind of error, because its text could contain some of the file.
+        reason = done.stderr.decode(errors="replace").strip().rpartition("\n")[2]
+        logger.warning(
+            "Reading attached files ended with %s: %s", done.returncode, reason.partition(":")[0]
+        )
+        raise FormError("The attached files could not be read. They may be damaged or too large.")
+    result: dict[str, Any] = json.loads((folder / "result.json").read_text(encoding="utf-8"))
+    return result
+
+
+def _read(path: Path, name: str) -> list[str]:
+    blocks = parsing.read_blocks(path, KINDS[PurePath(name).suffix.lower()])
+    if len(parsing.read_text(blocks)) > MAX_CHARACTERS:
+        raise parsing.UnreadableFile(
+            f"The file has more than {MAX_CHARACTERS:,} characters, which is too long for a chat."
+        )
+    return chunking.split_text(blocks, RULES)
+
+
+def main() -> None:
+    folder = Path(sys.argv[1])
+    names = json.load(sys.stdin)
+    if sys.platform != "win32":
+        import resource
+
+        os.nice(10)  # The pages of the app come first.
+        resource.setrlimit(resource.RLIMIT_AS, (MEMORY_BYTES, MEMORY_BYTES))
+    files: list[list[str]] = []
+    result: dict[str, Any] = {"files": files}
+    for number, name in enumerate(names):
+        try:
+            files.append(_read(folder / str(number), name))
+        except parsing.NoText:
+            reason = "No text was found. Pictures and scanned pages cannot be read here."
+            result = {"problem": f"{name}: {reason}"}
+            break
+        except parsing.UnreadableFile as error:
+            result = {"problem": f"{name}: {error}"}
+            break
+    (folder / "result.json").write_text(json.dumps(result), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

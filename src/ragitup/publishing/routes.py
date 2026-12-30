@@ -1,4 +1,5 @@
 import json
+from collections.abc import AsyncIterator
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
@@ -6,7 +7,7 @@ from fastapi.responses import RedirectResponse, Response, StreamingResponse
 
 from ragitup.accounts.routes import require_account
 from ragitup.assistants import store as conversations
-from ragitup.assistants.routes import Assistant, Rating, save_rating
+from ragitup.assistants.routes import Assistant, Question, Rating, read_question, save_rating
 from ragitup.assistants.service import MAX_QUESTION
 from ragitup.assistants.streaming import answer_lines
 from ragitup.db import Connection, Row, generation
@@ -38,6 +39,19 @@ def get_preview(look: Annotated[LookForm, Query()]) -> Row:
 
 
 Published = Annotated[Row, Depends(get_published)]
+
+
+def get_published_assistant(db: Db, publication: Published) -> Row:
+    return _assistant(db, publication)
+
+
+async def get_question(
+    request: Request, assistant: Annotated[Row, Depends(get_published_assistant)]
+) -> AsyncIterator[Question]:
+    async with read_question(request, assistant) as question:
+        yield question
+
+
 Preview = Annotated[Row, Depends(get_preview)]
 
 
@@ -67,14 +81,12 @@ def answer(
     db: Db,
     tools: ToolsDep,
     publication: Published,
-    question: Annotated[str, Form()] = "",
-    conversation: Annotated[str, Form()] = "",
-    user: Annotated[str, Form()] = "",
+    question: Annotated[Question, Depends(get_question)],
 ) -> Response:
     assistant_id = publication["assistant_id"]
     started = generation(db)
-    opened = conversations.find_conversation(db, assistant_id, conversation)
-    if conversation and (opened is None or opened["channel"] != "web"):
+    opened = conversations.find_conversation(db, assistant_id, question.conversation)
+    if question.conversation and (opened is None or opened["channel"] != "web"):
         raise HTTPException(404)
     conversation_id = opened["id"] if opened else None
     state = request.app.state
@@ -88,8 +100,9 @@ def answer(
             assistant_id,
             "web",
             conversation_id,
-            question,
-            user,
+            question.text,
+            question.user,
+            question.uploads,
         ),
         public=True,
     )

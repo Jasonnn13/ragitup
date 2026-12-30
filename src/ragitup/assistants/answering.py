@@ -1,18 +1,29 @@
 """Answers a question from an assistant's knowledge. Every channel uses this."""
 
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from dataclasses import dataclass, field
 
 from ragitup.assistants import prompts
+from ragitup.assistants.attachments import AttachedFile
 from ragitup.db import Connection, Row
 from ragitup.providers.client import ProviderError
 from ragitup.providers.models import Models
 from ragitup.providers.store import get_default_models
 from ragitup.retrieval.index import Index
-from ragitup.retrieval.search import Passage, Search, Settings, search
+from ragitup.retrieval.search import Search, Settings, search
 from ragitup.tracing.trace import Trace
 
 MODEL_OPTIONS = ("temperature", "top_p", "presence_penalty", "frequency_penalty")
+
+
+@dataclass(frozen=True)
+class Source:
+    """A passage that the answer model is given."""
+
+    document_name: str
+    text: str
+    # None if it is from an attached file.
+    chunk_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -21,7 +32,7 @@ class Answer:
     search: Search
     unanswered: bool = False
     # The passages the answer refers to, by their number in the text.
-    sources: dict[int, Passage] = field(default_factory=dict)
+    sources: dict[int, Source] = field(default_factory=dict)
 
 
 def answer(
@@ -33,8 +44,12 @@ def answer(
     knowledge_base_ids: list[int],
     history: list[prompts.Turn],
     question: str,
+    files: Sequence[AttachedFile] = (),
 ) -> Generator[str | Answer]:
-    """Yield pieces of the answer as they are written, then the finished answer."""
+    """Yield pieces of the answer as they are written, then the finished answer.
+
+    Files are attached to this conversation. The model is given all of their text.
+    """
     model = answer_model(db, assistant)
     search_question = question
     if history and assistant["multi_turn"]:
@@ -61,11 +76,12 @@ def answer(
             translations,
             keywords,
         )
-        passages = found.passages
+        passages = [Source(item.document_name, item.text, item.chunk_id) for item in found.passages]
         step.output = [
             {"document": item.document_name, "score": round(item.score, 3), "text": item.text}
-            for item in passages
+            for item in found.passages
         ]
+    passages += [Source(file.name, text) for file in files for text in file.passages]
     nothing_found = Answer(assistant["empty_reply"], found, unanswered=True)
     if not passages:
         yield nothing_found
@@ -101,8 +117,13 @@ def answer_model(db: Connection, assistant: Row | None = None) -> str:
     return model
 
 
-def _system_prompt(assistant: Row, passages: list[Passage]) -> str:
-    knowledge = prompts.numbered([(item.document_name, item.text) for item in passages])
+def _system_prompt(assistant: Row, passages: list[Source]) -> str:
+    knowledge = prompts.numbered(
+        [
+            (item.document_name + ("" if item.chunk_id else prompts.ATTACHED), item.text)
+            for item in passages
+        ]
+    )
     values = parse_variables(assistant["variables"]) | {
         "name": assistant["name"],
         "purpose": assistant["purpose"] or "Answer questions about the passages.",

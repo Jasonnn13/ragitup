@@ -39,11 +39,16 @@ def form_from_message(db: Connection, message: Row) -> QuestionForm:
     """Prepare a test from a question that was really asked. A bad answer is left out."""
     if message["unanswered"] or message["rating"] == -1:
         return QuestionForm(question=message["question"])
-    sources = assistants.list_citations(db, message["id"])
+    # A test has no attached files, so only a file of the knowledge can be expected.
+    names = [
+        source["document_name"]
+        for source in assistants.list_citations(db, message["id"])
+        if not source["attached"]
+    ]
     return QuestionForm(
         question=message["question"],
         expected=keep_citations(message["answer"], 0),
-        document_name=sources[0]["document_name"] if sources else "",
+        document_name=names[0] if names else "",
     )
 
 

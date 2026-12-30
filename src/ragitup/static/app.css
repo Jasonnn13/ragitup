@@ -252,6 +252,12 @@ form + details, p + details, details + details, details + p { margin-top: 1rem; 
 .ask button { flex: none; border-radius: 9px; }
 .ask:has(input:focus-visible) { outline: 3px solid var(--button, var(--accent)); outline-offset: 1px; }
 .ask input:focus-visible { outline: 0; }
+.attach { display: grid; flex: none; place-items: center; width: 2.6rem; border-radius: 9px; cursor: pointer; }
+.attach:hover { background: var(--tint); }
+.attach:has(:focus-visible) { outline: 2px solid var(--button, var(--accent)); }
+#attached { grid-column: 1 / -1; margin: 0; font-size: .92rem; overflow-wrap: anywhere; }
+#attached button { padding: .15rem .6rem; }
+.question small { display: block; font-weight: 400; }
 .chat-form { display: grid; grid-template-columns: minmax(0, 1fr) var(--margin); gap: 1rem 4rem; align-items: center; }
 
 /* Tests: one row for each question, one column for each run. */

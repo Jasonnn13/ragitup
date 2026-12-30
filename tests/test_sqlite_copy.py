@@ -100,7 +100,9 @@ def test_every_value_is_copied(old_file: Path, db: Connection) -> None:
                     row |= {"page_limit": 2000, "account": ""}
                 if table == "assistant":
                     row["keep_days"] = 0  # Newer too.
-                    row |= {"find_keywords": False, "languages": ""}
+                    row |= {"find_keywords": False, "languages": "", "allow_files": False}
+                if table == "citation":
+                    row["attached"] = False
                 if table == "conversation":
                     row["visitor"] = ""
                 if table == "publication":

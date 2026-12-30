@@ -3,13 +3,14 @@ import re
 import threading
 import time
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 
 import psycopg
 from pydantic import BaseModel
 
 from ragitup.assistants import service as assistants
 from ragitup.assistants import store as conversations
+from ragitup.assistants.attachments import Upload
 from ragitup.assistants.streaming import NOT_AVAILABLE
 from ragitup.crypto import DecryptError, Vault
 from ragitup.db import Connection, Database, Row, generation
@@ -150,6 +151,7 @@ def ask(
     conversation_id: int | None,
     question: str,
     visitor: str = "",
+    uploads: Sequence[Upload] = (),
 ) -> Iterator[str | Row]:
     """Answer a question from outside the dashboard, if the assistant is published."""
     publication, assistant = _published(db, assistant_id)
@@ -164,6 +166,7 @@ def ask(
         conversation_id,
         question,
         visitor=visitor.strip()[:MAX_VISITOR],
+        uploads=uploads,
     )
 
 

@@ -1,10 +1,11 @@
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import closing
 
 from pydantic import BaseModel
 
 from ragitup.assistants import prompts, store
 from ragitup.assistants.answering import answer, parse_variables
+from ragitup.assistants.attachments import Upload, check_length, read_files
 from ragitup.db import Connection, Row
 from ragitup.forms import (
     FormError,
@@ -61,6 +62,7 @@ class AssistantForm(BaseModel):
     empty_reply: str = ""
     show_citations: str = ""
     multi_turn: str = ""
+    allow_files: str = ""
     find_keywords: str = ""
     languages: str = ""
     threshold: str = ""
@@ -88,7 +90,7 @@ NEW = AssistantForm(
 
 
 def form_of(db: Connection, assistant: Row) -> AssistantForm:
-    boxes = {"show_citations", "multi_turn", "rerank", "find_keywords"}
+    boxes = {"show_citations", "multi_turn", "rerank", "find_keywords", "allow_files"}
     fields: dict[str, str | list[int]] = {
         name: ("on" if value else "") if name in boxes else "" if value is None else str(value)
         for name, value in dict(assistant).items()
@@ -146,12 +148,14 @@ def ask(
     question: str,
     history: list[prompts.Turn] | None = None,
     visitor: str = "",
+    uploads: Sequence[Upload] = (),
 ) -> Iterator[str | Row]:
     """Answer and save a question. Yield pieces of the answer, then the saved message.
 
     Started is the generation of the data from before the conversation was looked up.
     History replaces the saved conversation, for programs that send it with each question.
     Visitor is a label for whoever asks. It is saved with a new conversation.
+    Uploads are files attached to this question. The whole conversation uses their text.
     """
     question = question.strip()
     if not question or len(question) > MAX_QUESTION:
@@ -160,6 +164,13 @@ def ask(
     store.check_generation(db, started)
     if not earlier:  # A bot does not notice when a conversation was deleted.
         conversation_id = None
+    if uploads and not assistant["allow_files"]:
+        raise FormError("This assistant does not accept files.")
+    new_files = read_files(uploads)
+    files = store.list_attached_files(db, conversation_id) if conversation_id else []
+    files += new_files
+    if new_files:
+        check_length(files)
     if history is None:
         history = [
             (message["question"], message["answer"])
@@ -183,6 +194,7 @@ def ask(
                 store.assigned_knowledge(db, assistant["id"]),
                 history[-MAX_HISTORY:],
                 question,
+                files,
             )
             # Closing ends every step before the trace is sent.
             with closing(pieces):
@@ -199,6 +211,7 @@ def ask(
                         question,
                         piece,
                         visitor,
+                        new_files,
                     )
                     message = store.get_message(db, message_id)
                     whole.output = piece.text
@@ -234,6 +247,7 @@ def _checked(form: AssistantForm) -> dict[str, store.Value]:
         "frequency_penalty": optional_decimal("Frequency penalty", form.frequency_penalty, -2, 2),
         "show_citations": bool(form.show_citations),
         "multi_turn": bool(form.multi_turn),
+        "allow_files": bool(form.allow_files),
         "find_keywords": bool(form.find_keywords),
         "languages": valid_languages(form.languages, MAX_LANGUAGES),
         "threshold": int(form.threshold),

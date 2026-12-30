@@ -1,10 +1,14 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response, StreamingResponse
+from starlette.datastructures import UploadFile
 
 from ragitup.accounts.routes import SignedIn, require_account
-from ragitup.assistants import prompts, service, store
+from ragitup.assistants import attachments, prompts, service, store
 from ragitup.assistants.service import AssistantForm
 from ragitup.assistants.streaming import answer_lines
 from ragitup.db import Connection, Row, generation
@@ -16,7 +20,7 @@ from ragitup.providers import service as providers
 from ragitup.providers.client import ProviderError
 from ragitup.providers.store import get_default_models, model_label
 from ragitup.sharing import opened, owned_by
-from ragitup.web import Db, templates
+from ragitup.web import MAX_BODY_BYTES, Db, templates
 
 PAGE_SIZE = 50
 CHANNELS = {
@@ -28,12 +32,54 @@ CHANNELS = {
 }
 
 templates.env.filters["split_citations"] = prompts.split_citations
+templates.env.globals["attachments"] = attachments
 
 router = APIRouter(prefix="/assistants", dependencies=[Depends(require_account)])
 
 
 def get_assistant(db: Db, account: SignedIn, assistant_id: int) -> Row:
     return opened(store.get_assistant(db, assistant_id), account)
+
+
+@dataclass(frozen=True)
+class Question:
+    text: str
+    conversation: str
+    user: str
+    preview: bool
+    uploads: list[attachments.Upload]
+
+
+@asynccontextmanager
+async def read_question(request: Request, assistant: Row) -> AsyncIterator[Question]:
+    """Read a question with its files, which are deleted afterwards.
+
+    FastAPI would store the files before checking whether the assistant accepts any.
+    """
+    size = int(request.headers.get("content-length", 0))
+    if size > MAX_BODY_BYTES and not assistant["allow_files"]:
+        raise HTTPException(413)
+    async with request.form() as form:
+        fields = {name: value for name, value in form.items() if isinstance(value, str)}
+        yield Question(
+            fields.get("question", ""),
+            fields.get("conversation", ""),
+            fields.get("user", ""),
+            fields.get("preview") == "1",
+            [
+                (item.filename, item.file)
+                for item in form.getlist("files")
+                # Without a chosen file, browsers send an empty one without a name.
+                if isinstance(item, UploadFile) and item.filename
+            ],
+        )
+
+
+async def get_question(
+    request: Request, assistant: Annotated[Row, Depends(get_assistant)]
+) -> AsyncIterator[Question]:
+    async with read_question(request, assistant) as question:
+        yield question
 
 
 Assistant = Annotated[Row, Depends(get_assistant)]
@@ -87,21 +133,26 @@ def chat(
     db: Db,
     tools: ToolsDep,
     assistant: Assistant,
-    question: Annotated[str, Form()] = "",
-    conversation: Annotated[str, Form()] = "",
-    preview: Annotated[bool, Form()] = False,
+    question: Annotated[Question, Depends(get_question)],
 ) -> Response:
     started = generation(db)
-    opened = _conversation(db, assistant, conversation)
+    opened = _conversation(db, assistant, question.conversation)
     if opened and opened["channel"] != "dashboard":
         raise HTTPException(404)
     conversation_id = opened["id"] if opened else None
     lines = answer_lines(
         request.app.state.database,
         lambda own_db: service.ask(
-            own_db, tools, started, assistant, "dashboard", conversation_id, question
+            own_db,
+            tools,
+            started,
+            assistant,
+            "dashboard",
+            conversation_id,
+            question.text,
+            uploads=question.uploads,
         ),
-        public=preview,
+        public=question.preview,
     )
     return StreamingResponse(lines, media_type="application/x-ndjson")
 

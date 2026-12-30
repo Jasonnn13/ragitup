@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Annotated
 
@@ -30,6 +31,8 @@ class Subject:
     # Only a test knows these in advance.
     expected: str = ""
     document_name: str = ""
+    # The names of files that were attached to the question.
+    files: Sequence[str] = ()
 
 
 def get_message(db: Db, assistant: Assistant, message_id: int) -> Subject:
@@ -42,6 +45,7 @@ def get_message(db: Db, assistant: Assistant, message_id: int) -> Subject:
         store.get_message_search(db, message_id),
         "Questions",
         (f"/assistants/{assistant['id']}?conversation={message['token']}", "The conversation"),
+        files=message["files"],
     )
 
 

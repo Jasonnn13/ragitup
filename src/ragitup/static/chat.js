@@ -4,6 +4,8 @@ const chat = document.querySelector("#chat");
 const form = document.querySelector("#ask");
 const problem = document.querySelector("#chat-problem");
 const button = form?.querySelector("button");
+const files = form?.elements.files;
+const attached = document.querySelector("#attached");
 
 async function* readLines(response) {
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -19,7 +21,7 @@ async function* readLines(response) {
 
 async function ask(exchange) {
   const answer = exchange.querySelector(".answer p");
-  const response = await fetch(form.action, { method: "POST", body: new URLSearchParams(new FormData(form)) });
+  const response = await fetch(form.action, { method: "POST", body: new FormData(form) });
   if (response.redirected) {
     location.reload(); // The sign-in has expired.
     return;
@@ -37,6 +39,7 @@ async function ask(exchange) {
     if (line.html) {
       exchange.outerHTML = line.html;
       form.conversation.value = line.conversation;
+      if (files) removeFiles();
       // In the dashboard, reloading the page keeps the conversation.
       if (location.pathname.startsWith("/assistants/") && !form.preview) {
         history.replaceState(null, "", `?conversation=${line.conversation}`);
@@ -46,6 +49,33 @@ async function ask(exchange) {
   }
   throw new Error("The answer was cut off. Try again.");
 }
+
+function showFiles() {
+  attached.hidden = !files.files.length;
+  attached.firstElementChild.textContent = `Attached: ${[...files.files].map((file) => file.name).join(", ")}`;
+}
+
+function removeFiles() {
+  files.value = "";
+  showFiles();
+}
+
+// The server checks this again. Here it saves sending large files for nothing.
+files?.addEventListener("change", () => {
+  const { most, largest } = files.dataset;
+  const large = [...files.files].find((file) => file.size > Number(largest));
+  problem.hidden = !large && files.files.length <= Number(most);
+  if (!problem.hidden) {
+    problem.textContent = large ? `${large.name}: the file is larger than ${largest / 1024 ** 2} MB.` : `Attach at most ${most} files to a question.`;
+    files.value = "";
+  }
+  showFiles();
+  form.question.focus();
+});
+attached?.querySelector("button").addEventListener("click", () => {
+  removeFiles();
+  form.question.focus();
+});
 
 form?.addEventListener("submit", async (event) => {
   event.preventDefault();

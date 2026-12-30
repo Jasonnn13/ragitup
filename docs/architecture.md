@@ -75,7 +75,7 @@ src/ragitup/
   providers/      provider connections, default models, one client per API format
   knowledge/      knowledge bases, files, labels, parsing, PDF layout, web pages, pictures, cleaning, splitting, chunk editing
   retrieval/      Qdrant index, keyword scores, hybrid search and reranking
-  assistants/     assistant settings, prompts, answers, conversations
+  assistants/     assistant settings, prompts, answers, conversations, comparing models
   testing/        test questions, runs, judging answers
   searching/      the search page, with its summary and related searches
   explaining/     records the search of each answer, explains bad answers
@@ -194,6 +194,10 @@ Keyword scores must be comparable between questions, or the similarity threshold
 
 The defaults are a threshold of 20%, a keyword weight of 30%, 64 candidates and the best 8 chunks. The test search, the **Search** page and the search of the API use the same search, with settings and conditions for labels that are not saved. The page searches several knowledge bases at once and shows the passages first. If wanted, the LLM then sums them up, with the rules for answers and citations, and suggests other searches, each in one call. The passages for the summary are looked up again by their ID, and only those that the person may open are used. Nothing of this is saved.
 
+## How models are compared
+
+On the page **Compare answer models**, a builder asks two or three models one question ([0057](decisions/0057-compare-models-with-one-search.md)). Steps 2 to 6 above run once. Each model then gets the same messages in a thread of its own, and the page shows all answers while they are written. A model that fails shows the reason in its place. Nothing is saved.
+
 ## How a thorough answer is found
 
 If a builder allows it, people choose a thorough answer for a question in the web chat or the test chat ([0051](decisions/0051-thorough-answers-as-repeated-searches.md)). The builder can turn it on for all questions to a bot or in a test run, and a program for each request ([0055](decisions/0055-builders-choose-for-chat-apps.md)). Steps 2 to 6 above then repeat:
@@ -225,12 +229,12 @@ Pictures can be attached too if the assistant has a picture model. The same prog
 
 A run asks all test questions of an assistant with its current settings, using the same answer function as every channel. Tests are not saved as conversations and not sent to Langfuse.
 
-1. Starting a run copies all tests into it. If the assistant allows thorough answers or web search, the builder chooses them for the run. One thread checks one test at a time, so a run continues after a restart where it stopped.
+1. Starting a run copies all tests into it and records the answer model, which can be another one than the assistant's. If the assistant allows thorough answers or web search, the builder chooses them for the run. One thread checks one test at a time, so a run continues after a restart where it stopped.
 2. The right file was found if one of its passages was given to the answer model, whether or not the answer mentions it. The file is compared by name.
-3. The answer model compares the answer with the expected one ([0022](decisions/0022-answer-model-judges-tests.md)).
+3. The assistant's own answer model compares the answer with the expected one ([0022](decisions/0022-answer-model-judges-tests.md)), also if another model wrote it.
 4. After a temporary problem, the test is tried again after 5, 20 and 60 seconds. After three tests in a row that could not be checked, the run stops.
 
-A result counts as better or worse if the same, unchanged test had another verdict in the run before.
+A result counts as better or worse if the same, unchanged test had another verdict in the run before. Any two runs can be shown next to each other, with the tests first that got different verdicts.
 
 ## How a bad answer is explained
 

@@ -13,7 +13,7 @@ You need [Docker](https://docs.docker.com/get-docker/) with 4 GB of memory and 6
 3. Open <http://localhost:8000> and create the first account.
 4. Open **Models**, add your provider and choose the default models. OpenRouter's free ones are at the top of each list.
 5. Open **Knowledge**, create a knowledge base for the kind of documents you have, and add files: PDF, Word, Excel, PowerPoint, web pages, emails, text, Markdown or CSV. Its **Sources** tab copies content from websites, Notion, GitHub, Google Drive, Slack or a mailbox and keeps it up to date.
-6. Open **Assistants**, create one and ask it something in **Test chat**.
+6. Open **Assistants**, create one and ask it something in **Test chat**. Not sure which model to use? **Compare answer models** there shows the answers of up to three next to each other.
 7. In its **Tests** tab, save questions with the answers you expect, and run them after each change to see whether the answers got better.
 8. Below a bad answer, open **Why is this answer bad?** to see where the right text got lost and what to change.
 9. Open its **Publish** tab to get a link, a chat button for your website, or a bot for Discord or Telegram. Anyone on Telegram can find a bot by its username, so for internal knowledge, let it answer only chosen people and groups.

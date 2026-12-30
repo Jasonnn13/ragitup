@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current phase: 13, Compare and share.** Status: planned. Phases 1 to 12 are done, except for the [open tests](#open-tests). The stack is described in [architecture.md](architecture.md).
+**Current phase: 13, Compare and share.** Status: in progress. Phases 1 to 12 are done, except for the [open tests](#open-tests). The stack is described in [architecture.md](architecture.md).
 
 Phases 1 to 5 make up the first version: one complete path from content to a published assistant. The open tests need real accounts or people. The reasons behind the project are in [IDEA.md](../IDEA.md).
 
@@ -42,6 +42,7 @@ A phase starts only when the previous one meets its exit criteria and the projec
 - [ ] Phase 12: describe pictures in files and questions with a real picture model
 - [ ] Phase 12: allow a person and a group for a real Telegram bot
 - [ ] Phase 12: add a real Discord bot to a server with the link on the Publish page
+- [ ] Phase 13: compare real answer models, and see their tokens
 
 ## New design
 
@@ -414,10 +415,10 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Comparing models** (RAGFlow's multi-model comparison)
 
-- [ ] One question to up to three answer models side by side, with the same passages and settings. Nothing changes in the assistant
-- [ ] Each answer shows its sources, how long it took and how many tokens it used, if the provider says so
-- [ ] "Use this model" saves the chosen model for the assistant
-- [ ] Test questions with another model than the one of the assistant, and two test runs next to each other
+- [x] One question to up to three answer models side by side, with the same passages and settings. Nothing changes in the assistant ([0057](decisions/0057-compare-models-with-one-search.md))
+- [x] Each answer shows its sources, how long it took and how many tokens it used, if the provider says so
+- [x] "Use this model" saves the chosen model for the assistant
+- [x] Test questions with another model than the one of the assistant, and two test runs next to each other
 
 **Tables** (RAGFlow's column roles)
 

@@ -2,6 +2,7 @@ import time
 
 import pytest
 
+from ragitup.accounts.store import add_first_account
 from ragitup.db import Connection, Database, migrate, single
 from ragitup.jobs import store
 from ragitup.jobs.worker import RETRY_DELAYS, JobFailed, Worker
@@ -11,7 +12,8 @@ from ragitup.knowledge.store import add_document, add_knowledge_base, get_docume
 @pytest.fixture
 def db(db: Connection) -> Connection:
     migrate(db)
-    add_knowledge_base(db, "Handbook", "1:acme/embed")
+    add_first_account(db, "ada", "hash")
+    add_knowledge_base(db, 1, "Handbook", "1:acme/embed")
     with db.transaction():
         document_id = add_document(db, 1, "a.txt", "txt", 1)
         store.enqueue(db, document_id)

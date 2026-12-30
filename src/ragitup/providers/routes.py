@@ -112,7 +112,7 @@ def change_models(
 @router.post("/connections/{connection_id}/delete")
 def delete_connection(request: Request, db: Db, connection: Connection) -> Response:
     try:
-        service.delete_connection(db, connection)
+        service.delete_connection(db, request.state.account, connection)
     except FormError as error:
         return _connection_page(request, db, connection, error=str(error))
     return RedirectResponse("/models?notice=deleted", status_code=303)

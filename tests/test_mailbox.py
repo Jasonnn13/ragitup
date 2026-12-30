@@ -145,6 +145,28 @@ def test_changes_show_up_after_the_next_sync(inbox: TestClient, server: Server) 
     assert "Two days a week" in everything and "14 days" not in everything
 
 
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"address": "imap.elsewhere.com"},
+        {"scope": "Salaries"},
+        {"account": "boss@example.com"},
+        {"page_limit": "51"},
+    ],
+)
+@pytest.mark.parametrize("action", ["", "test"])
+def test_saved_password_is_only_used_for_the_same_emails(
+    inbox: TestClient, server: Server, changed: dict[str, str], action: str
+) -> None:
+    # With a public knowledge base, others can change its sources too.
+    server.commands.clear()
+    form = FORM | {"token": "", "action": action} | changed
+    response = inbox.post("/sources/1", data=form)
+    assert response.status_code == 400
+    assert "Enter the password again" in response.text
+    assert server.commands == []
+
+
 def test_emails_stay_unread_and_the_folder_unchanged(inbox: TestClient, server: Server) -> None:
     text = "\n".join(server.commands)
     assert "EXAMINE" in text and "BODY.PEEK[]" in text

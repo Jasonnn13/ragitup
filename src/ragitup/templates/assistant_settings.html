@@ -24,10 +24,11 @@
   <label>How should it sound?
     <input name="tone" value="{{ form.tone }}" maxlength="500">
   </label>
+  {% with item = assistant, kind = "assistant" %}{% include "sharing_field.html" %}{% endwith %}
   <fieldset>
     <legend>What may it use to answer?</legend>
     {% for base in bases %}
-    <label class="check"><input type="checkbox" name="knowledge" value="{{ base.id }}" {% if base.id in form.knowledge or (not assistant and not error and bases | length == 1) %}checked{% endif %}> {{ base.name }}</label>
+    <label class="check"><input type="checkbox" name="knowledge" value="{{ base.id }}" {% if base.id in form.knowledge or (not assistant and not error and bases | length == 1) %}checked{% endif %}> <span>{{ base.name }} {% with item = base %}{% include "sharing_state.html" %}{% endwith %}</span></label>
     {% else %}
     <p>First <a href="/knowledge">create a knowledge base</a>.</p>
     {% endfor %}
@@ -42,7 +43,7 @@
       </label>
       <label>Description
         <input name="description" value="{{ form.description }}" maxlength="500" aria-describedby="description-help">
-        <small id="description-help">Only for you, in the list of assistants.</small>
+        <small id="description-help">Shown only in the list of assistants.</small>
       </label>
       <label>Greeting
         <textarea name="greeting" rows="2" maxlength="1000">{{ form.greeting }}</textarea>
@@ -106,6 +107,7 @@
   <h2>Did it help?</h2>
   <p>Change one setting at a time, then run your <a href="/assistants/{{ assistant.id }}/tests">tests</a>.</p>
 </section>
+{% if assistant.owner_id == request.state.account.id %}
 <section>
   <h2>Delete</h2>
   <details>
@@ -114,6 +116,7 @@
     <form method="post" action="/assistants/{{ assistant.id }}/delete"><button class="danger">Delete assistant</button></form>
   </details>
 </section>
+{% endif %}
 {% else %}
 <p>Only the name and the knowledge are needed. You can change everything later.</p>
 {% endif %}

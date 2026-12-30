@@ -10,12 +10,18 @@ from pathlib import PurePath
 from typing import BinaryIO
 
 import httpx
-import psycopg
 
 from ragitup.crypto import Vault
 from ragitup.db import Connection, Row
 from ragitup.files import Files, FilesUnavailable
-from ragitup.forms import FormError, valid_name, whole_number
+from ragitup.forms import (
+    FormError,
+    is_taken,
+    valid_languages,
+    valid_name,
+    valid_text,
+    whole_number,
+)
 from ragitup.jobs import store as jobs
 from ragitup.jobs.worker import JobFailed
 from ragitup.knowledge import chunking, cleaning, enriching, headings, parsing, store
@@ -24,12 +30,14 @@ from ragitup.providers import service as providers
 from ragitup.providers.client import ProviderError
 from ragitup.providers.store import get_default_models
 from ragitup.retrieval.index import Entry, Index, IndexUnavailable
+from ragitup.sharing import is_owner
 from ragitup.tracing.tracer import Tracer
 
 logger = logging.getLogger(__name__)
 
 MAX_FILE_BYTES = 50 * 1024 * 1024
 MAX_CHUNK_CHARACTERS = 20_000
+NAME_TAKEN = "There is already a knowledge base with this name."
 PARSERS = {
     "general": "General",
     "qa": "Questions and answers",
@@ -72,24 +80,33 @@ class SyncedPage:
     kind: str = "txt"
 
 
-def create_knowledge_base(db: Connection, name: str, parser: str) -> int:
+def create_knowledge_base(
+    db: Connection, account: Row, name: str, parser: str, sharing: str
+) -> int:
     if parser not in PARSERS:
         raise FormError("Choose how files are split.")
     embedding_model = get_default_models(db).get("embedding")
     if embedding_model is None:
         raise FormError("Choose the default models first, on the Models page.")
-    try:
-        # Each article of a law stands on its own. Short sections of other texts belong together.
-        combine = parser != "laws"
-        return store.add_knowledge_base(db, valid_name(name), embedding_model, parser, combine)
-    except psycopg.IntegrityError as error:
-        raise FormError("There is already a knowledge base with this name.") from error
+    name = valid_name(name)
+    if is_taken(name, store.list_knowledge_bases(db, account["id"])):
+        raise FormError(NAME_TAKEN)
+    # Each article of a law stands on its own. Short sections of other texts belong together.
+    combine = parser != "laws"
+    return store.add_knowledge_base(
+        db, account["id"], name, embedding_model, parser, combine, sharing == "public"
+    )
 
 
 def save_settings(
     db: Connection,
-    knowledge_base_id: int,
+    account: Row,
+    base: Row,
     name: str,
+    sharing: str,
+    avatar: str,
+    description: str,
+    language: str,
     parser: str,
     chunk_size: str,
     overlap: str,
@@ -119,8 +136,17 @@ def save_settings(
     small = whole_number("Small passages", part_size, 0, 1024)
     if 0 < small < 20:  # Else one large file becomes millions of texts for the search model.
         raise FormError("Small passages need at least 20 tokens. Enter 0 to turn them off.")
-    settings: dict[str, str | int] = {
-        "name": valid_name(name),
+    name = valid_name(name)
+    visible = store.list_knowledge_bases(db, account["id"])
+    if name != base["name"] and is_taken(name, visible, base["id"]):
+        raise FormError(NAME_TAKEN)
+    settings: dict[str, str | int | None] = {
+        "name": name,
+        # None keeps what the owner chose, also if it changed just now.
+        "is_public": sharing == "public" if is_owner(base, account) else None,
+        "avatar": valid_text("Picture", avatar, 16),
+        "description": valid_text("Description", description, 500),
+        "language": valid_languages(language, 1),
         "parser": parser,
         "chunk_size": whole_number("Passage size", chunk_size, 50, 2048),
         "overlap": whole_number("Overlap", overlap, 0, 50),
@@ -140,10 +166,7 @@ def save_settings(
         "write_questions": whole_number("Questions for each passage", write_questions, 0, 10),
         "write_summary": bool(write_summary),
     }
-    try:
-        store.update_knowledge_base(db, knowledge_base_id, settings)
-    except psycopg.IntegrityError as error:
-        raise FormError("There is already a knowledge base with this name.") from error
+    store.update_knowledge_base(db, base["id"], settings)
 
 
 def change_model(db: Connection, tools: Tools, base: Row, model: str) -> None:

@@ -69,7 +69,6 @@ def test_every_private_page_redirects_a_signed_out_visitor(admin: TestClient) ->
 
 def test_builder_cannot_use_what_is_for_admins(builder: TestClient) -> None:
     ben = join(builder, "Ben")
-    assert "Handbook" in ben.get("/knowledge").text
     refused = set()
     for method, path in private_requests(builder):
         if not path.startswith("/logout") and ben.request(method, path).status_code == 403:
@@ -78,7 +77,7 @@ def test_builder_cannot_use_what_is_for_admins(builder: TestClient) -> None:
     for_admins = {path for path in paths if re.match(r"/(models|backup|accounts)\b", path)}
     assert refused == for_admins
     assert "/accounts/1/delete" in refused and "/models/langfuse" in refused
-    assert "Only admins" in ben.get("/models").text
+    assert "Only admins can do this" in ben.get("/models").text
     assert "/models" not in ben.get("/").text and "/backup" not in ben.get("/").text
 
 

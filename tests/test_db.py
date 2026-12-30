@@ -38,9 +38,10 @@ def test_existing_knowledge_base_keeps_its_way_of_reading(db: Connection, tmp_pa
     for file in sorted(MIGRATIONS.glob("*.sql"))[:3]:
         shutil.copy(file, tmp_path)
     migrate(db, tmp_path)
+    db.execute("INSERT INTO account (username, password_hash) VALUES ('ada', 'hash')")
     db.execute("INSERT INTO knowledge_base (name, embedding_model) VALUES ('Old', '1:acme/embed')")
     migrate(db)
-    knowledge.add_knowledge_base(db, "New", "1:acme/embed")
+    knowledge.add_knowledge_base(db, 1, "New", "1:acme/embed")
     old, new = (knowledge.get_knowledge_base(db, number) for number in (1, 2))
     assert old and new
     assert (old["parser"], old["pdf_reader"]) == ("general", "fast")
@@ -57,10 +58,11 @@ def test_id_of_a_deleted_row_is_never_used_again(db: Connection) -> None:
 
 def test_character_that_postgresql_refuses_is_left_out(db: Connection) -> None:
     migrate(db)
-    knowledge.add_knowledge_base(db, "Hand\0book", "1:acme/embed")
+    add_first_account(db, "ada", "hash")
+    knowledge.add_knowledge_base(db, 1, "Hand\0book", "1:acme/embed")
     knowledge.add_document(db, 1, "a.txt", "txt", 1)
     assert knowledge.replace_chunks(db, 1, [knowledge.NewChunk("point", "Vacation\0 days", [])])
-    assert knowledge.list_knowledge_bases(db)[0]["name"] == "Handbook"
+    assert knowledge.list_knowledge_bases(db, 1)[0]["name"] == "Handbook"
     assert knowledge.list_chunks(db, 1, "", 10, 0)[0][0]["text"] == "Vacation days"
 
 
@@ -88,7 +90,8 @@ def test_job_does_not_start_before_the_change_that_needs_it_is_saved(
     database: Database, db: Connection
 ) -> None:
     migrate(db)
-    knowledge.add_knowledge_base(db, "Handbook", "1:acme/embed")
+    add_first_account(db, "ada", "hash")
+    knowledge.add_knowledge_base(db, 1, "Handbook", "1:acme/embed")
     knowledge.add_document(db, 1, "a.txt", "txt", 1)
     jobs.enqueue(db, 1)
     names: list[str] = []

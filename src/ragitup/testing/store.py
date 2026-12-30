@@ -74,7 +74,7 @@ def list_files(db: Connection, assistant_id: int) -> list[str]:
     """Return the names of all files that the assistant may use."""
     rows = db.execute(
         "SELECT document.name FROM document"
-        " JOIN assistant_knowledge_base USING (knowledge_base_id)"
+        " JOIN assistant_knowledge USING (knowledge_base_id)"
         " WHERE assistant_id = %s GROUP BY document.name ORDER BY lower(document.name)",
         (assistant_id,),
     )
@@ -85,7 +85,7 @@ def count_search_models(db: Connection, assistant_id: int) -> int:
     count: int = single(
         db,
         "SELECT count(DISTINCT embedding_model) AS count FROM knowledge_base"
-        " JOIN assistant_knowledge_base ON knowledge_base_id = knowledge_base.id"
+        " JOIN assistant_knowledge ON knowledge_base_id = knowledge_base.id"
         " WHERE assistant_id = %s",
         (assistant_id,),
     )["count"]

@@ -286,9 +286,9 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Sharing**
 
-- [ ] An owner for each knowledge base and assistant, who makes it private (only they can open it) or public (everyone with an account)
-- [ ] Hand the content of a deleted account to someone else
-- [ ] Description, language and picture of a knowledge base
+- [x] An owner for each knowledge base and assistant, who makes it private (only they can open it) or public (everyone with an account)
+- [x] Hand the content of a deleted account to someone else
+- [x] Description, language and picture of a knowledge base
 
 **API for assistants**
 

@@ -1,18 +1,25 @@
-import re
 from collections.abc import Iterator
 from contextlib import closing
 
-import psycopg
 from pydantic import BaseModel
 
 from ragitup.assistants import prompts, store
 from ragitup.assistants.answering import answer, parse_variables
 from ragitup.db import Connection, Row
-from ragitup.forms import FormError, optional_decimal, valid_name, whole_number
+from ragitup.forms import (
+    FormError,
+    is_taken,
+    optional_decimal,
+    valid_languages,
+    valid_name,
+    valid_text,
+    whole_number,
+)
 from ragitup.knowledge.service import Tools
 from ragitup.knowledge.store import list_knowledge_bases
 from ragitup.providers import service as providers
 from ragitup.retrieval.search import search_settings
+from ragitup.sharing import is_owner
 from ragitup.tracing.models import RecordedModels
 from ragitup.tracing.store import get_settings
 from ragitup.tracing.trace import Trace
@@ -21,7 +28,6 @@ MAX_QUESTION = 2000
 # Older questions are left out, so a long conversation does not get more and more expensive.
 MAX_HISTORY = 6
 MAX_LANGUAGES = 5
-_LANGUAGE = re.compile(r"[^\W\d_](?:[^\W\d_]|[ ()-]){1,39}")
 TEXT_LIMITS = {
     "avatar": ("Picture", 16),
     "description": ("Description", 500),
@@ -38,6 +44,7 @@ class AssistantForm(BaseModel):
     """The fields as text. An unchecked box is empty, like everything a browser leaves out."""
 
     name: str = ""
+    sharing: str = ""
     avatar: str = ""
     description: str = ""
     greeting: str = ""
@@ -87,26 +94,42 @@ def form_of(db: Connection, assistant: Row) -> AssistantForm:
         for name, value in dict(assistant).items()
         if name != "id"
     }
+    fields["sharing"] = "public" if assistant["is_public"] else "private"
     fields["knowledge"] = store.assigned_knowledge(db, assistant["id"])
     return AssistantForm.model_validate(fields)
 
 
-def save(db: Connection, tools: Tools, assistant: Row | None, form: AssistantForm) -> int:
+def save(
+    db: Connection, tools: Tools, account: Row, assistant: Row | None, form: AssistantForm
+) -> int:
     """Check and save the settings of a new or existing assistant. Return its ID."""
     values = _checked(form)
-    known = {base["id"] for base in list_knowledge_bases(db)}
+    name = str(values["name"])
+    if (assistant is None or name != assistant["name"]) and is_taken(
+        name, store.list_assistants(db, account["id"]), assistant["id"] if assistant else None
+    ):
+        raise FormError("There is already an assistant with this name.")
+    if assistant is None:
+        values["owner_id"] = account["id"]
+    if assistant is None or is_owner(assistant, account):
+        values["is_public"] = form.sharing == "public"
+    bases = {base["id"]: base for base in list_knowledge_bases(db, account["id"])}
     chosen = sorted(set(form.knowledge))
-    if not chosen or not known.issuperset(chosen):
+    if not chosen or not bases.keys() >= set(chosen):
         raise FormError("Choose at least one knowledge base.")
+    private = [bases[base_id]["name"] for base_id in chosen if not bases[base_id]["is_public"]]
+    # Someone else can open only what is public.
+    if private and values.get("is_public", True):
+        raise FormError(
+            "A public assistant can only use public knowledge bases."
+            f" These are private: {', '.join(private)}."
+        )
     for field, model_type in (("llm", "llm"), ("rerank_model", "rerank")):
         model = str(values[field])
         # A saved model is not checked again, so other settings can be saved while offline.
         if model and (assistant is None or model != assistant[field]):
             providers.open_saved(db, tools.vault, tools.http).require(model_type, model)
-    try:
-        return store.save_assistant(db, assistant["id"] if assistant else None, values, chosen)
-    except psycopg.IntegrityError as error:
-        raise FormError("There is already an assistant with this name.") from error
+    return store.save_assistant(db, assistant["id"] if assistant else None, values, chosen)
 
 
 def save_keep_days(db: Connection, assistant_id: int, days: str) -> None:
@@ -186,10 +209,7 @@ def _trace_name(conversation_id: int | None) -> str:
 def _checked(form: AssistantForm) -> dict[str, store.Value]:
     values: dict[str, store.Value] = {"name": valid_name(form.name)}
     for field, (label, limit) in TEXT_LIMITS.items():
-        text = str(getattr(form, field)).replace("\r\n", "\n").strip()
-        if len(text) > limit:
-            raise FormError(f"{label} can have at most {limit:,} characters.")
-        values[field] = text
+        values[field] = valid_text(label, getattr(form, field), limit)
     if not values["empty_reply"]:
         raise FormError("Enter a reply for when nothing is found.")
     _check_prompt(form.system_prompt, form.variables)
@@ -207,22 +227,12 @@ def _checked(form: AssistantForm) -> dict[str, store.Value]:
         "show_citations": bool(form.show_citations),
         "multi_turn": bool(form.multi_turn),
         "find_keywords": bool(form.find_keywords),
-        "languages": _languages(form.languages),
+        "languages": valid_languages(form.languages, MAX_LANGUAGES),
         "threshold": int(form.threshold),
         "keyword_weight": int(form.keyword_weight),
         "candidates": settings.candidates,
         "top_n": settings.top_n,
     }
-
-
-def _languages(text: str) -> str:
-    """Check the languages, because their names become part of a request to a model."""
-    names = list(dict.fromkeys(" ".join(name.split()) for name in text.split(",") if name.strip()))
-    if len(names) > MAX_LANGUAGES or not all(_LANGUAGE.fullmatch(name) for name in names):
-        raise FormError(
-            f"Enter up to {MAX_LANGUAGES} languages, separated by commas, like English, German."
-        )
-    return ", ".join(names)
 
 
 def _check_prompt(system_prompt: str, variables: str) -> None:

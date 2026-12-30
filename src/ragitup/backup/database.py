@@ -80,10 +80,10 @@ def load_tables(db: Connection, archive: ZipFile, manifest: dict[str, Any]) -> N
             raise BackupError("This backup is damaged. Nothing was changed.")
     for counter, last in manifest["counters"].items():
         db.execute("SELECT setval(format('%%I', %s::text)::regclass, %s)", (counter, last))
-    migrate(db)
     # Without an account, the next visitor could create one and get everything.
     if db.execute("SELECT 1 FROM account").fetchone() is None:
         raise BackupError("This backup has no account. Nothing was changed.")
+    migrate(db)
 
 
 def _tables(db: Connection) -> list[str]:

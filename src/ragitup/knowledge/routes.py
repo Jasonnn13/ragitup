@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 from starlette.datastructures import UploadFile
 
-from ragitup.accounts.routes import require_account
+from ragitup.accounts.routes import SignedIn, require_account
 from ragitup.db import Connection, Row
 from ragitup.files import FilesUnavailable
 from ragitup.forms import FormError
@@ -20,6 +20,7 @@ from ragitup.providers.client import ProviderError
 from ragitup.providers.store import get_default_models, model_label
 from ragitup.retrieval.index import IndexUnavailable
 from ragitup.retrieval.search import search, search_settings
+from ragitup.sharing import opened, owned_by
 from ragitup.web import MAX_UPLOAD_BYTES, Db, templates
 
 PAGE_SIZE = 25
@@ -30,25 +31,16 @@ TEST_DEFAULTS = {"threshold": "20", "keyword_weight": "30", "candidates": "64", 
 router = APIRouter(dependencies=[Depends(require_account)])
 
 
-def get_base(db: Db, base_id: int) -> Row:
-    base = store.get_knowledge_base(db, base_id)
-    if base is None:
-        raise HTTPException(404)
-    return base
+def get_base(db: Db, account: SignedIn, base_id: int) -> Row:
+    return opened(store.get_knowledge_base(db, base_id), account)
 
 
-def get_document(db: Db, document_id: int) -> Row:
-    document = store.get_document(db, document_id)
-    if document is None:
-        raise HTTPException(404)
-    return document
+def get_document(db: Db, account: SignedIn, document_id: int) -> Row:
+    return opened(store.get_document(db, document_id), account)
 
 
-def get_chunk(db: Db, chunk_id: int) -> Row:
-    chunk = store.get_chunk(db, chunk_id)
-    if chunk is None:
-        raise HTTPException(404)
-    return chunk
+def get_chunk(db: Db, account: SignedIn, chunk_id: int) -> Row:
+    return opened(store.get_chunk(db, chunk_id), account)
 
 
 def get_tools(request: Request) -> Tools:
@@ -78,11 +70,19 @@ def show_bases(request: Request, db: Db) -> Response:
 
 
 @router.post("/knowledge")
-def create_base(request: Request, db: Db, name: Text = "", parser: Text = "general") -> Response:
+def create_base(
+    request: Request,
+    db: Db,
+    account: SignedIn,
+    name: Text = "",
+    parser: Text = "general",
+    sharing: Text = "",
+) -> Response:
     try:
-        base_id = service.create_knowledge_base(db, name, parser)
+        base_id = service.create_knowledge_base(db, account, name, parser, sharing)
     except FormError as error:
-        return _bases_page(request, db, error=str(error), form={"name": name, "parser": parser})
+        form = {"name": name, "parser": parser, "sharing": sharing}
+        return _bases_page(request, db, error=str(error), form=form)
     return _go(f"/knowledge/{base_id}")
 
 
@@ -122,15 +122,20 @@ def process_all_files(request: Request, db: Db, base: Base) -> Response:
 
 @router.get("/knowledge/{base_id}/settings")
 def show_settings(request: Request, db: Db, base: Base, saved: bool = False) -> Response:
-    return _settings_page(request, db, base, form=dict(base), saved=saved)
+    return _settings_page(request, db, base, form=_form_of(base), saved=saved)
 
 
 @router.post("/knowledge/{base_id}/settings")
 def save_settings(
     request: Request,
     db: Db,
+    account: SignedIn,
     base: Base,
     name: Text = "",
+    sharing: Text = "",
+    avatar: Text = "",
+    description: Text = "",
+    language: Text = "",
     parser: Text = "",
     chunk_size: Text = "",
     overlap: Text = "",
@@ -152,6 +157,10 @@ def save_settings(
 ) -> Response:
     form = {
         "name": name,
+        "sharing": sharing,
+        "avatar": avatar,
+        "description": description,
+        "language": language,
         "parser": parser,
         "chunk_size": chunk_size,
         "overlap": overlap,
@@ -172,7 +181,7 @@ def save_settings(
         "write_summary": write_summary,
     }
     try:
-        service.save_settings(db, base["id"], **form)
+        service.save_settings(db, account, base, **form)
     except FormError as error:
         return _settings_page(request, db, base, form=form, error=str(error))
     return _go(f"/knowledge/{base['id']}/settings?saved=1")
@@ -185,18 +194,21 @@ def change_model(
     try:
         service.change_model(db, tools, base, model)
     except PROBLEMS as error:
-        return _settings_page(request, db, base, form=dict(base), error=str(error))
+        return _settings_page(request, db, base, form=_form_of(base), error=str(error))
     request.app.state.worker.wake()
     return _go(f"/knowledge/{base['id']}")
 
 
 @router.post("/knowledge/{base_id}/delete")
-def delete_base(request: Request, db: Db, tools: ToolsDep, base: Base) -> Response:
+def delete_base(
+    request: Request, db: Db, tools: ToolsDep, account: SignedIn, base: Base
+) -> Response:
+    owned_by(base, account)
     try:
         service.delete_knowledge_base(db, tools, base)
     except (IndexUnavailable, FilesUnavailable) as error:
         problem = f"{error} Nothing was deleted."
-        return _settings_page(request, db, base, form=dict(base), error=problem)
+        return _settings_page(request, db, base, form=_form_of(base), error=problem)
     return _go("/knowledge")
 
 
@@ -309,6 +321,7 @@ def change_chunk(
     request: Request,
     db: Db,
     tools: ToolsDep,
+    account: SignedIn,
     chunk: Chunk,
     action: Text = "",
     text: Text = "",
@@ -331,7 +344,7 @@ def change_chunk(
         else:
             raise HTTPException(400)
     except PROBLEMS as error:
-        document = get_document(db, chunk["document_id"])
+        document = get_document(db, account, chunk["document_id"])
         return _document_page(
             request, db, document, q=q, page=page, error=str(error), edited=edited
         )
@@ -350,11 +363,11 @@ def _last_page(db: Connection, document_id: int) -> int:
 
 def _bases_page(request: Request, db: Connection, **context: Any) -> Response:
     context |= {
-        "bases": store.list_knowledge_bases(db),
+        "bases": store.list_knowledge_bases(db, request.state.account["id"]),
         "ready": "embedding" in get_default_models(db),
         "parsers": service.PARSERS,
     }
-    context.setdefault("form", {"name": "", "parser": "general"})
+    context.setdefault("form", {"name": "", "parser": "general", "sharing": "private"})
     status = 400 if "error" in context else 200
     return templates.TemplateResponse(request, "knowledge.html", context, status_code=status)
 
@@ -382,7 +395,7 @@ def _files_page(
         "base": base,
         **_file_list(db, base, page),
         "problems": problems or [],
-        "assistants": store.list_users(db, base["id"]),
+        "assistants": store.list_users(db, base, request.state.account["id"]),
         "parsers": service.PARSERS,
         "search_model": model_label(db, base["embedding_model"]),
         "writes": writes_extras(base),
@@ -394,7 +407,12 @@ def _files_page(
     return templates.TemplateResponse(request, "files.html", context, status_code=status)
 
 
+def _form_of(base: Row) -> dict[str, Any]:
+    return {**base, "sharing": "public" if base["is_public"] else "private"}
+
+
 def _settings_page(request: Request, db: Connection, base: Row, **context: Any) -> Response:
+    users = store.list_users(db, base, request.state.account["id"])
     search_model = model_label(db, base["embedding_model"])
     context |= {
         "base": base,
@@ -404,6 +422,7 @@ def _settings_page(request: Request, db: Connection, base: Row, **context: Any) 
         "chunks": store.count_chunks(db, base["id"]),
         "free_model": "free" in get_default_models(db).get("llm", ""),
         "search_model": search_model,
+        "need_public": [user for user in users if user["needs_public"]],
     }
     if store.can_change_model(db, base["id"]):
         state = request.app.state

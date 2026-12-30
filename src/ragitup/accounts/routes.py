@@ -26,7 +26,7 @@ SignedIn = Annotated[Row, Depends(require_account)]
 
 def require_admin(account: SignedIn) -> None:
     if not account["is_admin"]:
-        raise HTTPException(403)
+        raise HTTPException(403, "Only admins can do this")
 
 
 private = APIRouter(dependencies=[Depends(require_account)])

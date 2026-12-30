@@ -1,0 +1,1 @@
+<span class="soft">{% if not item.is_public %}Private{% elif item.owner_id == request.state.account.id %}Public{% else %}Public, from {{ item.owner }}{% endif %}</span>

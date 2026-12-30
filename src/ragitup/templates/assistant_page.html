@@ -3,7 +3,7 @@
 {% block title %}{{ assistant.name }}{% endblock %}
 {% block above %}<p class="above"><a href="/assistants">All assistants</a></p>{% endblock %}
 {% block face %}{{ face(assistant) }}{% endblock %}
-{% block beside %}<span class="state {{ "good" if assistant.published else "soft" }}">{{ "Published" if assistant.published else "Only in the dashboard" }}</span>{% endblock %}
+{% block beside %}{% with item = assistant %}{% include "sharing_state.html" %}{% endwith %} <span class="state {{ "good" if assistant.published else "soft" }}">{{ "Published" if assistant.published else "Only in the dashboard" }}</span>{% endblock %}
 {% block below %}
 {% set root = "/assistants/" ~ assistant.id %}
 <nav class="tabs" aria-label="Assistant">

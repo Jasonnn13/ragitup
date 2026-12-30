@@ -71,8 +71,8 @@ def test_connection(connection: Row, vault: Vault, http: httpx.Client) -> None:
     open_client(connection, vault, http).check()
 
 
-def delete_connection(db: Connection, connection: Row) -> None:
-    if uses := store.list_uses(db, connection["id"]):
+def delete_connection(db: Connection, account: Row, connection: Row) -> None:
+    if uses := store.list_uses(db, connection["id"], account["id"]):
         raise FormError(
             f"This connection is still used by {', '.join(uses)}."
             " Choose other models there or delete them first."

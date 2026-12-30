@@ -1,6 +1,9 @@
 {% extends "base.html" %}
+{% from "face.html" import face %}
 {% block title %}{{ base.name }}{% endblock %}
 {% block above %}<p class="above"><a href="/knowledge">All knowledge</a></p>{% endblock %}
+{% block face %}{{ face(base) }}{% endblock %}
+{% block beside %}{% with item = base %}{% include "sharing_state.html" %}{% endwith %}{% endblock %}
 {% block below %}
 {% set root = "/knowledge/" ~ base.id %}
 <nav class="tabs" aria-label="Knowledge base">

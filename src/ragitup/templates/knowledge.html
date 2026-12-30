@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "face.html" import face %}
 {% block title %}Knowledge{% endblock %}
 {% block content %}
 <div class="with-margin">
@@ -7,11 +8,16 @@
     <ul class="entries">
       {% for base in bases %}
       <li>
+        {{ face(base) }}
         <div class="what">
           <h3><a href="/knowledge/{{ base.id }}">{{ base.name }}</a></h3>
+          {% if base.description %}<p>{{ base.description }}</p>{% endif %}
           <p class="soft">{{ base.files }} {{ "file" if base.files == 1 else "files" }}</p>
         </div>
-        {% if base.failed %}<span class="state problem">{{ base.failed }} failed</span>{% endif %}
+        <div class="facts">
+          {% with item = base %}{% include "sharing_state.html" %}{% endwith %}
+          {% if base.failed %}<span class="state problem">{{ base.failed }} failed</span>{% endif %}
+        </div>
       </li>
       {% endfor %}
     </ul>
@@ -25,6 +31,7 @@
           <input name="name" value="{{ form.name }}" maxlength="100" placeholder="Employee handbook" required>
         </label>
         {% include "parser_field.html" %}
+        {% include "sharing_field.html" %}
         <button>Create knowledge base</button>
       </form>
       {% else %}

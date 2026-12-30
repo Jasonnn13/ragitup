@@ -186,7 +186,7 @@ def _assistant(db: Connection, publication: Row) -> Row:
 def _widget(request: Request, assistant: Row, look: Row, path: str) -> Response:
     config = {
         "url": str(request.base_url).rstrip("/") + path,
-        "name": assistant["name"],
+        "name": look["title"] or assistant["name"],
         "color": look["color"],
         "textColor": service.text_color(look["color"]),
         "position": look["position"],

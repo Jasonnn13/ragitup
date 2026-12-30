@@ -204,7 +204,7 @@ def test_chat_window_looks_as_before_until_it_is_changed(published: TestClient) 
 
 def test_chat_window_can_be_changed(published: TestClient) -> None:
     look = LOOK | {
-        "title": "Ask <HR>",
+        "title": "Leave <HR>",
         "footer_link": "https://example.com/help?a=1&b=2",
         "hide_picture": "on",
         "whole_answers": "on",
@@ -216,7 +216,9 @@ def test_chat_window_can_be_changed(published: TestClient) -> None:
     }
     assert published.post("/assistants/1/publish", data=look).status_code == 303
     page = published.get(f"/chat/{public_id(published)}").text
-    assert "<h1>Ask &lt;HR&gt;</h1>" in page
+    assert "<h1>Leave &lt;HR&gt;</h1>" in page
+    assert 'placeholder="Ask Leave &lt;HR&gt;"' in page
+    assert '"name": "Leave <HR>"' in published.get(f"/embed/{public_id(published)}.js").text
     assert 'class="face"' not in page
     assert 'href="https://example.com/help?a=1&amp;b=2" target="_blank" rel="noreferrer"' in page
     assert "data-whole" in page

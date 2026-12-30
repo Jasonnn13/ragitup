@@ -15,7 +15,7 @@
     <input type="hidden" name="conversation" value="{{ conversation }}">
     {% if preview %}<input type="hidden" name="preview" value="1">{% endif %}
     <label class="hidden" for="question">Question</label>
-    <input id="question" name="question" maxlength="{{ max_question }}" placeholder="Ask {{ assistant.name }}" autocomplete="off" {% if not embedded %}autofocus{% endif %} required>
+    <input id="question" name="question" maxlength="{{ max_question }}" placeholder="Ask {{ look and look.title or assistant.name }}" autocomplete="off" {% if not embedded %}autofocus{% endif %} required>
     <button>Ask</button>
   </form>
   {% if tab %}<a href="/assistants/{{ assistant.id }}">Start a new conversation</a>{% endif %}

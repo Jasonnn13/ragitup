@@ -1,0 +1,26 @@
+# 0051: A thorough answer repeats the search, and the model only chooses the words
+
+- **Status:** accepted
+- **Context:** One search cannot answer a question whose second half depends on the first, such as "Who is the manager of the person who approves travel?". RAGFlow has an agentic mode for this, in which a model works with about ten tools in up to 120 rounds. Assistants here use any model of many providers, also small free ones, and visitors who pay nothing choose the mode.
+- **Decision:**
+  - The first search is for the question itself, as in a quick answer. The answer model is then shown the question, the searches so far and the passages found. It replies with more searches, one per line, or with DONE.
+  - This repeats until the model has enough, repeats itself or reaches the limit. A builder sets the limit from 2 to 10 searches. The default is 5.
+  - Every search uses the assistant's own search settings and knowledge bases. The answer is then written from all passages found.
+  - The web is searched at most once, before the model reads any passage ([0050](0050-web-search-with-tavily.md)).
+  - A builder can add instructions for this mode, and choose a filter model that is asked after each search which new passages help.
+  - Builders turn the mode on. It is off by default. People then choose it for each question in the web chat or the test chat, and a builder for each test run.
+- **Why:**
+  - Lines of text work with every model. Tool calls differ between the providers, and many small models do not support them.
+  - A thorough answer starts with the search of a quick one, so it gets at least the same passages, unless a filter model removes some.
+  - The model chooses only the words of a search. The app decides where to search, so an instruction hidden in a passage cannot reach other knowledge or the web.
+  - The limit counts searches, because the number of requests to models follows from it.
+- **Rejected alternatives:**
+  - **Tool calls of the providers:** another request format for each provider, and no benefit while there is only one tool.
+  - **Split the question before the first search:** costs a request also when one search is enough, and cannot know names that only a passage mentions.
+  - **Let the app decide which questions need it:** costs a request for every question, and a wrong guess is hard to notice.
+  - **RAGFlow's trained filter model:** a program of its own with its own model file. Any answer model can do the same work.
+- **Consequences:**
+  - A thorough answer takes several times as long. With a limit of 5 it sends up to 4 more requests to the answer model, each with all passages found so far, and up to 5 to a filter model.
+  - Searches for a second fact can find passages that are already known. They count towards “Passages to return”, so a very low number there makes this mode weaker.
+  - A weak model may stop too early or search for the wrong things. A bad plan costs searches, but never goes over the limit.
+  - One question counts once for the hourly limit of a published assistant, although a thorough one costs more.

@@ -49,6 +49,17 @@ class Web:
 
 
 @dataclass(frozen=True)
+class Found:
+    """What a question is answered from."""
+
+    # What was looked for in the knowledge, in this order.
+    searches: list[Search]
+    passages: list[Source]
+    # What was sent to the web search.
+    web_question: str
+
+
+@dataclass(frozen=True)
 class Answer:
     text: str
     # What was looked for in the knowledge, in this order.
@@ -80,6 +91,39 @@ def answer(
     A thorough answer searches the knowledge several times, and first yields each search.
     Described is the text about the pictures that came with this question.
     """
+    found = yield from find_passages(
+        db,
+        index,
+        models,
+        trace,
+        assistant,
+        knowledge_base_ids,
+        history,
+        question,
+        files,
+        web,
+        thorough,
+        described,
+    )
+    model = answer_model(db, assistant)
+    yield from write_answer(models, model, assistant, found, history, question, thorough)
+
+
+def find_passages(
+    db: Connection,
+    index: Index,
+    models: Models,
+    trace: Trace,
+    assistant: Row,
+    knowledge_base_ids: list[int],
+    history: list[prompts.Turn],
+    question: str,
+    files: Sequence[AttachedFile] = (),
+    web: Web | None = None,
+    thorough: bool = False,
+    described: Sequence[str] = (),
+) -> Generator[Searching, None, Found]:
+    """Collect what the answer model is given. See `answer`."""
     model = answer_model(db, assistant)
     search_question = question
     earlier = history if assistant["multi_turn"] else []
@@ -110,9 +154,22 @@ def answer(
     # Several searches can find the same passage.
     found = {item.chunk_id: item for one in searches for item in one.passages}
     passages = [Source(item.document_name, item.text, item.chunk_id) for item in found.values()]
-    passages += others
+    return Found(searches, passages + others, web_question)
+
+
+def write_answer(
+    models: Models,
+    model: str,
+    assistant: Row,
+    found: Found,
+    history: list[prompts.Turn],
+    question: str,
+    thorough: bool = False,
+) -> Generator[str | Answer]:
+    """Yield pieces of the answer as this model writes them, then the finished answer."""
+    passages = found.passages
     nothing_found = Answer(
-        assistant["empty_reply"], searches, unanswered=True, web_question=web_question
+        assistant["empty_reply"], found.searches, unanswered=True, web_question=found.web_question
     )
     if not passages:
         yield nothing_found
@@ -140,7 +197,7 @@ def answer(
         return
     text = prompts.keep_citations(text, len(passages) if assistant["show_citations"] else 0)
     sources = {number: passages[number - 1] for number in prompts.cited_numbers(text)}
-    yield Answer(text, searches, sources=sources, web_question=web_question)
+    yield Answer(text, found.searches, sources=sources, web_question=found.web_question)
 
 
 def _search_knowledge(

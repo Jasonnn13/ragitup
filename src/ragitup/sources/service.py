@@ -1,5 +1,6 @@
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import replace
 
 from ragitup.crypto import DecryptError
@@ -10,6 +11,7 @@ from ragitup.knowledge.service import Tools, remove_files
 from ragitup.sources import store
 from ragitup.sources.download import Downloader
 from ragitup.sources.kinds import KINDS, Access, SourceForm, default_name
+from ragitup.sources.mailbox import Mailbox
 from ragitup.sources.origin import Origin, SourceError
 
 INTERVALS = {
@@ -29,6 +31,7 @@ def form_of(source: Row) -> SourceForm:
         name=source["name"],
         address=source["address"],
         scope=source["scope"],
+        account=source["account"],
         page_limit=str(source["page_limit"]),
         interval_hours=str(source["interval_hours"]),
         auto_process="on" if source["auto_process"] else "",
@@ -39,7 +42,8 @@ def form_of(source: Row) -> SourceForm:
 def try_connection(tools: Tools, form: SourceForm, saved: Row) -> str:
     """Try the settings in the form, and describe what was found."""
     kind = saved["kind"]
-    return open_origin(tools, kind, _access(tools, kind, form, saved), _do_not_wait).test()
+    with open_origin(tools, kind, _access(tools, kind, form, saved), _do_not_wait) as origin:
+        return origin.test()
 
 
 def save_source(
@@ -61,11 +65,12 @@ def save_source(
     unchanged = (
         saved is not None
         and not form.token.strip()
-        and (access.address, access.scope, access.page_limit)
-        == (saved["address"], saved["scope"], saved["page_limit"])
+        and (access.address, access.scope, access.page_limit, access.account)
+        == (saved["address"], saved["scope"], saved["page_limit"], saved["account"])
     )
     if saved is None or not unchanged:
-        open_origin(tools, kind, access, _do_not_wait).test()
+        with open_origin(tools, kind, access, _do_not_wait) as origin:
+            origin.test()
     elif interval != saved["interval_hours"]:
         next_sync_at = now + interval * 3600 if interval else None
     else:
@@ -74,6 +79,7 @@ def save_source(
         "name": name,
         "address": access.address,
         "scope": access.scope,
+        "account": access.account,
         "token_encrypted": tools.vault.encrypt(access.token) if access.token else None,
         "page_limit": access.page_limit,
         "interval_hours": interval,
@@ -95,28 +101,40 @@ def delete_source(db: Connection, tools: Tools, source: Row) -> None:
     remove_files(tools, store.delete_source(db, source["id"]))
 
 
-def open_saved(tools: Tools, source: Row, pause: Callable[[float], None]) -> Origin:
+def open_saved(
+    tools: Tools, source: Row, pause: Callable[[float], None]
+) -> AbstractContextManager[Origin]:
     token = _saved_token(tools, source)
-    access = Access(source["address"], source["scope"], token, source["page_limit"])
+    access = Access(
+        source["address"], source["scope"], token, source["page_limit"], source["account"]
+    )
     return open_origin(tools, source["kind"], access, pause)
 
 
-def open_origin(tools: Tools, kind: str, access: Access, pause: Callable[[float], None]) -> Origin:
-    return KINDS[kind].open(access, Downloader(tools.http, pause), tools.private_sites)
+@contextmanager
+def open_origin(
+    tools: Tools, kind: str, access: Access, pause: Callable[[float], None]
+) -> Iterator[Origin]:
+    origin = KINDS[kind].open(access, Downloader(tools.http, pause), tools.private_sites)
+    try:
+        yield origin
+    finally:
+        if isinstance(origin, Mailbox):
+            origin.close()
 
 
 def _access(tools: Tools, kind: str, form: SourceForm, saved: Row | None) -> Access:
     """Check the form, and take the saved token if there is no new one."""
-    access = KINDS[kind].check(form)
-    if not KINDS[kind].token:
+    about = KINDS[kind]
+    access = about.check(form)
+    if about.check_token is None:
         return access
-    token = form.token.strip()
-    if not token and saved is not None:
+    if token := form.token.strip():
+        token = about.check_token(token)
+    elif saved is not None:
         token = _saved_token(tools, saved)
-    if not token and not KINDS[kind].token_required:
-        return access
-    if not token or not token.isascii() or not token.isprintable() or " " in token:
-        raise FormError(f"Enter the {KINDS[kind].token} exactly as {KINDS[kind].label} shows it.")
+    if not token and about.token_required:
+        raise FormError("Enter the password." if kind == "email" else "Enter the API token.")
     return replace(access, token=token)
 
 

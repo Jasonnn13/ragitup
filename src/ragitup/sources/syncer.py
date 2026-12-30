@@ -44,8 +44,9 @@ class Syncer(Loop):
         source, run_id = started
         changes = Changes()
         try:
-            origin = service.open_saved(self._tools, source, self._pause)
-            status, message = "done", sync(db, self._tools, source, origin, changes, self._pause)
+            with service.open_saved(self._tools, source, self._pause) as origin:
+                message = sync(db, self._tools, source, origin, changes, self._pause)
+            status = "done"
         except Exception as error:
             if self._stopping.is_set():
                 return True
@@ -102,7 +103,7 @@ def sync(
                 gone.append(document)
             continue
         except SourceError as error:
-            problems.append(f"{page.url}: {error}")
+            problems.append(f"{page.url or page.id}: {error}")
             changes.skipped += 1
             failures += 1
             if failures == MAX_FAILURES_IN_A_ROW:

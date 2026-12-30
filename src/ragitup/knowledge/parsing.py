@@ -16,7 +16,7 @@ from email import message_from_bytes
 from email.header import decode_header
 from email.message import EmailMessage
 from email.policy import default as email_policy
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import IO, Any
 
 import docx
@@ -74,6 +74,7 @@ MAX_ROWS = 1_048_576
 MAX_CELLS = 50_000_000
 # An email to thousands of people has a very long header.
 MAX_HEADER = 10_000
+MAX_ATTACHMENTS = 50
 TOO_LONG = "This file is too long. Split it into smaller files."
 
 
@@ -606,6 +607,31 @@ def _body(message: EmailMessage, kind: str) -> str:
         return ""
     charset = part.get_content_charset()
     return decode_text(data, charset) if charset else decode_html(data)
+
+
+@dataclass(frozen=True)
+class Email:
+    subject: str
+    # The name, type and content of each attachment that can be read, without pictures.
+    files: list[tuple[str, str, bytes]]
+
+
+def open_email(data: bytes) -> Email:
+    """Raise UnreadableFile if this is not an email."""
+    try:
+        message = message_from_bytes(data, policy=_EMAIL_POLICY)
+        files: list[tuple[str, str, bytes]] = []
+        for part in message.iter_attachments():
+            name = _header_text(part.get_filename() or "")
+            kind = KINDS.get(PurePosixPath(name).suffix.lower())
+            # Most pictures in emails are logos and signatures.
+            if kind and kind != "picture" and len(files) < MAX_ATTACHMENTS:
+                content = part.get_payload(decode=True)
+                if isinstance(content, bytes) and content:
+                    files.append((name, kind, content))
+        return Email(_header_text(message["Subject"] or ""), files)
+    except Exception as error:  # The standard library raises many types for damaged emails
+        raise UnreadableFile("This email is damaged and cannot be read.") from error
 
 
 def _read_email(path: Path) -> Iterator[Block]:

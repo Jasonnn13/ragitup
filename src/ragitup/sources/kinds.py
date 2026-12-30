@@ -11,6 +11,7 @@ from ragitup.forms import FormError
 from ragitup.sources.download import Downloader
 from ragitup.sources.github import GitHub, parse_address
 from ragitup.sources.links import Links
+from ragitup.sources.mailbox import Mailbox
 from ragitup.sources.notion import Notion
 from ragitup.sources.origin import MAX_PAGES, Origin
 from ragitup.sources.sitemap import Sitemap
@@ -21,6 +22,7 @@ class SourceForm(BaseModel):
     name: str = ""
     address: str = ""
     scope: str = ""
+    account: str = ""
     token: str = ""
     page_limit: str = ""
     interval_hours: str = ""
@@ -36,6 +38,7 @@ class Access:
     scope: str = ""
     token: str = ""
     page_limit: int = MAX_PAGES
+    account: str = ""
 
 
 @dataclass(frozen=True)
@@ -47,8 +50,8 @@ class Kind:
     check: Callable[[SourceForm], Access]
     # The last argument has the host names that may be in the private network.
     open: Callable[[Access, Downloader, tuple[str, ...]], Origin]
-    # How the service calls its token, if it needs one.
-    token: str = ""
+    # Checks a new token, if this kind has one.
+    check_token: Callable[[str], str] | None = None
     token_required: bool = True
 
 
@@ -56,6 +59,8 @@ def default_name(kind: str, access: Access) -> str:
     parts = urlsplit(access.address)
     if kind == "github":
         return parts.path.strip("/")
+    if kind == "email":
+        return access.account
     return parts.hostname or KINDS[kind].label
 
 
@@ -81,6 +86,32 @@ def _github(form: SourceForm) -> Access:
             " https://github.com/name/repository."
         )
     return Access(address)
+
+
+def _email(form: SourceForm) -> Access:
+    host, account = form.address.strip().lower(), form.account.strip()
+    if not re.fullmatch(r"[a-z0-9.-]{1,253}", host):
+        raise FormError("Enter the name of the IMAP server, like imap.example.com.")
+    if not re.fullmatch(r"[\w.@+=/~-]{1,250}", account, re.ASCII):
+        raise FormError("Enter the email address or user name of the mailbox.")
+    folder = form.scope.strip() or "INBOX"
+    if not folder.isprintable() or len(folder) > 250:
+        raise FormError("Enter the name of the folder as your email program shows it.")
+    return Access(host, folder, page_limit=_page_limit(form), account=account)
+
+
+def _token(token: str, message: str) -> str:
+    if not token.isascii() or not token.isprintable() or " " in token:
+        raise FormError(message)
+    return token
+
+
+def _password(password: str) -> str:
+    if not password.isascii() or not password.isprintable():
+        raise FormError("Passwords with letters other than English ones do not work with IMAP.")
+    # Google shows an app password in four groups that belong together.
+    grouped = re.fullmatch(r"[a-z]{4}( [a-z]{4}){3}", password)
+    return password.replace(" ", "") if grouped else password
 
 
 def _page_limit(form: SourceForm) -> int:
@@ -110,14 +141,23 @@ KINDS = {
         "that the connection can no longer see",
         lambda form: Access(),
         lambda access, load, sites: Notion(load, access.token),
-        token="API token",  # noqa: S106
+        check_token=lambda token: _token(token, "Enter the API token exactly as Notion shows it."),
     ),
     "github": Kind(
         "GitHub",
         "that are no longer in the repository or folder",
         _github,
         lambda access, load, sites: GitHub(load, access.address, access.token),
-        token="token",  # noqa: S106
+        check_token=lambda token: _token(token, "Enter the token exactly as GitHub shows it."),
         token_required=False,
+    ),
+    "email": Kind(
+        "Email",
+        "that are not among the newest emails of this folder",
+        _email,
+        lambda access, load, sites: Mailbox(
+            access.address, access.account, access.token, access.scope, access.page_limit, sites
+        ),
+        check_token=_password,
     ),
 }

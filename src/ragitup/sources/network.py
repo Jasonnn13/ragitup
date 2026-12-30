@@ -20,9 +20,21 @@ def pinned_request(url: str, private_sites: tuple[str, ...]) -> tuple[httpx.URL,
     try:
         named = httpx.URL(url)
         host = named.raw_host.decode()
+    except httpx.InvalidURL as error:
+        raise SourceError("The server could not be reached.") from error
+    address = checked_address(host, private_sites)
+    # Without "close", websites that share an IP could also share an encrypted connection.
+    headers = {"Host": named.netloc.decode(), "Connection": "close"}
+    options = {"headers": headers, "extensions": {"sni_hostname": host}}
+    return named.copy_with(host=address), options
+
+
+def checked_address(host: str, private_sites: tuple[str, ...]) -> str:
+    """Return an IP address of a server. Raise SourceError if it has one that is not allowed."""
+    try:
         found = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
         addresses = [ipaddress.ip_address(entry[4][0]) for entry in found]
-    except (httpx.InvalidURL, OSError, ValueError) as error:
+    except (OSError, ValueError) as error:
         raise SourceError("The server could not be reached.") from error
     if host not in private_sites and not all(_is_public(address) for address in addresses):
         raise SourceError(
@@ -30,11 +42,7 @@ def pinned_request(url: str, private_sites: tuple[str, ...]) -> tuple[httpx.URL,
             " the setting RAGITUP_PRIVATE_SITES."
         )
     # IPv4 first, because containers often have no IPv6.
-    address = min(addresses, key=lambda address: address.version)
-    # Without "close", websites that share an IP could also share an encrypted connection.
-    headers = {"Host": named.netloc.decode(), "Connection": "close"}
-    options = {"headers": headers, "extensions": {"sni_hostname": host}}
-    return named.copy_with(host=str(address)), options
+    return str(min(addresses, key=lambda address: address.version))
 
 
 def _is_public(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:

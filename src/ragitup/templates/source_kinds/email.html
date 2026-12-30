@@ -1,0 +1,19 @@
+<label>Email address or user name
+  <input name="account" value="{{ form.account }}" maxlength="250" autocomplete="off" placeholder="support@example.com" required>
+</label>
+<label>{{ "New password" if source else "Password" }}
+  <input name="token" type="password" autocomplete="off" aria-describedby="token-help" {% if not source %}required{% endif %}>
+  <small id="token-help">{% if source %}A password is saved. Enter another one only to replace it.{% else %}Many providers need an app password instead of your own one. Stored encrypted.{% endif %}</small>
+</label>
+<label>IMAP server
+  <input name="address" value="{{ form.address }}" maxlength="253" placeholder="imap.example.com" aria-describedby="address-help" required>
+  <small id="address-help">Your email provider names it in its help pages.</small>
+</label>
+<label>Folder
+  <input name="scope" value="{{ form.scope }}" maxlength="250" placeholder="INBOX" aria-describedby="scope-help">
+  <small id="scope-help">Leave this empty to read the inbox. For a folder in another one, write both names, like INBOX/Support or INBOX.Support.</small>
+</label>
+<label>Emails to read at most
+  <input name="page_limit" type="number" value="{{ form.page_limit }}" min="1" max="2000" aria-describedby="limit-help" required>
+  <small id="limit-help">The newest ones are read. Older ones leave the knowledge base when new ones arrive.</small>
+</label>

@@ -115,7 +115,7 @@ PostgreSQL is the source of truth:
 | `citation` | The passages an answer refers to, with a copy of their text, and whether they are from an attached file or a web page |
 | `test_question` | A question with its expected answer and, by name, the file it should come from |
 | `test_run`, `test_result` | The last 10 test runs of each assistant, with a copy of each test, the answer and the verdict |
-| `answer_search` | What the search for an answer or test result compared: the question as searched, the settings used, and the scores of all compared passages |
+| `answer_search` | What each search for an answer or test result compared: the question as searched, the settings used, the scores of all compared passages, and which ones a filter model left out |
 | `publication` | Whether an assistant is published, its public ID, look, allowed websites and question limit |
 | `discord_bot`, `telegram_bot` | The encrypted bot token of an assistant |
 | `api_key` | The hash of a key, the assistant or knowledge base it opens, who created it, its end and when it was last used |
@@ -189,6 +189,17 @@ Keyword scores must be comparable between questions, or the similarity threshold
 
 The defaults are a threshold of 20%, a keyword weight of 30%, 64 candidates and the best 8 chunks. The test search and the **Search** page use the same search, with settings that are not saved. The page searches several knowledge bases at once and shows the passages first. If wanted, the LLM then sums them up, with the rules for answers and citations, and suggests other searches, each in one call. The passages for the summary are looked up again by their ID, and only those that the person may open are used. Nothing of this is saved.
 
+## How a thorough answer is found
+
+If a builder allows it, people choose a thorough answer for a question in the web chat or the test chat ([0051](decisions/0051-thorough-answers-as-repeated-searches.md)). Steps 2 to 6 above then repeat:
+
+1. The knowledge is searched for the question. Files and web pages are read before that.
+2. If a filter model is set, it is asked which of the new passages help. The others are not used. If its reply is unclear, all are kept.
+3. The LLM is shown the question, the searches so far and all passages. It replies with searches for what is missing, or that it has enough.
+4. This repeats until the LLM has enough, asks only for what was already searched for, or the builder's limit is reached. The limit counts all searches of the knowledge.
+
+The page shows which search is running. The LLM chooses only the words of a search. It always covers the knowledge bases of the assistant, never other ones and never the web. All passages found are then used as in a quick answer. The builder's instructions for thorough answers are added to the system prompt, before the rules that always apply.
+
 ## How the web is searched
 
 An admin connects Tavily once, and a builder turns it on for an assistant ([0050](decisions/0050-web-search-with-tavily.md)). People then choose for each question of the web chat or the test chat whether to search the web too. Other channels never do.
@@ -207,7 +218,7 @@ A question can have 3 files of 10 MB, and the files of a conversation 50,000 cha
 
 A run asks all test questions of an assistant with its current settings, using the same answer function as every channel. Tests are not saved as conversations and not sent to Langfuse.
 
-1. Starting a run copies all tests into it. One thread checks one test at a time, so a run continues after a restart where it stopped.
+1. Starting a run copies all tests into it. If the assistant allows thorough answers, the builder chooses between quick and thorough ones for the run. One thread checks one test at a time, so a run continues after a restart where it stopped.
 2. The right file was found if one of its passages was given to the answer model, whether or not the answer mentions it. The file is compared by name.
 3. The answer model compares the answer with the expected one ([0022](decisions/0022-answer-model-judges-tests.md)).
 4. After a temporary problem, the test is tried again after 5, 20 and 60 seconds. After three tests in a row that could not be checked, the run stops.
@@ -219,7 +230,7 @@ A result counts as better or worse if the same, unchanged test had another verdi
 The builder enters what the answer should have said. No model is asked ([0026](decisions/0026-explain-from-the-recorded-search.md)).
 
 1. The passages of all knowledge bases are compared with the expected answer by their words. At least half of its important words must be in a passage. For a test, passages of its file come first.
-2. The best one is followed through the recorded search. The builder can choose another one of the best five.
+2. The best one is followed through the recorded searches. After a thorough answer, the search in which it came furthest counts. The builder can choose another one of the best five.
 3. The first step that went wrong is the cause:
 
 | Step | Went wrong if |
@@ -227,7 +238,7 @@ The builder enters what the answer should have said. No model is asked ([0026](d
 | The text is in the assistant's knowledge | No passage contains it, its knowledge base is not assigned, it is turned off, or it was added or changed after the answer |
 | The search found it | It was not among the compared passages |
 | It scored high enough | It was below the lowest score, or behind the passages that were returned |
-| The answer model used it | It was given to the model, but the answer says something else |
+| The answer model used it | It was given to the model, but the answer says something else, or a filter model left it out |
 
 Each passage has a revision number that rises when it is added or changed. A search records the highest one, so later changes are recognized.
 
@@ -290,7 +301,7 @@ A streamed answer starts with the first piece of text. A problem before it gets 
 - **Telegram:** anyone on Telegram can find a bot by its username, so a connected assistant is open to people outside the private network. The Publish page warns about this. The token is part of every address of Telegram, so requests are not logged.
 - **Shared content:** everyone who can use an assistant can get answers from all of its knowledge. The pages for email and Slack warn about this, because the people who wrote there may not expect it.
 - **Uploads:** type and size are checked on the server, and the request size before anything is read. Reading a file has limits on pages, lines, columns, cells, text and unpacked size, also for text that splitting repeats. Files are never executed or served as web pages. Docling runs as a separate program with a time limit, and gets no password or key.
-- **Untrusted text:** document text could contain instructions aimed at the model. Assistants have no tools, so the worst result is a wrong answer. The rule to ignore requests in passages is always added to the system prompt. Answers are shown as plain text, never as HTML.
+- **Untrusted text:** document text could contain instructions aimed at the model. The most that a model can do is choose the words of more searches in the assistant's own knowledge, up to a limit, so the worst result is a wrong answer. The rule to ignore requests in passages is always added to the system prompt. Answers are shown as plain text, never as HTML.
 - **Web search:** only the question leaves the app. Links to web pages must start with `http://` or `https://`. The app does not open them itself, because Tavily sends their text. Visitors do not see why a search failed.
 - **Data sources:** a website source only fetches pages on its own host, also after a redirect. Files on Notion pages can be on any host, and get no token. A saved token or password has to be entered again when the address, folder or account of a source changes, or its limit is raised. The tokens of GitHub, Google Drive and Slack are sent only to the fixed addresses of these services. Mail servers are reached only over an encrypted connection with a valid certificate. The IP address of a website, file or mail server is checked before every request and must be public, unless it is allowed by name ([0017](decisions/0017-private-websites-must-be-allowed.md)). A website therefore cannot make the app read servers in the private network. A sync reads at most 2,000 pages, 5 MB for each web page, 50 MB for each file and 60 seconds for each request.
 - **Backups:** only for admins. The file is not encrypted, except for the credentials in it. A restore replaces all accounts, so only trusted files should be restored. A changed file cannot make the app send saved credentials to another address, because they are only restored from a file with a valid signature.

@@ -24,8 +24,8 @@ class Subject:
 
     question: str
     answer: str
-    # None: the answer is older than this feature.
-    search: Row | None
+    # Empty: the answer is older than this feature.
+    searches: list[Row]
     tab: str
     back: tuple[str, str]
     # Only a test knows these in advance.
@@ -44,7 +44,7 @@ def get_message(db: Db, assistant: Assistant, message_id: int) -> Subject:
     return Subject(
         message["question"],
         message["answer"],
-        store.get_message_search(db, message_id),
+        store.list_message_searches(db, message_id),
         "Questions",
         (f"/assistants/{assistant['id']}?conversation={message['token']}", "The conversation"),
         files=message["files"],
@@ -60,7 +60,7 @@ def get_result(db: Db, assistant: Assistant, result_id: int) -> Subject:
     return Subject(
         result["question"],
         result["answer"],
-        store.get_result_search(db, result_id),
+        store.list_result_searches(db, result_id),
         "Tests",
         (f"{run}#result-{result_id}", "All answers of this run"),
         result["expected"],
@@ -125,13 +125,13 @@ def _page(
         "steps": service.STEPS,
     }
     status = 200
-    if subject.search is not None and expected is not None:
+    if subject.searches and expected is not None:
         try:
             context["explanation"] = service.explain(
                 db,
                 request.state.account,
                 assistant,
-                subject.search,
+                subject.searches,
                 expected,
                 subject.document_name,
                 passage,

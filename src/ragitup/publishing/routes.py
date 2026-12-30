@@ -104,6 +104,7 @@ def answer(
             question.user,
             question.uploads,
             question.web,
+            question.thorough,
         ),
         public=True,
     )

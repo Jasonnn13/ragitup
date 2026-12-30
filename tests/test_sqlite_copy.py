@@ -102,10 +102,14 @@ def test_every_value_is_copied(old_file: Path, db: Connection) -> None:
                     row["keep_days"] = 0  # Newer too.
                     row |= {"find_keywords": False, "languages": ""}
                     row |= {"allow_files": False, "allow_web": False}
+                    row |= {"allow_thorough": False, "max_searches": 5}
+                    row |= {"thorough_prompt": "", "filter_model": ""}
                 if table == "citation":
                     row |= {"attached": False, "url": ""}
                 if table == "message":
                     row["web_question"] = ""
+                if table == "test_run":
+                    row["thorough"] = False
                 if table == "conversation":
                     row["visitor"] = ""
                 if table == "publication":

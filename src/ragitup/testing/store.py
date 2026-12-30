@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 from ragitup.db import Connection, Row, as_text, single
-from ragitup.explaining.store import save_search
+from ragitup.explaining.store import save_searches
 from ragitup.retrieval.search import Search
 
 KEPT_RUNS = 10
@@ -26,7 +26,7 @@ class Verdict:
     file_found: bool | None
     correct: bool | None
     reason: str
-    search: Search
+    searches: list[Search]
 
 
 def list_tests(db: Connection, assistant_id: int) -> list[Row]:
@@ -92,14 +92,14 @@ def count_search_models(db: Connection, assistant_id: int) -> int:
     return count
 
 
-def start_run(db: Connection, assistant_id: int) -> bool:
+def start_run(db: Connection, assistant_id: int, thorough: bool) -> bool:
     """Plan a run of all tests. Return False if one is already running or there are no tests."""
     with db.transaction():
         run_id = db.execute(
-            "INSERT INTO test_run (assistant_id) SELECT %(id)s"
+            "INSERT INTO test_run (assistant_id, thorough) SELECT %(id)s, %(thorough)s"
             " WHERE EXISTS (SELECT 1 FROM test_question WHERE assistant_id = %(id)s)"
             " ON CONFLICT DO NOTHING RETURNING id",
-            {"id": assistant_id},
+            {"id": assistant_id, "thorough": thorough},
         ).fetchone()
         if run_id is None:
             return False
@@ -126,9 +126,9 @@ def end_run(db: Connection, run_id: int, status: str, message: str = "") -> None
 
 
 def next_waiting(db: Connection) -> Row | None:
-    """Return the next test to check, with its assistant's ID."""
+    """Return the next test to check, with its assistant's ID and the kind of answer."""
     row: Row | None = db.execute(
-        "SELECT test_result.*, assistant_id FROM test_result"
+        "SELECT test_result.*, assistant_id, thorough FROM test_result"
         " JOIN test_run ON test_run.id = run_id"
         " WHERE test_run.status = 'running' AND test_result.status = 'waiting'"
         " ORDER BY test_result.id LIMIT 1"
@@ -143,7 +143,7 @@ def save_verdict(db: Connection, result_id: int, verdict: Verdict) -> None:
             " reason = %s WHERE id = %s",
             (verdict.answer, verdict.file_found, verdict.correct, verdict.reason, result_id),
         )
-        save_search(db, verdict.search, result_id=result_id)
+        save_searches(db, verdict.searches, result_id=result_id)
         _end_if_complete(db, result_id)
 
 

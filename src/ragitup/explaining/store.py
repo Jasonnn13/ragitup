@@ -1,3 +1,5 @@
+from collections.abc import Sequence
+
 from psycopg.types.json import Jsonb
 
 from ragitup.db import Connection, Row
@@ -5,36 +7,50 @@ from ragitup.retrieval.search import Search
 from ragitup.sharing import VISIBLE
 
 
-def save_search(
-    db: Connection, search: Search, message_id: int | None = None, result_id: int | None = None
+def save_searches(
+    db: Connection,
+    searches: Sequence[Search],
+    message_id: int | None = None,
+    result_id: int | None = None,
 ) -> None:
     """Keep what an answer was based on, in the caller's transaction."""
-    compared = [
-        (item.point_id, item.score, item.keyword_score, item.meaning_score)
-        for item in search.compared
-    ]
-    db.execute(
-        "INSERT INTO answer_search (message_id, result_id, question, threshold, candidates,"
-        " top_n, newest_revision, compared) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-        (
-            message_id,
-            result_id,
-            search.question,
-            search.settings.threshold,
-            search.settings.candidates,
-            search.settings.top_n,
-            search.newest_revision,
-            Jsonb(compared),
-        ),
+    db.cursor().executemany(
+        "INSERT INTO answer_search (message_id, result_id, position, question, threshold,"
+        " candidates, top_n, newest_revision, compared, left_out)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        [
+            (
+                message_id,
+                result_id,
+                position,
+                search.question,
+                search.settings.threshold,
+                search.settings.candidates,
+                search.settings.top_n,
+                search.newest_revision,
+                Jsonb(
+                    [
+                        (item.point_id, item.score, item.keyword_score, item.meaning_score)
+                        for item in search.compared
+                    ]
+                ),
+                Jsonb(sorted(search.left_out)),
+            )
+            for position, search in enumerate(searches, 1)
+        ],
     )
 
 
-def get_message_search(db: Connection, message_id: int) -> Row | None:
-    return _one(db, "SELECT * FROM answer_search WHERE message_id = %s", message_id)
+def list_message_searches(db: Connection, message_id: int) -> list[Row]:
+    return db.execute(
+        "SELECT * FROM answer_search WHERE message_id = %s ORDER BY position", (message_id,)
+    ).fetchall()
 
 
-def get_result_search(db: Connection, result_id: int) -> Row | None:
-    return _one(db, "SELECT * FROM answer_search WHERE result_id = %s", result_id)
+def list_result_searches(db: Connection, result_id: int) -> list[Row]:
+    return db.execute(
+        "SELECT * FROM answer_search WHERE result_id = %s ORDER BY position", (result_id,)
+    ).fetchall()
 
 
 def find_similar(
@@ -88,8 +104,3 @@ def list_unread_files(db: Connection, assistant_id: int, limit: int) -> list[Row
         " ORDER BY document.id DESC LIMIT %s",
         (assistant_id, limit),
     ).fetchall()
-
-
-def _one(db: Connection, sql: str, value: int) -> Row | None:
-    row: Row | None = db.execute(sql, (value,)).fetchone()
-    return row

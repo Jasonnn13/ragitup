@@ -29,6 +29,12 @@
     </label>
     <span id="web-search-help" class="hidden">Your question is then sent to the search service Tavily.</span>
     {% endif %}
+    {% if assistant.allow_thorough %}
+    <label class="attach" title="Thorough answer. Searches several times, which takes longer."><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m20.5 20.5-5-5M10.5 7.5v6M7.5 10.5h6"/></svg><span class="hidden">Thorough answer</span>
+      <input class="hidden" type="checkbox" name="thorough" value="1" autocomplete="off" aria-describedby="thorough-help">
+    </label>
+    <span id="thorough-help" class="hidden">Searches several times, which takes longer.</span>
+    {% endif %}
     <label class="hidden" for="question">Question</label>
     <input id="question" name="question" maxlength="{{ max_question }}" placeholder="Ask {{ look and look.title or assistant.name }}" autocomplete="off" {% if not embedded %}autofocus{% endif %} required>
     <button>Ask</button>

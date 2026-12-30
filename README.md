@@ -22,6 +22,8 @@ To let people ask about their own files, open the **Settings** of an assistant a
 
 To let people search the web too, an admin connects [Tavily](https://tavily.com) on the **Models** page. Then turn on **Let people search the web too** in the same settings. A globe appears beside the question. Only questions asked with it are sent to Tavily, never files or answers.
 
+For questions that need several files, turn on **Let people choose a thorough answer** there. A magnifying glass appears beside the question. With it, the answer model looks at what was found and searches again for what is missing. Such answers take longer and cost more.
+
 To look something up yourself, open **Search**. It searches several knowledge bases without an assistant and can sum up what it finds.
 
 The text of your files, synced pages, attached files and questions is sent to the providers of the models you choose, which charge your account for it. With models on your own machine it stays there. See [Use local models](#use-local-models).

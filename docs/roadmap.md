@@ -35,6 +35,7 @@ A phase starts only when the previous one meets its exit criteria and the projec
 - [ ] Phase 10: use the API and the summaries of the search page with real models
 - [ ] Phase 11: use a real Telegram bot, in a direct chat and mentioned in a group
 - [ ] Phase 11: search the web with a real Tavily key and a real answer model
+- [ ] Phase 11: give thorough answers with a real answer model and a real filter model
 
 ## New design
 
@@ -348,10 +349,10 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Thorough answers** (RAGFlow's agentic mode)
 
-- [ ] The answer model splits a question, searches several times and stops when it has enough, up to a limit of the builder
-- [ ] Visitors choose between a quick and a thorough answer if the builder allows it, and see which search is running
-- [ ] Own instructions for this mode, and an optional model that filters out passages that do not help
-- [ ] "Why is this answer bad?" and test questions work for these answers too
+- [x] The answer model splits a question, searches several times and stops when it has enough, up to a limit of the builder ([0051](decisions/0051-thorough-answers-as-repeated-searches.md))
+- [x] Visitors choose between a quick and a thorough answer if the builder allows it, and see which search is running
+- [x] Own instructions for this mode, and an optional model that filters out passages that do not help
+- [x] "Why is this answer bad?" and test questions work for these answers too
 
 **Exit criteria**
 
@@ -370,6 +371,7 @@ Not scheduled. An item moves into a phase only by agreement. The full list of se
 - **Data sources:** code, issues and wikis on GitHub, files in Slack, Microsoft 365 mailboxes, properties of Notion database entries, databases and the other RAGFlow sources
 - **Voice:** asking by voice, and answers read aloud, with speech models from a provider
 - **Web search:** other services than Tavily, and web search in Discord, Telegram, the API and test questions
+- **Thorough answers:** also in Discord, Telegram and the API, and a higher count towards the hourly limit
 - **Chat window:** its own words in other languages
 - **Files in the chat:** longer files, of which only the fitting passages are used, and files in Discord, Telegram and the API
 - **Chat apps:** only chosen people or groups may ask a Telegram bot, WhatsApp, Lark, DingTalk, WeCom and QQ

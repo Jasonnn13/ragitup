@@ -17,6 +17,7 @@ from ragitup.api.service import ChatRequest
 from ragitup.assistants import service as assistants
 from ragitup.assistants import store as conversations
 from ragitup.assistants.service import MAX_QUESTION
+from ragitup.assistants.thorough import Searching
 from ragitup.db import Connection, Row, generation
 from ragitup.files import FilesUnavailable
 from ragitup.forms import FormError
@@ -113,9 +114,11 @@ def chat(
     question, history = service.read_messages(body.messages)
 
     def ask(own_db: Connection) -> Iterator[str | Row]:
-        return assistants.ask(
+        for item in assistants.ask(
             own_db, tools, started, assistant, "api", None, question, history=history
-        )
+        ):
+            if not isinstance(item, Searching):
+                yield item
 
     model = assistant["name"]
     if not body.stream:

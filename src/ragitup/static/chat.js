@@ -1,5 +1,5 @@
 // Sends a question and shows the answer while it is written.
-// The server sends one JSON object per line: {text}, then {html, conversation} or {error}.
+// The server sends one JSON object per line: {searching} or {text}, then {html, conversation} or {error}.
 const chat = document.querySelector("#chat");
 const form = document.querySelector("#ask");
 const problem = document.querySelector("#chat-problem");
@@ -30,6 +30,7 @@ async function ask(exchange) {
   let started = false;
   for await (const line of readLines(response)) {
     if (line.error) throw new Error(line.error);
+    if (line.searching) answer.textContent = line.searching;
     if (line.text && !("whole" in form.dataset)) {
       if (!started) answer.textContent = "";
       answer.classList.remove("soft");

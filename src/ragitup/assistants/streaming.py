@@ -5,6 +5,7 @@ import logging
 from collections.abc import Callable, Iterator
 
 from ragitup.assistants import store
+from ragitup.assistants.thorough import Searching
 from ragitup.db import Connection, Database, Row
 from ragitup.forms import FormError
 from ragitup.providers.client import ProviderError
@@ -19,9 +20,9 @@ NO_WEB = "The web could not be searched. Turn web search off and ask again."
 
 
 def answer_lines(
-    database: Database, ask: Callable[[Connection], Iterator[str | Row]], public: bool
+    database: Database, ask: Callable[[Connection], Iterator[str | Searching | Row]], public: bool
 ) -> Iterator[str]:
-    """Yield one JSON object per line: pieces of text, then the finished answer or an error.
+    """Yield one JSON object per line: searches, pieces of text, then the answer or an error.
 
     Public answers leave out links to the dashboard and the reasons for technical problems.
     """
@@ -31,6 +32,8 @@ def answer_lines(
             for item in ask(db):
                 if isinstance(item, str):
                     yield _line(text=item)
+                elif isinstance(item, Searching):
+                    yield _line(searching=item.text)
                 else:
                     sources = store.list_citations(db, item["id"])
                     context = {"message": item, "sources": sources, "public": public}

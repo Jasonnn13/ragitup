@@ -8,7 +8,7 @@
 <div class="with-margin">
   <div>
     <h2>Why is this answer bad?</h2>
-    {% if not subject.search %}
+    {% if not subject.searches %}
     <p class="message">It is not recorded how this answer came about, because it is from an earlier version of RagItUp. Ask the question again and open this page for the new answer.</p>
     {% else %}
     {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
@@ -68,7 +68,9 @@
     <p><a href="{{ subject.back[0] }}">{{ subject.back[1] }}</a></p>
     <h2>Question</h2>
     <p>{{ subject.question }}</p>
-    {% if subject.search and subject.search.question != subject.question %}<p class="soft lines">Searched for: {{ subject.search.question }}</p>{% endif %}
+    {% for search in subject.searches if search.question != subject.question or subject.searches | length > 1 %}
+    <p class="soft lines">Searched for: {{ search.question }}</p>
+    {% endfor %}
     {% if subject.files %}<p class="soft">Attached: {{ subject.files | join(", ") }}. The answer model was given all of their text. This page looks only at the knowledge.</p>{% endif %}
     {% if subject.web_question %}<p class="soft">Searched the web for: {{ subject.web_question }}. This page looks only at the knowledge.</p>{% endif %}
     <h2>Answer</h2>

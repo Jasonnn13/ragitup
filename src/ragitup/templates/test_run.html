@@ -4,7 +4,7 @@
 {% block content %}
 <div class="with-margin">
   <div>
-    <h2>Run of {{ run.started }} UTC</h2>
+    <h2>Run of {{ run.started }} UTC{% if run.thorough %}, with thorough answers{% endif %}</h2>
     <ul class="results">
       {% for result in results %}
       <li id="result-{{ result.id }}">

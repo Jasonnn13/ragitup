@@ -100,6 +100,22 @@
           {{ model_options(models.rerank, form.rerank_model, chosen.rerank_model) }}
         </select>
       </label>
+
+      <h2>Thorough answers</h2>
+      <label class="check"><input type="checkbox" name="allow_thorough" aria-describedby="thorough-help" {% if form.allow_thorough %}checked{% endif %}> Let people choose a thorough answer</label>
+      <small id="thorough-help">For questions that need several files. Adds a button to the web chat and the test chat. The answer model then looks at what was found, searches for what is missing and stops when it has enough. This takes longer, and sends all passages found so far to the answer model after each search.</small>
+      {{ number("max_searches", "Most searches", searches[0], searches[1], 1, "For one question, with the search for the question itself.") }}
+      <label>Instructions for thorough answers
+        <textarea name="thorough_prompt" rows="3" maxlength="5000" placeholder="For a price, always look for discounts too." aria-describedby="thorough-prompt-help">{{ form.thorough_prompt }}</textarea>
+        <small id="thorough-prompt-help">Optional. Used for choosing the searches, and for the answer together with the instructions above.</small>
+      </label>
+      <label>Filter model
+        <select name="filter_model" aria-describedby="filter-help">
+          <option value="">None</option>
+          {{ model_options(models.llm, form.filter_model, chosen.filter_model) }}
+        </select>
+        <small id="filter-help">Asked after each search which passages help. The others are not used. A small and fast model is enough.</small>
+      </label>
     </div>
   </details>
   <button>{{ "Save settings" if assistant else "Create assistant" }}</button>

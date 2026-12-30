@@ -20,4 +20,4 @@
   - Public does not mean open to people without an account. That still needs publishing. But anyone with an account can publish an assistant that answers from public knowledge.
   - Private protects against others in the app, not against the person who runs it. Backups contain everything, Langfuse receives the questions and passages of all assistants, and an admin can take over content by deleting the account.
   - Earlier conversations of a public assistant keep the passages they cited, also after the knowledge base became private. An assistant that becomes public shows its earlier conversations, which the settings say.
-  - Others can change the sources of a public knowledge base. The saved password or token of a source works only for the same address, folder and account, and has to be entered again for another one.
+  - Others can change the sources of a public knowledge base. The saved password or token of a source works only for the same address, folder and account, and has to be entered again for another one or to read more.

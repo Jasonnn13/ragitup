@@ -147,10 +147,15 @@ def test_changes_show_up_after_the_next_sync(inbox: TestClient, server: Server) 
 
 @pytest.mark.parametrize(
     "changed",
-    [{"address": "imap.elsewhere.com"}, {"scope": "Salaries"}, {"account": "boss@example.com"}],
+    [
+        {"address": "imap.elsewhere.com"},
+        {"scope": "Salaries"},
+        {"account": "boss@example.com"},
+        {"page_limit": "51"},
+    ],
 )
 @pytest.mark.parametrize("action", ["", "test"])
-def test_saved_password_is_only_used_for_the_same_mailbox(
+def test_saved_password_is_only_used_for_the_same_emails(
     inbox: TestClient, server: Server, changed: dict[str, str], action: str
 ) -> None:
     # With a public knowledge base, others can change its sources too.

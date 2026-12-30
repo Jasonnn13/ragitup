@@ -4,12 +4,12 @@ This document describes the first version. The main choices link to their decisi
 
 RagItUp runs as four containers, started together with Docker Compose:
 
-- **App:** one Python process that serves the dashboard and the embedded chat, processes documents, syncs data sources, runs test questions and deletes old conversations in the background, and runs the Discord bot.
+- **App:** one Python process that serves the dashboard and the embedded chat, processes documents, syncs data sources, runs test questions and deletes old conversations in the background, and runs the Discord and Telegram bots.
 - **PostgreSQL:** accounts, settings, passages, conversations and pending work.
 - **Qdrant:** the search index over all knowledge.
 - **SeaweedFS:** uploaded files and the text of synced pages, in a bucket.
 
-The only outside services it calls are the connected model providers, Discord, the connected data sources and, if connected, Langfuse.
+The only outside services it calls are the connected model providers, Discord and Telegram, the connected data sources and, if connected, Langfuse.
 
 ```mermaid
 flowchart LR
@@ -18,13 +18,13 @@ flowchart LR
     Program[Other programs] --> Web
     subgraph App[RagItUp process]
         Web[Web pages and routes] --> Core[Features]
-        Bot[Discord bot] --> Core
+        Bot[Bots] --> Core
         Worker[Worker] --> Core
         Syncer --> Core
         Tester --> Core
         Cleaner --> Core
     end
-    Discord <--> Bot
+    ChatApps[Discord and Telegram] <--> Bot
     Core --> PostgreSQL[(PostgreSQL)]
     Core --> Qdrant[(Qdrant)]
     Core --> SeaweedFS[(SeaweedFS)]
@@ -48,6 +48,7 @@ flowchart LR
 | Models | The providers' HTTP APIs, using httpx | [0018](decisions/0018-model-providers-over-http.md) |
 | File reading | Docling and pypdf for PDFs, RapidOCR for scans and pictures, python-docx, openpyxl, python-pptx | [0029](decisions/0029-docling-for-pdfs.md), [0035](decisions/0035-own-readers-for-office-files.md), [0036](decisions/0036-rapidocr-for-scans.md) |
 | Discord | discord.py | [0008](decisions/0008-single-app-process.md) |
+| Telegram | Its HTTP API, using httpx | [0047](decisions/0047-telegram-by-asking-for-messages.md) |
 | Encryption and passwords | cryptography, argon2-cffi | |
 
 ## Code structure
@@ -56,7 +57,7 @@ Code is organized by feature. Each feature keeps its routes, logic and database 
 
 ```
 src/ragitup/
-  main.py         starts the web app, the background threads and the Discord bot
+  main.py         starts the web app, the background threads and the bots
   web.py          shared by all pages: templates, database access, request checks
   overview.py     start page: setup steps, then a question box and what needs attention
   config.py       reads settings from the environment
@@ -76,7 +77,7 @@ src/ragitup/
   testing/        test questions, runs, judging answers
   searching/      the search page, with its summary and related searches
   explaining/     records the search of each answer, explains bad answers
-  publishing/     widget, full-page chat, Discord channel
+  publishing/     widget, full-page chat, bots for Discord and Telegram
   api/            keys, and what programs can do with them
   sources/        data source settings, a reader for each kind of source, sync
   backup/         saves and restores everything, copies the database before an update
@@ -87,7 +88,7 @@ src/ragitup/
 tests/
 ```
 
-Only `files.py` talks to SeaweedFS, and only `retrieval` talks to Qdrant. `retrieval` does not know about assistants, and `assistants` does not know whether a question came from the dashboard, the widget, Discord or the API. All of them use the same answer function.
+Only `files.py` talks to SeaweedFS, and only `retrieval` talks to Qdrant. `retrieval` does not know about assistants, and `assistants` does not know whether a question came from the dashboard, the widget, a chat app or the API. All of them use the same answer function.
 
 Only `providers` talks to model providers. Its `models.py` finds the connection of a model and passes the request on, so the other features do not know which provider they use.
 
@@ -112,7 +113,7 @@ PostgreSQL is the source of truth:
 | `test_run`, `test_result` | The last 10 test runs of each assistant, with a copy of each test, the answer and the verdict |
 | `answer_search` | What the search for an answer or test result compared: the question as searched, the settings used, and the scores of all compared passages |
 | `publication` | Whether an assistant is published, its public ID, look, allowed websites and question limit |
-| `discord_bot` | The encrypted bot token of an assistant |
+| `discord_bot`, `telegram_bot` | The encrypted bot token of an assistant |
 | `api_key` | The hash of a key, the assistant or knowledge base it opens, who created it, its end and when it was last used |
 | `source`, `sync_run` | Data source settings with encrypted credentials, the time of the next sync, and the last 50 syncs of each source |
 | `langfuse` | Address and keys of Langfuse, with the secret key encrypted. Empty while it is not connected |
@@ -220,9 +221,9 @@ A backup is one zip file with the rows of all tables, the files, the vectors and
 A restore goes through these steps:
 
 1. The file is read completely. If it is damaged, incomplete or from a newer version, nothing is changed. The same applies if it names tables that the app does not have, or has no account.
-2. The background threads finish their current step and pause. If that takes longer than 10 seconds, the restore is refused. The Discord bots disconnect.
+2. The background threads finish their current step and pause. If that takes longer than 10 seconds, the restore is refused. The bots disconnect.
 3. In one transaction, the tables are created in the version of the backup, the rows are loaded, and newer migrations are applied. If the file is not signed with this installation's encryption key, the credentials are made unreadable, so the app asks for them again. The files and vectors are written before the transaction ends.
-4. Files and Qdrant entries of the old data are removed, interrupted work is started again, and the Discord bots connect again.
+4. Files and Qdrant entries of the old data are removed, interrupted work is started again, and the bots connect again.
 
 An answer that was started before a restore is not saved, because its conversation number can belong to another conversation afterwards.
 
@@ -235,7 +236,9 @@ An assistant answers outside the dashboard only while it is published. Every que
 - **Full-page chat:** `/chat/<public ID>`.
 - **Chat button:** the snippet loads `/embed/<public ID>.js`, which adds a button and an iframe with `/embed/<public ID>`. The iframe and a shadow root keep the styles of the website and the chat apart. The server sends a `frame-ancestors` header with the allowed websites, so browsers refuse to show the chat anywhere else. The button appears only after the chat in the iframe has loaded.
 - **Preview:** the same script and pages, under `/assistants/<ID>/preview`, for signed-in builders only.
-- **Discord:** each assistant can have its own bot. It runs in the web app's event loop and opens an outgoing connection, so it needs no public address. It answers when it is mentioned or messaged directly, which needs no special permission from Discord. After a lost connection or a restart it connects again. A person's conversation in a channel ends after an hour without a message.
+- **Chat apps:** each assistant can have its own bot in Discord and in Telegram. The bots run in the web app's event loop and only open outgoing connections, so they need no public address. After a lost connection or a restart they connect again. A person's conversation in a chat ends after an hour without a message. A bot that is opened or mentioned without a question replies with the greeting.
+  - **Discord:** the bot answers when it is mentioned or messaged directly, which needs no special permission from Discord.
+  - **Telegram:** the bot answers direct messages, and in groups when it is mentioned or someone replies to it. It asks Telegram for new messages and waits up to 50 seconds for one ([0047](decisions/0047-telegram-by-asking-for-messages.md)). Messages from while it was off are skipped.
 
 ## API
 
@@ -261,6 +264,7 @@ A streamed answer starts with the first piece of text. A problem before it gets 
 - **Credentials:** encrypted with `RAGITUP_SECRET_KEY` from `.env`, or with a key created on first start if none is set ([0009](decisions/0009-docker-compose.md)). If the key is lost, saved credentials have to be entered again. The dashboard shows only the first and last four characters of an API key.
 - **Network:** the app listens only on the same machine by default. The ports of PostgreSQL, Qdrant and SeaweedFS are not published. SeaweedFS opens only its S3 service to the app, with a password.
 - **Model servers:** admins may enter any address, also in the private network, because local models are there. Link-local and cloud metadata addresses are refused when it is saved. Redirects are not followed, and a saved key is not sent to a changed address.
+- **Telegram:** anyone on Telegram can find a bot by its username, so a connected assistant is open to people outside the private network. The Publish page warns about this. The token is part of every address of Telegram, so requests are not logged.
 - **Shared content:** everyone who can use an assistant can get answers from all of its knowledge. The pages for email and Slack warn about this, because the people who wrote there may not expect it.
 - **Uploads:** type and size are checked on the server, and the request size before anything is read. Reading a file has limits on pages, lines, columns, cells, text and unpacked size, also for text that splitting repeats. Files are never executed or served as web pages. Docling runs as a separate program with a time limit, and gets no password or key.
 - **Untrusted text:** document text could contain instructions aimed at the model. Assistants have no tools, so the worst result is a wrong answer. The rule to ignore requests in passages is always added to the system prompt. Answers are shown as plain text, never as HTML.
@@ -271,7 +275,7 @@ A streamed answer starts with the first piece of text. A problem before it gets 
 ## Known limits
 
 - **Embeddings exist only in Qdrant.** If its data is lost, the index can be restored from a backup. Without one, every chunk has to be embedded again, which costs money.
-- **One app process only.** The background threads and the Discord bot must not run twice, so the app cannot be scaled across several processes or machines.
+- **One app process only.** The background threads and the bots must not run twice, so the app cannot be scaled across several processes or machines.
 - **Sign-in can be blocked by others.** Someone who can reach the app and knows a username can keep that person from signing in, because Docker hides the addresses of visitors. People who are already signed in are not affected.
 - **A slow file delays the others.** Files are processed one at a time. The thorough PDF reader takes 1 to 5 seconds for each page and is stopped after 2 minutes plus 20 seconds for each page, at most 2 hours. A scanned page takes about 10 seconds, with a limit of 60. The other readers have no time limit. The dashboard stays usable.
 - **The thorough PDF reader and scans need about 3 GB of free memory.** Without it, the file fails with that reason. The fast reader still works for PDFs with text.

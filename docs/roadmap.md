@@ -33,6 +33,7 @@ A phase starts only when the previous one meets its exit criteria and the projec
 - [ ] Phase 8: search with the new settings, and write keywords, questions and summaries, with real models
 - [ ] Phase 9: sync a real mailbox, Google Drive folder, Slack workspace and Notion page with files
 - [ ] Phase 10: use the API and the summaries of the search page with real models
+- [ ] Phase 11: use a real Telegram bot, in a direct chat and mentioned in a group
 
 ## New design
 
@@ -322,8 +323,8 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Telegram**
 
-- [ ] A bot for each assistant, next to Discord, with its token, its status and steps to set it up. It needs no public address
-- [ ] Answers to direct messages, and in groups when the bot is mentioned or replied to
+- [x] A bot for each assistant, next to Discord, with its token, its status and steps to set it up. It needs no public address ([0047](decisions/0047-telegram-by-asking-for-messages.md))
+- [x] Answers to direct messages, and in groups when the bot is mentioned or replied to
 
 **Chat window**
 
@@ -369,7 +370,7 @@ Not scheduled. An item moves into a phase only by agreement. The full list of se
 - **Voice:** asking by voice, and answers read aloud, with speech models from a provider
 - **Web search:** other services than Tavily
 - **Chat window:** its own words in other languages
-- **Chat apps:** WhatsApp, Lark, DingTalk, WeCom and QQ
+- **Chat apps:** only chosen people or groups may ask a Telegram bot, WhatsApp, Lark, DingTalk, WeCom and QQ
 - **Knowledge:** a page with all files, tags, metadata with filters, own patterns for headings, the first passage as context for all others
 - **People:** several teams, a role that can only ask and search, sign-in through a company account
 - **Search page:** a mind map of the results

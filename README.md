@@ -2,7 +2,7 @@
 
 A self-hosted dashboard where non-technical people build a RAG assistant from their own documents and embed it in their own application.
 
-**Status:** early development. You can add documents or sync them from websites, Notion, GitHub, Google Drive, Slack or a mailbox, create assistants that answer from them with sources, and publish them in a web page or in Discord. The [roadmap](docs/roadmap.md) shows what is not tested yet.
+**Status:** early development. You can add documents or sync them from websites, Notion, GitHub, Google Drive, Slack or a mailbox, create assistants that answer from them with sources, and publish them in a web page, in Discord or to your own programs. The [roadmap](docs/roadmap.md) shows what is not tested yet.
 
 ## Try it
 
@@ -50,6 +50,15 @@ Open **Accounts** at the side of the **Overview** page, add a person and send th
 Each knowledge base and assistant is **private** or **public**, which its owner chooses when creating it or in its settings. Private ones open only for the owner, not even for admins. Public ones can be used and changed by everyone with an account. To let people without an account ask questions, publish an assistant.
 
 If someone forgets their password, create a new link on their page. Have a second admin, because nobody else can do this for the only one.
+
+## Use it from your programs
+
+The **API** tab of an assistant or a knowledge base creates a key and shows examples to copy.
+
+- **Ask an assistant** from any program that works with OpenAI. Change its address to `http://localhost:8000/api/v1`, its key, and its model to the name of the assistant. Answers come with their sources.
+- **Search a knowledge base**, and add, list and delete its files.
+
+A key opens only the assistant or knowledge base it was created for. It stops working when you revoke it, on its last day, or when the person who created it loses access. Whoever has a key can spend on your model accounts, so never put one in a web page.
 
 ## Open it to your network
 

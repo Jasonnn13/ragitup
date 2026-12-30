@@ -1,5 +1,5 @@
 // Copies the text that a button names.
-document.querySelector("[data-copy]")?.addEventListener("click", async (event) => {
+const copy = async (event) => {
   const text = document.querySelector(event.target.dataset.copy);
   const status = event.target.nextElementSibling;
   text.select();
@@ -10,4 +10,5 @@ document.querySelector("[data-copy]")?.addEventListener("click", async (event) =
     // Browsers allow copying only on https and localhost.
     status.textContent = "Selected. Press Ctrl+C or ⌘C to copy.";
   }
-});
+};
+for (const button of document.querySelectorAll("[data-copy]")) button.addEventListener("click", copy);

@@ -1,7 +1,12 @@
-// For the chat outside the dashboard: its color, and closing it inside a website.
+// For the chat outside the dashboard: its colors, and closing it inside a website.
 const page = document.documentElement;
-page.style.setProperty("--button", page.dataset.color);
-page.style.setProperty("--on-button", page.dataset.textColor);
+const colors = {
+  color: "--button", textColor: "--on-button", background: "--page", ink: "--ink",
+  header: "--band", onHeader: "--on-band", footer: "--foot", onFooter: "--on-foot",
+};
+for (const [name, property] of Object.entries(colors)) {
+  if (page.dataset[name]) page.style.setProperty(property, page.dataset[name]);
+}
 
 if (document.body.classList.contains("embedded")) {
   // The messages contain nothing private, so any website may receive them.

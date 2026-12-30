@@ -58,12 +58,32 @@
       <select name="position">{% for value, label in positions.items() %}<option value="{{ value }}" {% if look.position == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
     </label>
     </div>
+    <label class="check"><input type="checkbox" name="own_colors" aria-describedby="colors-help" {% if look.own_colors %}checked{% endif %}> Own colors for the whole chat</label>
+    <small id="colors-help">Otherwise the theme decides. The text in header and footer turns black or white by itself.</small>
+    <div class="own-colors stack">
+      {% if hard_to_read %}<p class="message">The saved text color is hard to read on its background. Make one of them lighter or darker.</p>{% endif %}
+      <div class="pair">
+        {% for name, label in [("background", "Background"), ("text_color", "Text"), ("header_color", "Header"), ("footer_color", "Footer")] %}
+        <label>{{ label }}
+          <input name="{{ name }}" type="color" value="{{ look[name] }}">
+        </label>
+        {% endfor %}
+      </div>
+    </div>
+    <label>Title
+      <input name="title" value="{{ look.title }}" maxlength="100" placeholder="{{ assistant.name }}">
+    </label>
     <label>Subtitle
       <input name="subtitle" value="{{ look.subtitle }}" maxlength="200" placeholder="Answers from the employee handbook">
     </label>
     <label>Footer
       <input name="footer" value="{{ look.footer }}" maxlength="200" placeholder="Answers can be wrong. Check the source.">
     </label>
+    <label>Link of the footer
+      <input name="footer_link" type="url" pattern="https?://.+" title="An address that starts with http:// or https://" value="{{ look.footer_link }}" maxlength="500" placeholder="https://example.com/help">
+    </label>
+    <label class="check"><input type="checkbox" name="hide_picture" {% if look.hide_picture %}checked{% endif %}> Hide the picture</label>
+    <label class="check"><input type="checkbox" name="whole_answers" {% if look.whole_answers %}checked{% endif %}> Show an answer only when it is complete</label>
     <button>Save changes</button>
   </form>
 </div>

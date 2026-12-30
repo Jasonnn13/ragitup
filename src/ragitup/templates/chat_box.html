@@ -11,7 +11,7 @@
 </template>
 <p id="chat-problem" class="message problem" role="alert" hidden></p>
 <div class="chat-form">
-  <form id="ask" method="post" action="{{ action }}" class="ask">
+  <form id="ask" method="post" action="{{ action }}" class="ask"{% if look and look.whole_answers %} data-whole{% endif %}>
     <input type="hidden" name="conversation" value="{{ conversation }}">
     {% if preview %}<input type="hidden" name="preview" value="1">{% endif %}
     <label class="hidden" for="question">Question</label>

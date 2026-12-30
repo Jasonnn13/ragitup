@@ -25,8 +25,13 @@ def save_look(db: Connection, assistant_id: int, values: Mapping[str, str | int]
         _set_up(db, assistant_id)
         db.execute(
             "UPDATE publication SET color = %(color)s, theme = %(theme)s, position = %(position)s,"
-            " subtitle = %(subtitle)s, footer = %(footer)s, allowed_sites = %(allowed_sites)s,"
-            " hourly_limit = %(hourly_limit)s WHERE assistant_id = %(assistant_id)s",
+            " title = %(title)s, subtitle = %(subtitle)s, footer = %(footer)s,"
+            " footer_link = %(footer_link)s, hide_picture = %(hide_picture)s,"
+            " whole_answers = %(whole_answers)s, own_colors = %(own_colors)s,"
+            " background = %(background)s, text_color = %(text_color)s,"
+            " header_color = %(header_color)s, footer_color = %(footer_color)s,"
+            " allowed_sites = %(allowed_sites)s, hourly_limit = %(hourly_limit)s"
+            " WHERE assistant_id = %(assistant_id)s",
             {**values, "assistant_id": assistant_id},
         )
 

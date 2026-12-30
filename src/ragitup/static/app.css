@@ -295,6 +295,23 @@ form + details, p + details, details + details { margin-top: 1rem; }
 .embedded .page { padding-top: 1.25rem; }
 #close { position: absolute; top: 1.05rem; right: 1rem; max-width: none; margin: 0; padding: .3rem .75rem; border-color: currentColor; background: none; color: inherit; }
 
+/* A builder chose the colors, so all others are mixed from them. */
+[data-background] {
+  --soft: color-mix(in srgb, var(--ink) 78%, var(--page));
+  --line: color-mix(in srgb, var(--ink) 20%, var(--page));
+  --field-line: color-mix(in srgb, var(--ink) 55%, var(--page));
+  --sheet: var(--page);
+  --tint: color-mix(in srgb, var(--ink) 14%, var(--page));
+  --accent: var(--ink);
+  --on-accent: var(--page);
+}
+[data-background] .band { color: var(--on-band); }
+[data-background] .face { color: var(--ink); }
+/* The shadow carries the color to both edges of the window. */
+[data-background] .footer { max-width: none; margin: 0; padding: .6rem 0; background: var(--foot); box-shadow: 0 0 0 100vmax var(--foot); clip-path: inset(0 -100vmax); color: var(--on-foot); }
+[data-background] .footer a { color: inherit; }
+#look:not(:has([name="own_colors"]:checked)) .own-colors { display: none; }
+
 .ask + fieldset, .margin > fieldset + details { margin-top: 1rem; }
 
 @media (max-width: 58rem) {

@@ -1,14 +1,18 @@
 {% extends "base.html" %}
 {% from "face.html" import face %}
-{% block theme %}{% if look.theme != "auto" %}data-theme="{{ look.theme }}"{% endif %} data-color="{{ look.color }}" data-text-color="{{ text_color }}"{% endblock %}
-{% block title %}{{ assistant.name }}{% endblock %}
+{% block theme -%}
+{% if look.own_colors -%}
+data-theme="{{ "light" if text_on(look.background) == "#000000" else "dark" }}" data-background="{{ look.background }}" data-ink="{{ look.text_color }}" data-header="{{ look.header_color }}" data-on-header="{{ text_on(look.header_color) }}" data-footer="{{ look.footer_color }}" data-on-footer="{{ text_on(look.footer_color) }}"
+{%- elif look.theme != "auto" %}data-theme="{{ look.theme }}"{% endif %} data-color="{{ look.color }}" data-text-color="{{ text_on(look.color) }}"
+{%- endblock %}
+{% block title %}{{ look.title or assistant.name }}{% endblock %}
 {% block layout %}public{% if embedded %} embedded{% endif %}{% endblock %}
 {% block head %}<script src="/static/public.js" defer></script><script src="/static/chat.js" defer></script>{% endblock %}
 {% block nav %}{% endblock %}
 {% block above %}{% if embedded %}<button type="button" id="close">Close</button>{% endif %}{% endblock %}
-{% block face %}{{ face(assistant) }}{% endblock %}
+{% block face %}{% if not look.hide_picture %}{{ face(assistant) }}{% endif %}{% endblock %}
 {% block below %}{% if look.subtitle %}<p class="under">{{ look.subtitle }}</p>{% endif %}{% endblock %}
 {% block content %}
 {% include "chat_box.html" %}
-{% if look.footer %}<p class="soft footer">{{ look.footer }}</p>{% endif %}
+{% if look.footer or look.footer_link %}<p class="soft footer">{% if look.footer_link %}<a href="{{ look.footer_link }}" target="_blank" rel="noreferrer">{{ look.footer or look.footer_link }}</a>{% else %}{{ look.footer }}{% endif %}</p>{% endif %}
 {% endblock %}

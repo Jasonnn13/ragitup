@@ -171,6 +171,10 @@ def test_visitors_do_not_see_technical_reasons(published: TestClient, outside: O
         ({"color": "red;}"}, "Choose a color"),
         ({"theme": "blue"}, "Choose a theme"),
         ({"footer": "x" * 201}, "Footer can have"),
+        ({"title": "x" * 101}, "Title can have"),
+        ({"footer_link": "javascript:alert(1)"}, "link of the footer must"),
+        ({"footer_link": "https://a.example/ onclick"}, "link of the footer must"),
+        ({"own_colors": "on", "background": "url(x)"}, "Choose a color"),
     ],
 )
 def test_bad_look_is_explained(assistant: TestClient, change: dict[str, str], message: str) -> None:
@@ -189,6 +193,57 @@ def test_preview_works_before_publishing(assistant: TestClient) -> None:
     assert assistant.get("/assistants/1/preview?color=red").status_code == 400
 
 
+def test_chat_window_looks_as_before_until_it_is_changed(published: TestClient) -> None:
+    page = published.get(f"/chat/{public_id(published)}").text
+    assert "<h1>HR helper</h1>" in page
+    assert 'class="face"' in page
+    assert "Check the source</p>" in page
+    assert "data-background" not in page
+    assert "data-whole" not in page
+
+
+def test_chat_window_can_be_changed(published: TestClient) -> None:
+    look = LOOK | {
+        "title": "Ask <HR>",
+        "footer_link": "https://example.com/help?a=1&b=2",
+        "hide_picture": "on",
+        "whole_answers": "on",
+        "own_colors": "on",
+        "background": "#102030",
+        "text_color": "#eeeeee",
+        "header_color": "#ffff00",
+        "footer_color": "#000000",
+    }
+    assert published.post("/assistants/1/publish", data=look).status_code == 303
+    page = published.get(f"/chat/{public_id(published)}").text
+    assert "<h1>Ask &lt;HR&gt;</h1>" in page
+    assert 'class="face"' not in page
+    assert 'href="https://example.com/help?a=1&amp;b=2" target="_blank" rel="noreferrer"' in page
+    assert "data-whole" in page
+    for part in (
+        'data-theme="dark"',  # Fits the background, whatever theme is chosen.
+        'data-background="#102030" data-ink="#eeeeee"',
+        'data-header="#ffff00" data-on-header="#000000"',
+        'data-footer="#000000" data-on-footer="#ffffff"',
+    ):
+        assert part in page
+    # The dashboard itself does not change.
+    assert "data-background" not in published.get("/assistants/1").text
+
+
+@pytest.mark.parametrize(
+    ("own", "text", "warned"),
+    [("on", "#888888", True), ("on", "#333333", False), ("", "#888888", False)],
+)
+def test_hard_to_read_colors_are_pointed_out(
+    published: TestClient, own: str, text: str, warned: bool
+) -> None:
+    colors = {"own_colors": own, "background": "#aaaaaa", "text_color": text}
+    published.post("/assistants/1/publish", data=LOOK | colors)
+    page = published.get("/assistants/1/publish").text
+    assert ("hard to read" in page) == warned
+
+
 def test_address_of_a_deleted_assistant_stops_working(published: TestClient) -> None:
     address = public_id(published)
     published.post("/assistants/1/delete")
@@ -200,3 +255,9 @@ def test_address_of_a_deleted_assistant_stops_working(published: TestClient) -> 
 )
 def test_button_text_is_readable(background: str, text: str) -> None:
     assert service.text_color(background) == text
+
+
+def test_contrast_is_measured_like_wcag() -> None:
+    assert service.contrast("#000000", "#ffffff") == pytest.approx(21)
+    assert service.contrast("#ffffff", "#ffffff") == 1
+    assert service.contrast("#767676", "#ffffff") == pytest.approx(4.54, abs=0.01)

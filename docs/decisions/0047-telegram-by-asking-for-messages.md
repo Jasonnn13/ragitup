@@ -1,0 +1,21 @@
+# 0047: The Telegram bot asks for messages over plain HTTP
+
+- **Status:** accepted
+- **Context:** Assistants should answer in Telegram, without a public address for RagItUp. Telegram offers two ways to receive messages: it calls a web address of ours, or we ask for new messages and it waits with the answer until there is one.
+- **Decision:**
+  - The bot asks for messages. We call Telegram's HTTP API with httpx, without a library.
+  - Discord and Telegram share one manager, which keeps the bots connected, remembers conversations and splits long answers. Each app has its own client and its own table for tokens.
+  - Messages that were written while the bot was off are skipped.
+  - If another program already uses the bot, the page says so. We do not disconnect that program.
+- **Why:**
+  - Asking works behind a firewall and on a laptop, like the Discord bot.
+  - We need four methods of the API, so a library would add more than it saves.
+  - Answers to old questions would surprise people and cost money.
+- **Rejected alternatives:**
+  - **Let Telegram call us:** needs a public address with a certificate, and the app is made for a private network.
+  - **python-telegram-bot or aiogram:** well maintained, but they bring their own way to run, retry and handle messages next to ours.
+  - **Remove the other program's connection, as RAGFlow does:** a token of a bot in use, pasted by mistake, would silently stop that program.
+- **Consequences:**
+  - Anyone on Telegram can find a bot by its username. The Publish page and the README warn about this. A list of people who may ask is in the backlog.
+  - Only text is read. Pictures, files and voice messages in a direct chat get the greeting.
+  - We have to follow changes in Telegram's API ourselves.

@@ -19,7 +19,13 @@ from ragitup.sharing import opened, owned_by
 from ragitup.web import Db, templates
 
 PAGE_SIZE = 50
-CHANNELS = {"dashboard": "Test chat", "web": "Web page", "discord": "Discord", "api": "API"}
+CHANNELS = {
+    "dashboard": "Test chat",
+    "web": "Web page",
+    "discord": "Discord",
+    "telegram": "Telegram",
+    "api": "API",
+}
 
 templates.env.filters["split_citations"] = prompts.split_citations
 

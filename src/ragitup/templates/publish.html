@@ -7,7 +7,7 @@
 <div>
 <form method="post" action="/assistants/{{ assistant.id }}/publish/state">
   {% if publication.published %}
-  <p><strong class="good">Published.</strong> It answers in the web chat{% if has_bot %} and in Discord{% endif %}.</p>
+  <p><strong class="good">Published.</strong> It answers in the web chat{% for channel in bots %}{{ " and" if loop.last else "," }} in {{ chat_apps[channel].name }}{% endfor %}.</p>
   <button class="quiet" name="action" value="unpublish">Unpublish</button>
   {% else %}
   <p><strong>Not published.</strong> It answers only here in the dashboard.</p>
@@ -45,7 +45,7 @@
     </label>
     <label>Questions per hour
       <input name="hourly_limit" type="number" min="1" max="10000" value="{{ look.hourly_limit }}" aria-describedby="limit-help" required>
-      <small id="limit-help">For all visitors and Discord together. It limits what others can spend on your model provider accounts.</small>
+      <small id="limit-help">For all visitors and chat apps together. It limits what others can spend on your model provider accounts.</small>
     </label>
     <div class="pair">
     <label>Color
@@ -73,32 +73,45 @@
 </div>
 </section>
 
-<section id="discord" class="with-margin">
+{% for channel, app in chat_apps.items() %}
+<section id="{{ channel }}" class="with-margin">
 <div>
-  <h2>Discord</h2>
-  {% if bot_error %}<p class="message problem" role="alert">{{ bot_error }}</p>{% endif %}
-  {% if has_bot %}
-  <p>Status: <strong>{{ bot_status if publication.published else "Off, because the assistant is not published" }}</strong>. Reload the page to update it.</p>
-  {% else %}
+  <h2>{{ app.name }}</h2>
+  {% if bot_errors and bot_errors[channel] %}<p class="message problem" role="alert">{{ bot_errors[channel] }}</p>{% endif %}
+  {% if channel in bots %}
+  <p>Status: <strong>{{ bots[channel] if publication.published else "Off, because the assistant is not published" }}</strong>. Reload the page to update it.</p>
+  {% elif channel == "discord" %}
   <ol>
     <li>Open the <a href="https://discord.com/developers/applications" target="_blank" rel="noreferrer">Discord developer portal</a> and create an application.</li>
     <li>Under “Bot”, reset the token and copy it here.</li>
     <li>Under “OAuth2”, choose “bot” with the permissions “View Channels”, “Send Messages” and “Read Message History”. Open the link it creates and add the bot to your server.</li>
   </ol>
+  {% else %}
+  <ol>
+    <li>In Telegram, open <a href="https://t.me/BotFather" target="_blank" rel="noreferrer">@BotFather</a> and send <code>/newbot</code>.</li>
+    <li>Choose a name and a username, then copy the token here.</li>
+    <li>Open the bot and send it a question. To use it in a group, add it as a member.</li>
+  </ol>
   {% endif %}
-  <form method="post" action="/assistants/{{ assistant.id }}/publish/discord" class="stack">
-    <label>{{ "New bot token" if has_bot else "Bot token" }}
-      <input name="token" type="password" autocomplete="off" aria-describedby="token-help" required>
-      <small id="token-help">{% if has_bot %}A token is saved. Enter another one to replace it.{% else %}Stored encrypted.{% endif %}</small>
+  <form method="post" action="/assistants/{{ assistant.id }}/publish/bots/{{ channel }}" class="stack">
+    <label>{{ "New bot token" if channel in bots else "Bot token" }}
+      <input name="token" type="password" autocomplete="off" aria-describedby="{{ channel }}-help" required>
+      <small id="{{ channel }}-help">{% if channel in bots %}A token is saved. Enter another one to replace it.{% else %}Stored encrypted.{% endif %}</small>
     </label>
     <div class="actions">
       <button name="action" value="connect">Save token</button>
-      {% if has_bot %}<button class="danger" name="action" value="remove" formnovalidate>Remove bot</button>{% endif %}
+      {% if channel in bots %}<button class="danger" name="action" value="remove" formnovalidate>Remove bot</button>{% endif %}
     </div>
   </form>
 </div>
 <aside class="margin">
+  {% if channel == "discord" %}
   <p>The bot answers when it is mentioned or gets a direct message. Anyone who can message the bot can read what this assistant knows.</p>
+  {% else %}
+  <p>The bot answers direct messages. In a group it answers when it is mentioned or someone replies to it.</p>
+  <p><strong>Anyone on Telegram can find the bot by its username</strong>, also people outside your organization, and read what this assistant knows. Do not connect internal knowledge.</p>
+  {% endif %}
 </aside>
 </section>
+{% endfor %}
 {% endblock %}

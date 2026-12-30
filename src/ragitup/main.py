@@ -1,8 +1,7 @@
 import logging
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
-from typing import Any
 
 import httpx
 import psycopg
@@ -33,8 +32,9 @@ from ragitup.knowledge.service import Tools, process_document
 from ragitup.knowledge.store import set_status
 from ragitup.providers import routes as providers
 from ragitup.publishing import routes as publishing
-from ragitup.publishing.discord_bot import Bot, Bots
-from ragitup.publishing.service import RequestLimit, answer_in_discord, wanted_bots
+from ragitup.publishing.bots import Bots, ChatApp
+from ragitup.publishing.chat_apps import CHAT_APPS
+from ragitup.publishing.service import RequestLimit, answer_in_chat_app, wanted_bots
 from ragitup.retrieval.index import Index
 from ragitup.searching import routes as searching
 from ragitup.sources import routes as sources
@@ -61,7 +61,7 @@ def create_app(
     config: Config | None = None,
     transport: httpx.BaseTransport | None = None,
     index: Index | None = None,
-    create_bot: Callable[..., Any] = Bot,
+    chat_apps: Mapping[str, ChatApp] = CHAT_APPS,
 ) -> FastAPI:
     """Build the app. Tests pass stand-ins for other services, and their own index."""
     config = config or Config.from_env()
@@ -96,11 +96,11 @@ def create_app(
                 report=set_status,
             )
             app.state.bots = Bots(
+                chat_apps,
                 wanted=lambda: wanted_bots(database, app.state.vault),
-                answer=lambda *question: answer_in_discord(
+                answer=lambda *question: answer_in_chat_app(
                     database, tools, app.state.request_limit, *question
                 ),
-                create=create_bot,
             )
             app.state.syncer = Syncer(database, tools)
             app.state.tester = Tester(database, tools)

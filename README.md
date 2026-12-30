@@ -2,7 +2,7 @@
 
 A self-hosted dashboard where non-technical people build a RAG assistant from their own documents and embed it in their own application.
 
-**Status:** early development. You can add documents or sync them from websites, Notion, GitHub, Google Drive, Slack or a mailbox, create assistants that answer from them with sources, and publish them in a web page, in Discord or to your own programs. The [roadmap](docs/roadmap.md) shows what is not tested yet.
+**Status:** early development. You can add documents or sync them from websites, Notion, GitHub, Google Drive, Slack or a mailbox, create assistants that answer from them with sources, and publish them in a web page, in Discord, in Telegram or to your own programs. The [roadmap](docs/roadmap.md) shows what is not tested yet.
 
 ## Try it
 
@@ -16,7 +16,7 @@ You need [Docker](https://docs.docker.com/get-docker/) with 4 GB of memory and 6
 6. Open **Assistants**, create one and ask it something in **Test chat**.
 7. In its **Tests** tab, save questions with the answers you expect, and run them after each change to see whether the answers got better.
 8. Below a bad answer, open **Why is this answer bad?** to see where the right text got lost and what to change.
-9. Open its **Publish** tab to get a link, a chat button for your website or a Discord bot.
+9. Open its **Publish** tab to get a link, a chat button for your website, or a bot for Discord or Telegram. Anyone on Telegram can find a bot by its username, so do not connect internal knowledge there.
 
 To look something up yourself, open **Search**. It searches several knowledge bases without an assistant and can sum up what it finds.
 
@@ -82,7 +82,7 @@ By default only the machine that runs RagItUp can open it. Do this to let collea
 
 **Download:** open **Backup** at the side of the **Overview** page and download one file with everything: settings, documents, passages, conversations and tests. It contains your documents as readable text, so keep it in a safe place.
 
-**Restore:** choose the file on the same page. **This replaces everything in the app, including all accounts.** In a new installation, first create any account, which is then replaced by the one from the backup. Search works at once, because no text has to be sent to a model again. Do not keep the old installation running if it has a Discord bot, or both will answer.
+**Restore:** choose the file on the same page. **This replaces everything in the app, including all accounts.** In a new installation, first create any account, which is then replaced by the one from the backup. Search works at once, because no text has to be sent to a model again. Do not keep the old installation running if it has a Discord or Telegram bot, or both will answer.
 
 **Encryption key:** it is not in the backup. Without it, only the saved API keys and tokens have to be entered again. To keep it, write down your `RAGITUP_SECRET_KEY`. If you never set one, copy the key that the app created:
 
@@ -140,7 +140,7 @@ uv run mypy
 uv run pytest
 ```
 
-The tests need Qdrant, PostgreSQL and SeaweedFS, started as shown above. `tests/test_layout.py` runs the real Docling. The others use stand-ins for model providers, Langfuse, Discord and the data sources. To check search quality with real models of OpenRouter, set `RAGITUP_TEST_OPENROUTER_KEY` and run `uv run pytest tests/test_search.py`. It uses a free embedding model unless `RAGITUP_TEST_EMBEDDING` names another one.
+The tests need Qdrant, PostgreSQL and SeaweedFS, started as shown above. `tests/test_layout.py` runs the real Docling. The others use stand-ins for model providers, Langfuse, Discord, Telegram and the data sources. To check search quality with real models of OpenRouter, set `RAGITUP_TEST_OPENROUTER_KEY` and run `uv run pytest tests/test_search.py`. It uses a free embedding model unless `RAGITUP_TEST_EMBEDDING` names another one.
 
 ## Documentation
 

@@ -156,7 +156,7 @@ def ask(
         raise FormError(f"Enter a question of 1 to {MAX_QUESTION:,} characters.")
     earlier = store.list_messages(db, conversation_id) if conversation_id else []
     store.check_generation(db, started)
-    if not earlier:  # Discord does not notice when a conversation was deleted.
+    if not earlier:  # A bot does not notice when a conversation was deleted.
         conversation_id = None
     if history is None:
         history = [

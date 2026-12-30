@@ -42,6 +42,7 @@ _CREDENTIALS = (
     ("langfuse", "secret_key_encrypted"),
     ("source", "token_encrypted"),
     ("discord_bot", "token_encrypted"),
+    ("telegram_bot", "token_encrypted"),
 )
 _BATCH = 128
 # Every entry of the search index: the passages and their parts.

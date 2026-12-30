@@ -23,7 +23,8 @@ from ragitup.backup.database import save_tables
 from ragitup.config import Config
 from ragitup.db import Connection, Database, migrate, newest_version, open_database, single
 from ragitup.main import create_app
-from ragitup.publishing.discord_bot import AnswerFunction
+from ragitup.publishing.bots import AnswerFunction
+from ragitup.publishing.chat_apps import CHAT_APPS
 from ragitup.retrieval.index import Index
 from tests.conftest import (
     ADMIN,
@@ -68,6 +69,9 @@ class QuietBot:
         pass
 
 
+QUIET = {name: replace(app, create=QuietBot) for name, app in CHAT_APPS.items()}
+
+
 @pytest.fixture
 def install(
     config: Config, outside: Outside, qdrant: QdrantClient, postgres: Connection
@@ -96,7 +100,7 @@ def install(
                         qdrant.delete_collection(collection.name)
 
             stack.callback(clean)
-            app = create_app(own, httpx.MockTransport(outside), Index(qdrant, name), QuietBot)
+            app = create_app(own, httpx.MockTransport(outside), Index(qdrant, name), QUIET)
             client = stack.enter_context(TestClient(app, follow_redirects=False))
             assert client.post("/setup", data=OTHER_ADMIN).status_code == 303
             return client, own
@@ -129,7 +133,9 @@ def full(install: Install, outside: Outside) -> tuple[TestClient, Config]:
     add(client)
     run(client)
     client.post("/assistants/1/publish/state", data={"action": "publish"})
-    client.post("/assistants/1/publish/discord", data={"action": "connect", "token": "t" * 30})
+    for channel, token in (("discord", "t" * 30), ("telegram", "1:" + "t" * 30)):
+        form = {"action": "connect", "token": token}
+        client.post(f"/assistants/1/publish/bots/{channel}", data=form)
     return client, own
 
 
@@ -264,7 +270,7 @@ def test_restoring_an_own_backup_undoes_changes(full: tuple[TestClient, Config])
     made = QuietBot.made
     assert restore(client, content).status_code == 200
     # A bot that was connected before would mix up the conversations.
-    assert QuietBot.made == made + 1
+    assert QuietBot.made == made + len(QUIET)  # Each chat app connected again, once.
     after = rows(own)
     assert after | {"session": []} == before | {"session": []}
     client.post("/login", data=OTHER_ADMIN)
@@ -370,7 +376,8 @@ def test_changed_backup_cannot_send_a_key_elsewhere(full: tuple[TestClient, Conf
     assert "API keys and tokens were not restored" in restore(client, target.getvalue()).text
     after = rows(own)
     assert [row["api_key_encrypted"] for row in after["provider"]] == [b""]
-    assert [row["token_encrypted"] for row in after["discord_bot"]] == [b""]
+    for bots in ("discord_bot", "telegram_bot"):
+        assert [row["token_encrypted"] for row in after[bots]] == [b""]
     client.post("/login", data=OTHER_ADMIN)
     assert "Enter the API key again" in chat(client, "How many vacation days?")[-1]["error"]
 
@@ -441,7 +448,7 @@ def test_discord_does_not_continue_a_conversation_from_before_a_restore(
 ) -> None:
     client, own = full
     content = backup(client)
-    bot = client.app.state.bots._bots[1]  # type: ignore[attr-defined]
+    bot = client.app.state.bots._bots["discord", 1]  # type: ignore[attr-defined]
     _, conversation = bot.answer(1, None, "How many vacation days?")
     assert bot.answer(1, conversation, "A year?")[1] == conversation
     assert restore(client, content).status_code == 200

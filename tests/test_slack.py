@@ -182,7 +182,8 @@ def test_channel_without_the_app_is_removed(slack: TestClient, workspace: Worksp
 
 
 def test_only_the_chosen_days_are_kept(slack: TestClient) -> None:
-    assert slack.post("/sources/1", data=FORM | {"page_limit": "2"}).status_code == 303
+    # The messages are 1.5 to 2.5 and 3.5 to 4.5 days old, depending on the time of day.
+    assert slack.post("/sources/1", data=FORM | {"page_limit": "3"}).status_code == 303
     assert "1 removed" in wait_for_sync(slack)
 
 

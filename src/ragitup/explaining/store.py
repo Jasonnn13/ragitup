@@ -16,8 +16,8 @@ def save_searches(
     """Keep what an answer was based on, in the caller's transaction."""
     db.cursor().executemany(
         "INSERT INTO answer_search (message_id, result_id, position, question, threshold,"
-        " candidates, top_n, newest_revision, compared, left_out)"
-        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        " candidates, top_n, newest_revision, compared, left_out, file_filter, filter_missing)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
         [
             (
                 message_id,
@@ -35,6 +35,8 @@ def save_searches(
                     ]
                 ),
                 Jsonb(sorted(search.left_out)),
+                search.settings.files.text,
+                search.settings.files.missing,
             )
             for position, search in enumerate(searches, 1)
         ],

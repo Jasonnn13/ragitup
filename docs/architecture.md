@@ -110,13 +110,13 @@ PostgreSQL is the source of truth:
 | `chunk` | Text, position in the document, enabled flag, the ID of its Qdrant entry, and the keywords, questions and summary that the LLM wrote for it |
 | `chunk_part` | Small parts of a chunk and what the LLM wrote for it, each with a Qdrant entry of its own that leads to the chunk |
 | `written_extras` | What the LLM already wrote for a text of a document, so that it is not asked twice |
-| `assistant`, `assistant_knowledge_base` | Assistant settings, how many days conversations are kept, and the knowledge bases it may use |
+| `assistant`, `assistant_knowledge_base` | Assistant settings, conditions for the labels of files, how many days conversations are kept, and the knowledge bases it may use |
 | `conversation`, `message` | Questions with their answers, an unanswered flag and a thumbs up or down. A conversation knows its channel, and has a random token with which a visitor continues it. It can have a user ID from the website |
 | `attached_file` | The name and text of a file that came with a question, split into passages |
 | `citation` | The passages an answer refers to, with a copy of their text, and whether they are from an attached file or a web page |
 | `test_question` | A question with its expected answer and, by name, the file it should come from |
 | `test_run`, `test_result` | The last 10 test runs of each assistant, with a copy of each test, the answer and the verdict |
-| `answer_search` | What each search for an answer or test result compared: the question as searched, the settings used, the scores of all compared passages, and which ones a filter model left out |
+| `answer_search` | What each search for an answer or test result compared: the question as searched, the settings and conditions for labels used, the scores of all compared passages, and which ones a filter model left out |
 | `publication` | Whether an assistant is published, its public ID, look, allowed websites and question limit |
 | `discord_bot`, `telegram_bot` | The encrypted bot token of an assistant |
 | `api_key` | The hash of a key, the assistant or knowledge base it opens, who created it, its end and when it was last used |
@@ -176,7 +176,7 @@ The time of the next sync is set when a sync starts, so a request made during a 
 1. For a follow-up question, multi-turn optimization can rewrite it to stand on its own. This is one extra call to the LLM. Up to six earlier questions of the conversation are taken into account.
 2. If the assistant is set up that way, the LLM gives keywords for the question and translates it, in one extra call ([0033](decisions/0033-help-with-the-question.md)).
 3. The question and its translations are embedded with the model of each assigned knowledge base.
-4. Qdrant returns candidates from a keyword search and a vector search, filtered to enabled chunks in those knowledge bases, without the files that are turned off. The app then checks them against PostgreSQL, and replaces small parts by the chunks they belong to.
+4. Qdrant returns candidates from a keyword search and a vector search, filtered to enabled chunks in those knowledge bases, without the files that are turned off or do not meet the assistant's conditions for labels ([0053](decisions/0053-filter-files-by-label.md)). The app then checks them against PostgreSQL, and replaces small parts by the chunks they belong to.
 5. Both scores are scaled from 0 to 1 and combined: `keyword weight × keyword score + (1 − keyword weight) × vector score`. If a rerank model is set, its score replaces the vector score.
 6. Chunks below the similarity threshold are dropped, and the best Top N are kept. The priority of a knowledge base is added only to put them in order, so it never makes a bad chunk good enough.
 7. If people attached files to the conversation, all of their text follows as more numbered passages.
@@ -189,7 +189,7 @@ If Langfuse is connected, the steps above are recorded with their texts, models 
 
 Keyword scores must be comparable between questions, or the similarity threshold means nothing. Qdrant's BM25 score has no fixed range, so it only selects candidates. The keyword score is the share of the question's important words found in the chunk or in what the LLM wrote for it, ignoring common words and English word endings.
 
-The defaults are a threshold of 20%, a keyword weight of 30%, 64 candidates and the best 8 chunks. The test search and the **Search** page use the same search, with settings that are not saved. The page searches several knowledge bases at once and shows the passages first. If wanted, the LLM then sums them up, with the rules for answers and citations, and suggests other searches, each in one call. The passages for the summary are looked up again by their ID, and only those that the person may open are used. Nothing of this is saved.
+The defaults are a threshold of 20%, a keyword weight of 30%, 64 candidates and the best 8 chunks. The test search, the **Search** page and the search of the API use the same search, with settings and conditions for labels that are not saved. The page searches several knowledge bases at once and shows the passages first. If wanted, the LLM then sums them up, with the rules for answers and citations, and suggests other searches, each in one call. The passages for the summary are looked up again by their ID, and only those that the person may open are used. Nothing of this is saved.
 
 ## How a thorough answer is found
 
@@ -237,7 +237,7 @@ The builder enters what the answer should have said. No model is asked ([0026](d
 
 | Step | Went wrong if |
 | --- | --- |
-| The text is in the assistant's knowledge | No passage contains it, its knowledge base is not assigned, it or its file is turned off, or it was added or changed after the answer |
+| The text is in the assistant's knowledge | No passage contains it, its knowledge base is not assigned, it or its file is turned off, its file does not meet the conditions for labels, or it was added or changed after the answer |
 | The search found it | It was not among the compared passages |
 | It scored high enough | It was below the lowest score, or behind the passages that were returned |
 | The answer model used it | It was given to the model, but the answer says something else, or a filter model left it out |
@@ -303,7 +303,7 @@ A streamed answer starts with the first piece of text. A problem before it gets 
 - **Telegram:** anyone on Telegram can find a bot by its username, so a connected assistant is open to people outside the private network. The Publish page warns about this. The token is part of every address of Telegram, so requests are not logged.
 - **Shared content:** everyone who can use an assistant can get answers from all of its knowledge. The pages for email and Slack warn about this, because the people who wrote there may not expect it.
 - **Uploads:** type and size are checked on the server, and the request size before anything is read. Reading a file has limits on pages, lines, columns, cells, text and unpacked size, also for text that splitting repeats. Files are never executed or served as web pages. Docling runs as a separate program with a time limit, and gets no password or key.
-- **Untrusted text:** document text could contain instructions aimed at the model. The most that a model can do is choose the words of more searches in the assistant's own knowledge, up to a limit, so the worst result is a wrong answer, or a wrong label on the file itself. The rule to ignore requests in passages is always added to the system prompt. Answers are shown as plain text, never as HTML.
+- **Untrusted text:** document text could contain instructions aimed at the model. The most that a model can do is choose the words of more searches in the assistant's own knowledge, up to a limit. It never sees or changes the conditions for labels, so the worst result is a wrong answer, or a wrong label on the file itself. The rule to ignore requests in passages is always added to the system prompt. Answers are shown as plain text, never as HTML.
 - **Web search:** only the question leaves the app. Links to web pages must start with `http://` or `https://`. The app does not open them itself, because Tavily sends their text. Visitors do not see why a search failed.
 - **Data sources:** a website source only fetches pages on its own host, also after a redirect. Files on Notion pages can be on any host, and get no token. A saved token or password has to be entered again when the address, folder or account of a source changes, or its limit is raised. The tokens of GitHub, Google Drive and Slack are sent only to the fixed addresses of these services. Mail servers are reached only over an encrypted connection with a valid certificate. The IP address of a website, file or mail server is checked before every request and must be public, unless it is allowed by name ([0017](decisions/0017-private-websites-must-be-allowed.md)). A website therefore cannot make the app read servers in the private network. A sync reads at most 2,000 pages, 5 MB for each web page, 50 MB for each file and 60 seconds for each request.
 - **Backups:** only for admins. The file is not encrypted, except for the credentials in it. A restore replaces all accounts, so only trusted files should be restored. A changed file cannot make the app send saved credentials to another address, because they are only restored from a file with a valid signature.

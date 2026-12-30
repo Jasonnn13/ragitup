@@ -73,6 +73,7 @@ for source in answer.sources:
   -H "Authorization: Bearer YOUR_KEY" -H "Content-Type: application/json" \\
   -d \'{"question": "How many vacation days do I have?", "top_n": 5}\'') }}
   <p>These settings from Test search can be sent too: <code>threshold</code>, <code>keyword_weight</code>, <code>candidates</code>, <code>top_n</code> and <code>rerank</code>.</p>
+  <p>To search only files with certain labels, add conditions: <code>"filter": ["Department = HR", "Valid until >= today"]</code>. They can use <code>=</code>, <code>!=</code>, <code>&gt;=</code> and <code>&lt;=</code>. With <code>"filter_missing": true</code>, files whose label is empty count too.</p>
   {{ example("add", "Add files", 'curl ' ~ address ~ '/files -H "Authorization: Bearer YOUR_KEY" -F "files=@handbook.pdf"') }}
   {{ example("list", "List files, and see which are ready", 'curl ' ~ address ~ '/files -H "Authorization: Bearer YOUR_KEY"') }}
   <p>The <code>status</code> is waiting, processing, ready or failed. The list shows 100 files at a time, and <code>?page=2</code> the next ones. <code>/files/1</code> is only the file with the ID 1.</p>

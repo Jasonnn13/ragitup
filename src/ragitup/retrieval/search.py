@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from ragitup.db import Connection, Row, single
 from ragitup.forms import FormError, whole_number
 from ragitup.providers.models import Models
+from ragitup.retrieval.filters import FileFilter
 from ragitup.retrieval.index import Index
 from ragitup.retrieval.keywords import important_words, keyword_score
 
@@ -15,6 +16,7 @@ class Settings:
     candidates: int = 64
     top_n: int = 8
     rerank_model: str | None = None
+    files: FileFilter = FileFilter()
 
 
 @dataclass(frozen=True)
@@ -51,7 +53,12 @@ class Search:
 
 
 def search_settings(
-    threshold: str, keyword_weight: str, candidates: str, top_n: str, rerank_model: str | None
+    threshold: str,
+    keyword_weight: str,
+    candidates: str,
+    top_n: str,
+    rerank_model: str | None,
+    files: FileFilter = FileFilter(),  # noqa: B008
 ) -> Settings:
     """Check settings from a form, where shares are whole percentages."""
     settings = Settings(
@@ -60,6 +67,7 @@ def search_settings(
         candidates=whole_number("Passages to compare", candidates, 1, 256),
         top_n=whole_number("Passages to return", top_n, 1, 50),
         rerank_model=rerank_model,
+        files=files,
     )
     if settings.top_n > settings.candidates:
         raise FormError("Compare at least as many passages as you return.")
@@ -85,7 +93,7 @@ def search(
     newest = single(db, "SELECT coalesce(max(revision), 0) AS revision FROM chunk")["revision"]
     vector_scores: dict[str, float] = {}
     with_parts = _with_parts(db, knowledge_base_ids)
-    off = _turned_off(db, knowledge_base_ids)
+    off = _left_out(db, knowledge_base_ids, settings.files)
     for model, ids in _by_embedding_model(db, knowledge_base_ids).items():
         divided = [item for item in ids if item in with_parts]
         for text, vector in zip(questions, models.embed(model, questions, "query"), strict=True):
@@ -116,7 +124,7 @@ def search(
             meaning_score=meaning,
         )
 
-    rows = _current_chunks(db, knowledge_base_ids, list(vector_scores))
+    rows = _current_chunks(db, knowledge_base_ids, settings.files, list(vector_scores))
     # A passage is as close to the question as its closest part.
     best = _in_order(
         [(row, passage(row, max(vector_scores[found] for found in row["found"]))) for row in rows]
@@ -159,21 +167,27 @@ def _with_parts(db: Connection, ids: list[int]) -> set[int]:
     return {row["id"] for row in rows}
 
 
-def _turned_off(db: Connection, ids: list[int]) -> list[int]:
+def _left_out(db: Connection, ids: list[int], files: FileFilter) -> list[int]:
     """Return the documents that search must ignore, so they do not take the place of others."""
-    query = "SELECT id FROM document WHERE knowledge_base_id = ANY(%s) AND NOT enabled"
-    return [row["id"] for row in db.execute(query, (ids,))]
+    wanted, values = files.where()
+    query = (
+        "SELECT id FROM document WHERE knowledge_base_id = ANY(%(bases)s)"  # noqa: S608
+        f" AND NOT (enabled AND {wanted})"
+    )
+    return [row["id"] for row in db.execute(query, values | {"bases": ids})]
 
 
 def _current_chunks(
-    db: Connection, knowledge_base_ids: list[int], point_ids: list[str]
+    db: Connection, knowledge_base_ids: list[int], files: FileFilter, point_ids: list[str]
 ) -> list[Row]:
     """Return the passages of the entries, each with the entries that were found.
 
     Only those that the database still knows count, so outdated ones are never shown.
     """
+    # Checked again, because a file can be added or changed during the search.
+    wanted, values = files.where()
     return db.execute(
-        "WITH entry AS (SELECT id AS chunk_id, point_id FROM chunk"
+        "WITH entry AS (SELECT id AS chunk_id, point_id FROM chunk"  # noqa: S608
         " UNION ALL SELECT chunk_id, point_id FROM chunk_part)"
         " SELECT chunk.id, chunk.point_id, chunk.text, document_id, document.name, priority,"
         # What the answer model wrote for a passage counts like its own words.
@@ -182,8 +196,8 @@ def _current_chunks(
         " FROM entry JOIN chunk ON chunk.id = chunk_id"
         " JOIN document ON document.id = document_id"
         " JOIN knowledge_base ON knowledge_base.id = knowledge_base_id"
-        " WHERE chunk.enabled AND document.enabled"
-        " AND knowledge_base_id = ANY(%s) AND entry.point_id = ANY(%s)"
+        f" WHERE chunk.enabled AND document.enabled AND {wanted}"
+        " AND document.knowledge_base_id = ANY(%(bases)s) AND entry.point_id = ANY(%(points)s)"
         " GROUP BY chunk.id, document.id, knowledge_base.id",
-        (knowledge_base_ids, point_ids),
+        values | {"bases": knowledge_base_ids, "points": point_ids},
     ).fetchall()

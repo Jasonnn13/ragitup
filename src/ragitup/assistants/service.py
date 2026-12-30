@@ -17,9 +17,11 @@ from ragitup.forms import (
     valid_text,
     whole_number,
 )
+from ragitup.knowledge.filter_form import FilterForm
 from ragitup.knowledge.service import Tools
 from ragitup.knowledge.store import list_knowledge_bases
 from ragitup.providers import service as providers
+from ragitup.retrieval.filters import check_filter, read_filter
 from ragitup.retrieval.search import search_settings
 from ragitup.sharing import is_owner
 from ragitup.tracing.models import RecordedModels
@@ -57,6 +59,11 @@ class AssistantForm(BaseModel):
     purpose: str = ""
     tone: str = ""
     knowledge: list[int] = []
+    # One item for each condition on the labels of files.
+    filter_label: list[str] = []
+    filter_test: list[str] = []
+    filter_value: list[str] = []
+    filter_missing: str = ""
     llm: str = ""
     temperature: str = ""
     top_p: str = ""
@@ -102,14 +109,18 @@ NEW = AssistantForm(
 
 def form_of(db: Connection, assistant: Row) -> AssistantForm:
     boxes = {"show_citations", "multi_turn", "rerank", "find_keywords"}
-    boxes |= {"allow_files", "allow_web", "allow_thorough"}
-    fields: dict[str, str | list[int]] = {
+    boxes |= {"allow_files", "allow_web", "allow_thorough", "filter_missing"}
+    fields: dict[str, str | list[int] | list[str]] = {
         name: ("on" if value else "") if name in boxes else "" if value is None else str(value)
         for name, value in dict(assistant).items()
         if name != "id"
     }
     fields["sharing"] = "public" if assistant["is_public"] else "private"
     fields["knowledge"] = store.assigned_knowledge(db, assistant["id"])
+    conditions = read_filter(assistant["file_filter"]).conditions
+    fields["filter_label"] = [item.label for item in conditions]
+    fields["filter_test"] = [item.test for item in conditions]
+    fields["filter_value"] = [item.value for item in conditions]
     return AssistantForm.model_validate(fields)
 
 
@@ -131,6 +142,10 @@ def save(
     chosen = sorted(set(form.knowledge))
     if not chosen or not bases.keys() >= set(chosen):
         raise FormError("Choose at least one knowledge base.")
+    files = FilterForm(form.filter_label, form.filter_test, form.filter_value, form.filter_missing)
+    wanted = files.read()
+    check_filter(db, chosen, wanted)
+    values |= {"file_filter": wanted.text, "filter_missing": wanted.missing}
     private = [bases[base_id]["name"] for base_id in chosen if not bases[base_id]["is_public"]]
     # Someone else can open only what is public.
     if private and values.get("is_public", True):
@@ -148,6 +163,16 @@ def save(
         if model and (assistant is None or model != assistant[field]):
             providers.open_saved(db, tools.vault, tools.http).require(model_type, model)
     return store.save_assistant(db, assistant["id"] if assistant else None, values, chosen)
+
+
+def filter_problem(db: Connection, assistant: Row) -> str:
+    """Tell why an assistant finds nothing, if a label that it needs was changed or deleted."""
+    wanted = read_filter(assistant["file_filter"], assistant["filter_missing"])
+    try:
+        check_filter(db, store.assigned_knowledge(db, assistant["id"]), wanted)
+    except FormError as error:
+        return str(error)
+    return ""
 
 
 def save_keep_days(db: Connection, assistant_id: int, days: str) -> None:

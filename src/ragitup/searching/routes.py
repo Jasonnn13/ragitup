@@ -7,10 +7,12 @@ from ragitup.accounts.routes import SignedIn, require_account
 from ragitup.assistants.service import MAX_QUESTION
 from ragitup.db import Connection
 from ragitup.forms import FormError
+from ragitup.knowledge.filter_form import FilterFields, FilterForm, filter_context
 from ragitup.knowledge.routes import PROBLEMS, TEST_DEFAULTS, ToolsDep
 from ragitup.knowledge.store import list_knowledge_bases
 from ragitup.providers import service as providers
 from ragitup.providers.store import get_default_models, model_label
+from ragitup.retrieval.filters import check_filter
 from ragitup.retrieval.search import search, search_settings
 from ragitup.searching import service
 from ragitup.web import Db, templates
@@ -34,6 +36,7 @@ def run_search(
     db: Db,
     tools: ToolsDep,
     account: SignedIn,
+    files: FilterFields,
     knowledge: Numbers = [],  # noqa: B006
     question: Text = "",
     again: Text = "",
@@ -59,15 +62,19 @@ def run_search(
             "related": related,
         },
         "chosen": knowledge,
+        "files": files,
     }
     ranking_model = get_default_models(db).get("rerank") if rerank else None
     try:
-        settings = search_settings(threshold, keyword_weight, candidates, top_n, ranking_model)
+        settings = search_settings(
+            threshold, keyword_weight, candidates, top_n, ranking_model, files.read()
+        )
         _check(question)
         visible = {base["id"] for base in list_knowledge_bases(db, account["id"])}
         bases = sorted(visible.intersection(knowledge))
         if not bases:
             raise FormError("Choose at least one knowledge base.")
+        check_filter(db, bases, settings.files)
         models = providers.open_saved(db, tools.vault, tools.http)
         context["passages"] = search(db, tools.index, models, bases, question, settings).passages
     except PROBLEMS as error:
@@ -114,8 +121,11 @@ def _check(question: str) -> None:
         raise FormError(f"Enter a question of 1 to {MAX_QUESTION:,} characters.")
 
 
-def _page(request: Request, db: Connection, **context: Any) -> Response:
+def _page(
+    request: Request, db: Connection, files: FilterForm | None = None, **context: Any
+) -> Response:
     models = get_default_models(db)
+    context |= filter_context(db, request.state.account["id"], files or FilterForm())
     context |= {
         "bases": list_knowledge_bases(db, request.state.account["id"]),
         "ranking_model": model_label(db, models.get("rerank")),

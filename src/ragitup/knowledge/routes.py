@@ -14,12 +14,14 @@ from ragitup.files import FilesUnavailable
 from ragitup.forms import FormError
 from ragitup.knowledge import label_store, labels, listing, parsing, service, store
 from ragitup.knowledge.enriching import writes_extras
+from ragitup.knowledge.filter_form import FilterFields, FilterForm, filter_context
 from ragitup.knowledge.listing import SORTS, STATUSES, Filter, label_choices, list_files
 from ragitup.knowledge.service import Tools
 from ragitup.knowledge.store import Extras
 from ragitup.providers import service as providers
 from ragitup.providers.client import ProviderError
 from ragitup.providers.store import get_default_models, model_label
+from ragitup.retrieval.filters import check_filter
 from ragitup.retrieval.index import IndexUnavailable
 from ragitup.retrieval.search import search, search_settings
 from ragitup.sharing import opened, owned_by
@@ -301,11 +303,12 @@ def delete_base(
 
 
 @router.get("/knowledge/{base_id}/test")
-def show_test(request: Request, db: Db, base: Base) -> Response:
+def show_test(request: Request, db: Db, account: SignedIn, base: Base) -> Response:
     ranking_model = get_default_models(db).get("rerank")
     form = TEST_DEFAULTS | {"rerank": "on" if ranking_model else ""}
     label = model_label(db, ranking_model)
     context = {"base": base, "ranking_model": label, "form": form}
+    context |= filter_context(db, account["id"], FilterForm(), base["id"])
     return templates.TemplateResponse(request, "search_test.html", context)
 
 
@@ -315,7 +318,9 @@ def run_test(
     request: Request,
     db: Db,
     tools: ToolsDep,
+    account: SignedIn,
     base: Base,
+    files: FilterFields,
     question: Text = "",
     threshold: Text = "",
     keyword_weight: Text = "",
@@ -324,7 +329,8 @@ def run_test(
     rerank: Text = "",
 ) -> Response:
     ranking_model = get_default_models(db).get("rerank")
-    context: dict[str, Any] = {
+    context: dict[str, Any] = filter_context(db, account["id"], files, base["id"])
+    context |= {
         "base": base,
         "ranking_model": model_label(db, ranking_model),
         "form": {
@@ -338,8 +344,14 @@ def run_test(
     }
     try:
         settings = search_settings(
-            threshold, keyword_weight, candidates, top_n, ranking_model if rerank else None
+            threshold,
+            keyword_weight,
+            candidates,
+            top_n,
+            ranking_model if rerank else None,
+            files.read(),
         )
+        check_filter(db, [base["id"]], settings.files)
         if not question.strip():
             raise FormError("Enter a question.")
         models = providers.open_saved(db, tools.vault, tools.http)

@@ -70,7 +70,8 @@ def site(url: str) -> str:
 
 def _page(result: dict[str, Any]) -> WebPage | None:
     """Return a page, or None if its address cannot be a link or it has no text."""
-    url, text = result["url"], _clean(result["content"]).strip()[:MAX_TEXT]
+    # Text and title in one line, so that they cannot look like the start of another passage.
+    url, text = result["url"], _one_line(result["content"])[:MAX_TEXT]
     if not text or len(url) > MAX_URL or not re.fullmatch(r"https?://[^\s\\]+", _clean(url)):
         return None
     try:
@@ -80,9 +81,12 @@ def _page(result: dict[str, Any]) -> WebPage | None:
     # A name before the host would make the link look like it leads to another website.
     if not address.host or address.userinfo:
         return None
-    # In one line, so that a title cannot look like the start of another passage.
-    title = " ".join(_clean(result.get("title") or "").split())[:MAX_TITLE]
+    title = _one_line(result.get("title") or "")[:MAX_TITLE]
     return WebPage(title or address.host, url, text)
+
+
+def _one_line(text: str) -> str:
+    return " ".join(_clean(text).split())
 
 
 def _clean(text: str) -> str:

@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from ragitup.forms import FormError
 from ragitup.sources.download import Downloader
+from ragitup.sources.github import GitHub, parse_address
 from ragitup.sources.links import Links
 from ragitup.sources.notion import Notion
 from ragitup.sources.origin import MAX_PAGES, Origin
@@ -48,10 +49,14 @@ class Kind:
     open: Callable[[Access, Downloader, tuple[str, ...]], Origin]
     # How the service calls its token, if it needs one.
     token: str = ""
+    token_required: bool = True
 
 
 def default_name(kind: str, access: Access) -> str:
-    return urlsplit(access.address).hostname or KINDS[kind].label
+    parts = urlsplit(access.address)
+    if kind == "github":
+        return parts.path.strip("/")
+    return parts.hostname or KINDS[kind].label
 
 
 def _sitemap(form: SourceForm) -> Access:
@@ -66,6 +71,16 @@ def _sitemap(form: SourceForm) -> Access:
 def _links(form: SourceForm) -> Access:
     found = _sitemap(form)
     return Access(found.address, found.scope, page_limit=_page_limit(form))
+
+
+def _github(form: SourceForm) -> Access:
+    address = form.address.strip()
+    if len(address) > 2000 or parse_address(address) is None:
+        raise FormError(
+            "Enter the address of a repository or one of its folders, like"
+            " https://github.com/name/repository."
+        )
+    return Access(address)
 
 
 def _page_limit(form: SourceForm) -> int:
@@ -96,5 +111,13 @@ KINDS = {
         lambda form: Access(),
         lambda access, load, sites: Notion(load, access.token),
         token="API token",  # noqa: S106
+    ),
+    "github": Kind(
+        "GitHub",
+        "that are no longer in the repository or folder",
+        _github,
+        lambda access, load, sites: GitHub(load, access.address, access.token),
+        token="token",  # noqa: S106
+        token_required=False,
     ),
 }

@@ -113,6 +113,8 @@ def _access(tools: Tools, kind: str, form: SourceForm, saved: Row | None) -> Acc
     token = form.token.strip()
     if not token and saved is not None:
         token = _saved_token(tools, saved)
+    if not token and not KINDS[kind].token_required:
+        return access
     if not token or not token.isascii() or not token.isprintable() or " " in token:
         raise FormError(f"Enter the {KINDS[kind].token} exactly as {KINDS[kind].label} shows it.")
     return replace(access, token=token)

@@ -188,7 +188,8 @@ def delete_knowledge_base(db: Connection, tools: Tools, base: Row) -> None:
 
 def add_file(
     db: Connection, tools: Tools, knowledge_base_id: int, filename: str, content: BinaryIO
-) -> None:
+) -> int:
+    """Save an uploaded file, to be processed soon. Return its ID."""
     name = PurePath(filename.replace("\\", "/")).name[-255:]
     kind = parsing.KINDS.get(PurePath(name).suffix.lower())
     if kind is None:
@@ -204,6 +205,7 @@ def add_file(
         document_id = store.add_document(db, knowledge_base_id, name, kind, size)
         tools.files.save(document_id, content)
         jobs.enqueue(db, document_id)
+    return document_id
 
 
 def save_page(

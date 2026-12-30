@@ -51,7 +51,7 @@ def body_problem(request: Request) -> tuple[int, str] | None:
     """Refuse a request by its stated size, before any of it is read or stored."""
     if "transfer-encoding" in request.headers:
         return 411, "This request does not say how large it is."
-    is_upload = re.fullmatch(r"/knowledge/\d+/files", request.url.path)
+    is_upload = re.fullmatch(r"/knowledge/\d+/files|/api/v1/files", request.url.path)
     limit = MAX_UPLOAD_BYTES if is_upload else MAX_BODY_BYTES
     if request.url.path == "/backup/restore":
         limit = MAX_BACKUP_BYTES

@@ -1,0 +1,95 @@
+{% extends "assistant_page.html" if assistant else "base_page.html" %}
+{% set tab = "API" %}
+{% block head %}<script src="/static/copy.js" defer></script>{% endblock %}
+{% macro example(id, label, text) %}
+<div>
+<label for="{{ id }}">{{ label }}</label>
+<textarea id="{{ id }}" class="code" rows="{{ text.count("\n") + 1 }}" readonly>{{ text }}</textarea>
+<div class="actions copy"><button type="button" class="quiet" data-copy="#{{ id }}">Copy</button> <span role="status"></span></div>
+</div>
+{% endmacro %}
+{% block content %}
+<div class="with-margin">
+<div>
+{% if token %}
+<section>
+  <h2>Your new key</h2>
+  <p>Save it in your program now, because it is not shown again.</p>
+  {{ example("key", "Key", token) }}
+</section>
+{% endif %}
+{% if keys %}
+<section>
+<ul class="entries">
+  {% for key in keys %}
+  <li>
+    <div class="what">
+      <h3>{{ key.name }}</h3>
+      <p class="soft">Ends in {{ key.ending }}. Created by {{ key.username }} on {{ key.created[:10] }}. {% if key.used %}Last used on {{ key.used[:10] }}.{% else %}Not used yet.{% endif %}{% if key.ends and not key.ended %} Works until {{ key.ends[:10] }}.{% endif %}</p>
+    </div>
+    {% if key.ended %}<span class="state problem">Ended</span>{% endif %}
+    {% if request.state.account.id in [key.account_id, item.owner_id] %}<form method="post" action="{{ root }}/{{ key.id }}/delete"><button class="danger small">Revoke</button></form>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+</section>
+{% endif %}
+<section>
+  <h2>New key</h2>
+  {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" action="{{ root }}" class="stack">
+    <label>Name
+      <input name="name" value="{{ form.name }}" maxlength="100" placeholder="Intranet" aria-describedby="name-help" required>
+      <small id="name-help">Which program uses it. Give each program its own key.</small>
+    </label>
+    <label>Last day
+      <input name="last_day" type="date" value="{{ form.last_day }}" aria-describedby="day-help">
+      <small id="day-help">Leave it empty for a key that works until you revoke it.</small>
+    </label>
+    <button>Create key</button>
+  </form>
+</section>
+<section class="stack">
+  <h2>Use it</h2>
+  {% if assistant %}
+  <p>Programs that work with OpenAI can ask this assistant. Change three things in them: the address, the key and the name of the model.</p>
+  {{ example("address", "Address", address) }}
+  {{ example("python", "Python, with OpenAI's own library", 'from openai import OpenAI
+
+client = OpenAI(base_url="' ~ address ~ '", api_key="YOUR_KEY")
+answer = client.chat.completions.create(
+    model=' ~ assistant.name | tojson ~ ',
+    messages=[{"role": "user", "content": "How many vacation days do I have?"}],
+)
+print(answer.choices[0].message.content)
+for source in answer.sources:
+    print(source["number"], source["document"])') }}
+  {{ example("curl", "Command line", 'curl ' ~ address ~ '/chat/completions \\
+  -H "Authorization: Bearer YOUR_KEY" -H "Content-Type: application/json" \\
+  -d \'{"messages": [{"role": "user", "content": "How many vacation days do I have?"}]}\'') }}
+  <p>Add <code>"stream": true</code> to get the answer while it is written. The last piece then has the <code>sources</code>. For a follow-up question, send the earlier messages too. Instructions and settings such as the temperature come from this assistant, so those in a request are ignored.</p>
+  {% else %}
+  {{ example("search", "Search", 'curl ' ~ address ~ '/search \\
+  -H "Authorization: Bearer YOUR_KEY" -H "Content-Type: application/json" \\
+  -d \'{"question": "How many vacation days do I have?", "top_n": 5}\'') }}
+  <p>These settings from Test search can be sent too: <code>threshold</code>, <code>keyword_weight</code>, <code>candidates</code>, <code>top_n</code> and <code>rerank</code>.</p>
+  {{ example("add", "Add files", 'curl ' ~ address ~ '/files -H "Authorization: Bearer YOUR_KEY" -F "files=@handbook.pdf"') }}
+  {{ example("list", "List files, and see which are ready", 'curl ' ~ address ~ '/files -H "Authorization: Bearer YOUR_KEY"') }}
+  <p>The <code>status</code> is waiting, processing, ready or failed. The list shows 100 files at a time, and <code>?page=2</code> the next ones. <code>/files/1</code> is only the file with the ID 1.</p>
+  {{ example("delete", "Delete a file", 'curl -X DELETE ' ~ address ~ '/files/1 -H "Authorization: Bearer YOUR_KEY"') }}
+  {% endif %}
+</section>
+</div>
+<aside class="margin">
+  <h2>What a key opens</h2>
+  {% if assistant %}
+  <p>Only this assistant, also while it is not published. Its questions appear under <a href="/assistants/{{ assistant.id }}/questions">Questions</a>.</p>
+  {% else %}
+  <p>Only this knowledge base: its search, and adding, listing and deleting its files.</p>
+  {% endif %}
+  <h2>Keep it secret</h2>
+  <p>Whoever has a key can use it, and spend on the model accounts. Do not put it in a web page. For a website, use a chat button instead.</p>
+  <p>A key stops working when it is revoked, or when the person who created it loses access.</p>
+</aside>
+</div>
+{% endblock %}

@@ -16,6 +16,8 @@ from ragitup import overview
 from ragitup.accounts import management
 from ragitup.accounts import routes as accounts
 from ragitup.accounts.service import SignInGuard
+from ragitup.api import pages as api_pages
+from ragitup.api.routes import create_api
 from ragitup.assistants import routes as assistants
 from ragitup.assistants.cleaner import Cleaner
 from ragitup.backup import routes as backup
@@ -133,10 +135,12 @@ def create_app(
     app.include_router(sources.router)
     app.include_router(assistants.router)
     app.include_router(testing.router)
+    app.include_router(api_pages.router)
     app.include_router(explaining.router)
     app.include_router(backup.router)
     app.include_router(publishing.public)
     app.include_router(publishing.private)
+    app.mount("/api/v1", create_api(app.state))
 
     @app.exception_handler(RedirectTo)
     async def redirect(request: Request, exc: RedirectTo) -> Response:

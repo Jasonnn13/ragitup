@@ -144,10 +144,12 @@ def ask(
     channel: str,
     conversation_id: int | None,
     question: str,
+    history: list[prompts.Turn] | None = None,
 ) -> Iterator[str | Row]:
     """Answer and save a question. Yield pieces of the answer, then the saved message.
 
     Started is the generation of the data from before the conversation was looked up.
+    History replaces the saved conversation, for programs that send it with each question.
     """
     question = question.strip()
     if not question or len(question) > MAX_QUESTION:
@@ -156,9 +158,12 @@ def ask(
     store.check_generation(db, started)
     if not earlier:  # Discord does not notice when a conversation was deleted.
         conversation_id = None
-    history = [
-        (message["question"], message["answer"]) for message in earlier if not message["unanswered"]
-    ]
+    if history is None:
+        history = [
+            (message["question"], message["answer"])
+            for message in earlier
+            if not message["unanswered"]
+        ]
     trace = Trace()
     trace.details["channel"] = channel
     # Not the conversation's token, with which a visitor could continue it.

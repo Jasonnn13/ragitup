@@ -272,6 +272,18 @@ def choose_pages(db: Connection, document: Row, pages: str) -> None:
         jobs.enqueue(db, document["id"])
 
 
+def rename_document(db: Connection, document: Row, name: str) -> None:
+    """Rename an uploaded file. It keeps its ending, which tells what type of file it is."""
+    if document["source_id"]:
+        raise FormError("This name comes from the data source. Change it there.")
+    name, ending = " ".join(name.split()), PurePath(document["name"]).suffix
+    if not name.lower().endswith(ending.lower()):
+        name += ending
+    if name.lower() == ending.lower() or len(name) > MAX_FILE_NAME:
+        raise FormError(f"Enter a name of 1 to {MAX_FILE_NAME} characters.")
+    store.rename_document(db, document["id"], name)
+
+
 def delete_documents(db: Connection, tools: Tools, model: str, document_ids: list[int]) -> None:
     """Delete documents of one knowledge base, which uses this search model."""
     tools.files.check()

@@ -323,6 +323,15 @@ def choose_pages(request: Request, db: Db, document: Document, pages: Text = "")
     return _go(f"/knowledge/{document['knowledge_base_id']}")
 
 
+@router.post("/documents/{document_id}/name")
+def rename_document(request: Request, db: Db, document: Document, name: Text = "") -> Response:
+    try:
+        service.rename_document(db, document, name)
+    except FormError as error:
+        return _document_page(request, db, document, error=str(error), new_name=name)
+    return _go(f"/documents/{document['id']}")
+
+
 @router.post("/documents/{document_id}/state")
 def switch_document(db: Db, document: Document, action: Text = "") -> Response:
     if action not in {"enable", "disable"}:

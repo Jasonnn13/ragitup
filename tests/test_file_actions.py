@@ -1,7 +1,9 @@
 import re
 
+import pytest
 from fastapi.testclient import TestClient
 
+from ragitup.db import Connection
 from tests.conftest import Outside, ask, join, passages, upload
 from tests.test_file_list import names
 
@@ -49,6 +51,46 @@ def test_file_stays_off_when_it_is_processed_again(builder: TestClient) -> None:
     assert passages(ask(builder, "refunds paid", threshold="0")) == [OFFICE.decode()]
 
 
+@pytest.mark.parametrize(
+    ("name", "saved"),
+    [
+        ("Refund  rules", "Refund rules.txt"),
+        ("Refund rules.TXT", "Refund rules.TXT"),
+        ("rules.pdf", "rules.pdf.txt"),
+    ],
+)
+def test_file_is_renamed(builder: TestClient, name: str, saved: str) -> None:
+    upload(builder, "a.txt", RULES)
+    assert builder.post("/documents/1/name", data={"name": name}).status_code == 303
+    assert names(builder, "/knowledge/1") == [saved]
+    assert saved in ask(builder, "refunds")
+
+
+@pytest.mark.parametrize("name", [" ", ".txt", "x" * 252])
+def test_bad_file_names_are_refused(builder: TestClient, name: str) -> None:
+    upload(builder, "a.txt", RULES)
+    response = builder.post("/documents/1/name", data={"name": name})
+    assert response.status_code == 400
+    assert "Enter a name" in response.text
+    assert names(builder, "/knowledge/1") == ["a.txt"]
+
+
+def test_name_from_a_source_stays(builder: TestClient, db: Connection) -> None:
+    db.execute(
+        "INSERT INTO source (knowledge_base_id, kind, name, address, scope, interval_hours,"
+        " auto_process, remove_deleted)"
+        " VALUES (1, 'sitemap', 'Site', 'https://example.org', '', 0, false, false)"
+    )
+    db.execute(
+        "INSERT INTO document (knowledge_base_id, name, kind, size, status, source_id, external_id)"
+        " VALUES (1, 'Page', 'txt', 1, 'ready', 1, 'x')"
+    )
+    assert "Rename" not in builder.get("/documents/1").text
+    response = builder.post("/documents/1/name", data={"name": "Other"})
+    assert response.status_code == 400
+    assert "data source" in response.text
+
+
 def test_private_files_of_others_cannot_be_used(builder: TestClient) -> None:
     form = {"name": "Secret", "sharing": "private"}
     base = builder.post("/knowledge", data=form).headers["location"]
@@ -57,3 +99,4 @@ def test_private_files_of_others_cannot_be_used(builder: TestClient) -> None:
     [document] = re.findall(r"/documents/\d+(?=\")", page)
     other = join(builder, "ben")
     assert other.post(f"{document}/state", data={"action": "disable"}).status_code == 404
+    assert other.post(f"{document}/name", data={"name": "Mine"}).status_code == 404

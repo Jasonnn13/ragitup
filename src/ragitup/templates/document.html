@@ -83,6 +83,15 @@
   <div class="actions">
     <form method="post" action="/documents/{{ document.id }}/state"><button class="quiet" name="action" value="{{ "disable" if document.enabled else "enable" }}">{{ "Turn off" if document.enabled else "Turn on" }}</button></form>
   </div>
+  {% if not document.source_id %}
+  <form method="post" action="/documents/{{ document.id }}/name" class="stack">
+    <label>Name
+      <input name="name" value="{{ document.name if new_name is not defined else new_name }}" maxlength="255" aria-describedby="name-help" required>
+      <small id="name-help">New answers show the new name at once.{% if document.name_weight %} The search uses it after you process the file again.{% endif %}</small>
+    </label>
+    <button class="quiet">Rename</button>
+  </form>
+  {% endif %}
   <p>Processing it again replaces passages you edited, added or turned off by hand.{% if document.source_id %} The same happens when it changes at its source.{% endif %}{% if writes %} The answer model gets one request for each passage that it has not written anything for yet.{% endif %}</p>
   <form method="post" action="/documents/{{ document.id }}/process"><button class="quiet">Process again</button></form>
   {% if document.kind == "pdf" %}

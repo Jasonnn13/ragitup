@@ -53,6 +53,13 @@ def system_prompt(template: str, values: dict[str, str], cite: bool) -> str:
     return text + _RULES + (_CITATION_RULE if cite else "")
 
 
+def numbered(passages: list[tuple[str, str]]) -> str:
+    """Return passages, each with the name of its file, with the numbers to cite them by."""
+    return "\n\n".join(
+        f"[{number}] From “{name}”:\n{text}" for number, (name, text) in enumerate(passages, 1)
+    )
+
+
 def answer_messages(system: str, history: list[Turn], question: str) -> list[Message]:
     # Old numbers point to other passages, so they would mislead the model.
     turns = [(asked, keep_citations(answer, 0)) for asked, answer in history]

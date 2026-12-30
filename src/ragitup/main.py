@@ -36,6 +36,7 @@ from ragitup.publishing import routes as publishing
 from ragitup.publishing.discord_bot import Bot, Bots
 from ragitup.publishing.service import RequestLimit, answer_in_discord, wanted_bots
 from ragitup.retrieval.index import Index
+from ragitup.searching import routes as searching
 from ragitup.sources import routes as sources
 from ragitup.sources.store import restart_interrupted
 from ragitup.sources.syncer import Syncer
@@ -137,6 +138,7 @@ def create_app(
     app.include_router(testing.router)
     app.include_router(api_pages.router)
     app.include_router(explaining.router)
+    app.include_router(searching.router)
     app.include_router(backup.router)
     app.include_router(publishing.public)
     app.include_router(publishing.private)

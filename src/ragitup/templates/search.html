@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Search{% endblock %}
+{% block head %}<script src="/static/htmx.min.js" defer></script>{% endblock %}
+{% block content %}
+{% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
+{% if not bases %}
+<p>There is nothing to search yet. <a href="/knowledge">Create a knowledge base</a> first.</p>
+{% else %}
+<form method="post" action="/search" class="with-margin">
+  <div>
+    <div class="ask">
+      <label class="hidden" for="question">Search</label>
+      <input id="question" name="question" value="{{ form.question }}" maxlength="2000" placeholder="Search in your documents" required>
+      <button>Search</button>
+    </div>
+    {% if answer_model %}
+    <fieldset aria-describedby="writes-help">
+      <legend class="hidden">Written by the answer model</legend>
+      <label class="check"><input type="checkbox" name="summary" {% if form.summary %}checked{% endif %}> Sum up what was found</label>
+      <label class="check"><input type="checkbox" name="related" {% if form.related %}checked{% endif %}> Suggest related searches</label>
+      <small id="writes-help">Each uses the answer model once per search.</small>
+    </fieldset>
+    {% endif %}
+    {% if passages is defined %}
+    {% if passages and form.summary and answer_model %}
+    <section aria-live="polite">
+      <h2>Summary</h2>
+      <div hx-post="/search/summary" hx-trigger="load" hx-include="closest form"><p class="soft">Writing the summary…</p></div>
+    </section>
+    {% endif %}
+    <section>
+      <h2>{% if passages %}{{ passages | length }} {{ "passage" if passages | length == 1 else "passages" }} found{% else %}Nothing found{% endif %}</h2>
+      {% if not passages %}<p>No passage scored high enough. Try other words, or lower the lowest score.</p>{% endif %}
+      <ol class="results">
+        {% for passage in passages %}
+        <li id="result-{{ loop.index }}">
+          <p><strong>{{ loop.index }}.</strong> <a href="/passages/{{ passage.chunk_id }}">{{ passage.document_name }}</a> <span class="soft">{{ (passage.score * 100) | round | int }}%</span></p>
+          <p class="passage">{{ passage.text }}</p>
+          <input type="hidden" name="passage" value="{{ passage.chunk_id }}">
+        </li>
+        {% endfor %}
+      </ol>
+    </section>
+    {% if form.related and answer_model %}
+    <section aria-live="polite">
+      <h2>Related searches</h2>
+      <div hx-post="/search/related" hx-trigger="load" hx-include="closest form"><p class="soft">Thinking of related searches…</p></div>
+    </section>
+    {% endif %}
+    {% endif %}
+  </div>
+  <aside class="margin">
+    <fieldset>
+      <legend>Where to search</legend>
+      {% for base in bases %}
+      <label class="check"><input type="checkbox" name="knowledge" value="{{ base.id }}" {% if chosen is none or base.id in chosen %}checked{% endif %}> {{ base.name }}</label>
+      {% endfor %}
+    </fieldset>
+    <details {% if error %}open{% endif %}>
+      <summary>Advanced</summary>
+      <div class="stack">
+        {% include "search_fields.html" %}
+        {% if ranking_model %}
+        <label class="check"><input type="checkbox" name="rerank" {% if form.rerank %}checked{% endif %}> Use the ranking model ({{ ranking_model }})</label>
+        {% endif %}
+      </div>
+    </details>
+  </aside>
+</form>
+{% endif %}
+{% endblock %}

@@ -47,6 +47,8 @@ Open **Accounts** at the side of the **Overview** page, add a person and send th
 - **Builders** work with knowledge bases and assistants.
 - **Admins** can also manage accounts, models, Langfuse and backups.
 
+Each knowledge base and assistant is **private** or **public**, which its owner chooses when creating it or in its settings. Private ones open only for the owner, not even for admins. Public ones can be used and changed by everyone with an account. To let people without an account ask questions, publish an assistant.
+
 If someone forgets their password, create a new link on their page. Have a second admin, because nobody else can do this for the only one.
 
 ## Open it to your network

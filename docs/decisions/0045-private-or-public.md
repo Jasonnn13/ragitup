@@ -1,0 +1,22 @@
+# 0045: Knowledge bases and assistants are private or public
+
+- **Status:** accepted
+- **Context:** Several people build in one app ([0043](0043-admins-and-builders.md)). Some content is for everyone, and some only for the person who made it.
+- **Decision:**
+  - Each knowledge base and assistant has one owner, who chooses between two settings. **Private** opens only for the owner. **Public** opens for everyone with an account. New content starts private.
+  - Everyone who can open something can also use and change it. Only the owner can make it private or delete it.
+  - What someone may not open looks as if it did not exist, also for admins. Two people can use the same name, because a refusal would reveal it.
+  - A public assistant answers only from public knowledge bases, and a private one also from those of its owner. The database view `assistant_knowledge` applies this to every question. A knowledge base that becomes private therefore leaves the other assistants at once, and comes back when it is public again.
+  - When an account is deleted, an admin chooses who becomes the owner of its content.
+- **Why:**
+  - Two settings are easy to understand, and cover a small team.
+  - An owner must be able to take something back at once, without asking others to change their assistants first. The settings name the assistants that lose it.
+- **Rejected alternatives:**
+  - **Sharing with chosen people or groups:** more to manage than a small team needs. It can be added next to the two settings later.
+  - **Others may only look:** a team that corrects passages together needs more. RAGFlow also lets members change shared datasets.
+  - **Admins can open everything:** easier for support, but then nothing would be private.
+  - **Refusing to make a knowledge base private while others use it:** one unknown assistant could keep it public forever.
+- **Consequences:**
+  - Public does not mean open to people without an account. That still needs publishing. But anyone with an account can publish an assistant that answers from public knowledge.
+  - Private protects against others in the app, not against the person who runs it. Backups contain everything, Langfuse receives the questions and passages of all assistants, and an admin can take over content by deleting the account.
+  - Earlier conversations of a public assistant keep the passages they cited, also after the knowledge base became private.

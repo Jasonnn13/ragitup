@@ -62,6 +62,7 @@ src/ragitup/
   migrations/     numbered SQL files
   sqlite_copy.py  copies the data of an installation from before PostgreSQL, once
   files.py        saves and reads files in the bucket
+  sharing.py      decides who may open a knowledge base or an assistant
   crypto.py       encrypts and decrypts stored credentials
   forms.py        checks for form fields that several features share
   addresses.py    checks the address of a service that the admin connects
@@ -95,7 +96,7 @@ PostgreSQL is the source of truth:
 | `account`, `session`, `account_link` | People with their role, active sign-ins, and links to choose a password |
 | `provider`, `provider_model` | Connections with their address and encrypted key, and models added by hand |
 | `default_model` | The default for each model type. Models are stored as `<connection ID>:<model>` everywhere ([0019](decisions/0019-models-named-with-their-connection.md)) |
-| `knowledge_base` | Name, embedding model, parsing and chunking settings |
+| `knowledge_base` | Owner, private or public, name, embedding model, parsing and chunking settings |
 | `document` | File or synced page, its type, status and error. A synced page also has its source, its address, a hash of its text and a mark if the text is not processed yet |
 | `chunk` | Text, position in the document, enabled flag, the ID of its Qdrant entry, and the keywords, questions and summary that the LLM wrote for it |
 | `chunk_part` | Small parts of a chunk and what the LLM wrote for it, each with a Qdrant entry of its own that leads to the chunk |
@@ -236,7 +237,7 @@ An assistant answers outside the dashboard only while it is published. Every que
 - **Sign-in:** passwords are hashed with Argon2. Sessions use `HttpOnly`, `SameSite` cookies, and the server stores only a hash of each session token. Sign-in checks one password at a time and pauses an account for 30 seconds after five failures. People choose their password with a link that works once ([0044](decisions/0044-links-to-choose-a-password.md)).
 - **Requests from other websites:** refused for anything that changes data ([0010](decisions/0010-csrf-by-request-headers.md)). Only known host names are accepted.
 - **Published assistants:** have no sign-in and rely on the private network ([0014](decisions/0014-private-network-for-embedded-users.md)). Visitors see the text of cited passages, but no links to the dashboard and no technical errors. An hourly limit per assistant caps the cost. A visitor can rate only answers in a conversation whose token they have.
-- **Authorization:** checked on the server for every dashboard route, not only hidden in the page. Public are only sign-in, first-time setup, the page to choose a password, `/chat/…` and `/embed/…`. Accounts, models, Langfuse and backups are for admins ([0043](decisions/0043-admins-and-builders.md)). Turning an account off ends its sessions at once.
+- **Authorization:** checked on the server for every dashboard route, not only hidden in the page. Public are only sign-in, first-time setup, the page to choose a password, `/chat/…` and `/embed/…`. A knowledge base or assistant opens only for its owner, or for everyone with an account if it is public ([0045](decisions/0045-private-or-public.md)). Accounts, models, Langfuse and backups are for admins ([0043](decisions/0043-admins-and-builders.md)). Turning an account off ends its sessions at once.
 - **Credentials:** encrypted with `RAGITUP_SECRET_KEY` from `.env`, or with a key created on first start if none is set ([0009](decisions/0009-docker-compose.md)). If the key is lost, saved credentials have to be entered again. The dashboard shows only the first and last four characters of an API key.
 - **Network:** the app listens only on the same machine by default. The ports of PostgreSQL, Qdrant and SeaweedFS are not published. SeaweedFS opens only its S3 service to the app, with a password.
 - **Model servers:** admins may enter any address, also in the private network, because local models are there. Link-local and cloud metadata addresses are refused when it is saved. Redirects are not followed, and a saved key is not sent to a changed address.

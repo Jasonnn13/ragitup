@@ -328,9 +328,9 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Chat window**
 
-- [ ] Title, link in the footer, and colors for background, text, header and footer. A warning appears if text would be hard to read
-- [ ] Hide the picture, and show answers only when they are complete
-- [ ] A user ID that the website passes on, shown with the questions. It is a label, not a sign-in
+- [x] Title, link in the footer, and colors for background, text, header and footer. A warning appears if text would be hard to read
+- [x] Hide the picture, and show answers only when they are complete
+- [x] A user ID that the website passes on, shown with the questions. It is a label, not a sign-in ([0048](decisions/0048-user-id-as-a-label.md))
 
 **Files in the chat**
 

@@ -107,7 +107,7 @@ PostgreSQL is the source of truth:
 | `chunk_part` | Small parts of a chunk and what the LLM wrote for it, each with a Qdrant entry of its own that leads to the chunk |
 | `written_extras` | What the LLM already wrote for a text of a document, so that it is not asked twice |
 | `assistant`, `assistant_knowledge_base` | Assistant settings, how many days conversations are kept, and the knowledge bases it may use |
-| `conversation`, `message` | Questions with their answers, an unanswered flag and a thumbs up or down. A conversation knows its channel, and has a random token with which a visitor continues it |
+| `conversation`, `message` | Questions with their answers, an unanswered flag and a thumbs up or down. A conversation knows its channel, and has a random token with which a visitor continues it. It can have a user ID from the website |
 | `citation` | The passages an answer refers to, with a copy of their text |
 | `test_question` | A question with its expected answer and, by name, the file it should come from |
 | `test_run`, `test_result` | The last 10 test runs of each assistant, with a copy of each test, the answer and the verdict |
@@ -235,6 +235,8 @@ An assistant answers outside the dashboard only while it is published. Every que
 
 - **Full-page chat:** `/chat/<public ID>`.
 - **Chat button:** the snippet loads `/embed/<public ID>.js`, which adds a button and an iframe with `/embed/<public ID>`. The iframe and a shadow root keep the styles of the website and the chat apart. The server sends a `frame-ancestors` header with the allowed websites, so browsers refuse to show the chat anywhere else. The button appears only after the chat in the iframe has loaded.
+- **Look:** the theme decides the colors, unless the builder chooses own ones. The text in header and footer is then black or white, whichever is easier to read. The Publish page warns if the chosen text and background have a contrast below 4.5 to 1.
+- **User ID:** a website can add one to the snippet, or after the `#` of the full-page address. It is saved with a new conversation and shown with the questions ([0048](decisions/0048-user-id-as-a-label.md)).
 - **Preview:** the same script and pages, under `/assistants/<ID>/preview`, for signed-in builders only.
 - **Chat apps:** each assistant can have its own bot in Discord and in Telegram. The bots run in the web app's event loop and only open outgoing connections, so they need no public address. After a lost connection or a restart they connect again. A person's conversation in a chat ends after an hour without a message. A bot that is opened or mentioned without a question replies with the greeting.
   - **Discord:** the bot answers when it is mentioned or messaged directly, which needs no special permission from Discord.
@@ -258,7 +260,7 @@ A streamed answer starts with the first piece of text. A problem before it gets 
 
 - **Sign-in:** passwords are hashed with Argon2. Sessions use `HttpOnly`, `SameSite` cookies, and the server stores only a hash of each session token. Sign-in checks one password at a time and pauses an account for 30 seconds after five failures. People choose their password with a link that works once ([0044](decisions/0044-links-to-choose-a-password.md)).
 - **Requests from other websites:** refused for anything that changes data ([0010](decisions/0010-csrf-by-request-headers.md)). Only known host names are accepted.
-- **Published assistants:** have no sign-in and rely on the private network ([0014](decisions/0014-private-network-for-embedded-users.md)). Visitors see the text of cited passages, but no links to the dashboard and no technical errors. An hourly limit per assistant caps the cost. A visitor can rate only answers in a conversation whose token they have.
+- **Published assistants:** have no sign-in and rely on the private network ([0014](decisions/0014-private-network-for-embedded-users.md)). Visitors see the text of cited passages, but no links to the dashboard and no technical errors. An hourly limit per assistant caps the cost. A visitor can rate only answers in a conversation whose token they have. The user ID from a website is not checked and gives no access.
 - **Authorization:** checked on the server for every dashboard route, not only hidden in the page. Public are only sign-in, first-time setup, the page to choose a password, `/chat/…` and `/embed/…`. `/api/v1` needs a key for every address. A knowledge base or assistant opens only for its owner, or for everyone with an account if it is public ([0045](decisions/0045-private-or-public.md)). Accounts, models, Langfuse and backups are for admins ([0043](decisions/0043-admins-and-builders.md)). Turning an account off ends its sessions and API keys at once.
 - **API keys:** only a hash is stored. A key opens one thing, and works only while its creator can open that too. A request with a key never uses the cookie of a browser, and the other way round.
 - **Credentials:** encrypted with `RAGITUP_SECRET_KEY` from `.env`, or with a key created on first start if none is set ([0009](decisions/0009-docker-compose.md)). If the key is lost, saved credentials have to be entered again. The dashboard shows only the first and last four characters of an API key.

@@ -24,10 +24,19 @@ from ragitup.forms import (
 )
 from ragitup.jobs import store as jobs
 from ragitup.jobs.worker import JobFailed
-from ragitup.knowledge import chunking, cleaning, enriching, headings, parsing, store
+from ragitup.knowledge import (
+    chunking,
+    cleaning,
+    enriching,
+    headings,
+    labelling,
+    parsing,
+    store,
+)
 from ragitup.knowledge.store import Extras
 from ragitup.providers import service as providers
 from ragitup.providers.client import ProviderError
+from ragitup.providers.models import Models
 from ragitup.providers.store import get_default_models
 from ragitup.retrieval.index import Entry, Index, IndexUnavailable
 from ragitup.sharing import is_owner
@@ -329,11 +338,17 @@ def process_document(db: Connection, tools: Tools, document_id: int) -> None:
         if document["skip_contents"]:
             blocks = cleaning.without_contents(blocks)
         texts, note = _split(document, blocks)
-        extras, missing = enriching.write_extras(
-            db, lambda: providers.open_saved(db, tools.vault, tools.http), document, texts
-        )
-        note = " ".join(filter(None, (note, missing))) or None
+
+        def open_models() -> Models:
+            return providers.open_saved(db, tools.vault, tools.http)
+
+        extras, missing = enriching.write_extras(db, open_models, document, texts)
         chunks, entries = _embedded(db, tools, document, document_id, texts, extras)
+        # Later than the search model, whose problems would repeat this request. No block is
+        # empty, so these have enough text.
+        start = parsing.read_text(blocks[: labelling.MAX_TEXT])
+        unlabelled = labelling.write_labels(db, open_models, document, start)
+        note = " ".join(filter(None, (note, missing, unlabelled))) or None
         tools.index.add(model, document["knowledge_base_id"], entries)
         saved = store.replace_chunks(db, document_id, chunks, note)
     except parsing.UnreadableFile as error:

@@ -4,7 +4,8 @@ from typing import Annotated, Any
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import RedirectResponse, Response
+from fastapi.responses import FileResponse, RedirectResponse, Response
+from starlette.background import BackgroundTask
 from starlette.datastructures import UploadFile
 
 from ragitup.accounts.routes import SignedIn, require_account
@@ -338,6 +339,25 @@ def switch_document(db: Db, document: Document, action: Text = "") -> Response:
         raise HTTPException(400)
     store.set_documents_enabled(db, [document["id"]], action == "enable")
     return _go(f"/documents/{document['id']}")
+
+
+@router.get("/documents/{document_id}/download")
+def download_document(request: Request, db: Db, tools: ToolsDep, document: Document) -> Response:
+    copy = tools.files.open(document["id"])
+    try:
+        path = copy.__enter__()
+    except FileNotFoundError:
+        problem = "The saved file is missing. Delete it here and add it again."
+        return _document_page(request, db, document, error=problem)
+    except FilesUnavailable as error:
+        return _document_page(request, db, document, error=str(error))
+    # Never shown in the browser, because a web page in it could act for the person signed in.
+    return FileResponse(
+        path,
+        media_type="application/octet-stream",
+        filename=service.download_name(document),
+        background=BackgroundTask(copy.__exit__, None, None, None),
+    )
 
 
 @router.post("/documents/{document_id}/delete")

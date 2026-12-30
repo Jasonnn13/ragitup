@@ -284,6 +284,15 @@ def rename_document(db: Connection, document: Row, name: str) -> None:
     store.rename_document(db, document["id"], name)
 
 
+def download_name(document: Row) -> str:
+    """Return a name with an ending that fits the file. Pages of data sources have none."""
+    name: str = document["name"]
+    kind: str = document["kind"]
+    if parsing.KINDS.get(PurePath(name).suffix.lower()) == kind:
+        return name
+    return name + next(ending for ending, one in parsing.KINDS.items() if one == kind)
+
+
 def delete_documents(db: Connection, tools: Tools, model: str, document_ids: list[int]) -> None:
     """Delete documents of one knowledge base, which uses this search model."""
     tools.files.check()

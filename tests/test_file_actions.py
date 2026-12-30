@@ -1,10 +1,12 @@
 import re
+import urllib.parse
 
 import pytest
 from fastapi.testclient import TestClient
 
+from ragitup.config import Config
 from ragitup.db import Connection
-from tests.conftest import Outside, ask, join, passages, upload
+from tests.conftest import Outside, ask, join, passages, saved_files, storage, upload
 from tests.test_file_list import names
 
 RULES = b"Refunds are paid within 14 days."
@@ -91,6 +93,27 @@ def test_name_from_a_source_stays(builder: TestClient, db: Connection) -> None:
     assert "data source" in response.text
 
 
+def test_download_gives_the_same_file(builder: TestClient) -> None:
+    page = b"<script>alert(1)</script><p>Refunds"
+    upload(builder, "Größe.html", page)
+    response = builder.get("/documents/1/download")
+    assert response.content == page
+    # A browser must save it and never run it.
+    assert response.headers["content-type"] == "application/octet-stream"
+    disposition = response.headers["content-disposition"]
+    assert disposition.startswith("attachment")
+    assert "Größe.html" in urllib.parse.unquote(disposition)
+
+
+def test_download_of_a_missing_file_is_explained(builder: TestClient, config: Config) -> None:
+    upload(builder, "a.txt", RULES)
+    [key] = saved_files(config)
+    storage().delete_object(Bucket="ragitup", Key=key)
+    response = builder.get("/documents/1/download")
+    assert response.status_code == 400
+    assert "missing" in response.text
+
+
 def test_private_files_of_others_cannot_be_used(builder: TestClient) -> None:
     form = {"name": "Secret", "sharing": "private"}
     base = builder.post("/knowledge", data=form).headers["location"]
@@ -98,5 +121,6 @@ def test_private_files_of_others_cannot_be_used(builder: TestClient) -> None:
     page = builder.get(base).text
     [document] = re.findall(r"/documents/\d+(?=\")", page)
     other = join(builder, "ben")
+    assert other.get(f"{document}/download").status_code == 404
     assert other.post(f"{document}/state", data={"action": "disable"}).status_code == 404
     assert other.post(f"{document}/name", data={"name": "Mine"}).status_code == 404

@@ -82,6 +82,7 @@
   <h2>This file</h2>
   <div class="actions">
     <form method="post" action="/documents/{{ document.id }}/state"><button class="quiet" name="action" value="{{ "disable" if document.enabled else "enable" }}">{{ "Turn off" if document.enabled else "Turn on" }}</button></form>
+    <a class="button quiet small" href="/documents/{{ document.id }}/download">Download</a>
   </div>
   {% if not document.source_id %}
   <form method="post" action="/documents/{{ document.id }}/name" class="stack">

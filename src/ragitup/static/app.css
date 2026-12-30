@@ -295,6 +295,8 @@ form + details, p + details, details + details { margin-top: 1rem; }
 .embedded .page { padding-top: 1.25rem; }
 #close { position: absolute; top: 1.05rem; right: 1rem; max-width: none; margin: 0; padding: .3rem .75rem; border-color: currentColor; background: none; color: inherit; }
 
+.ask + fieldset, .margin > fieldset + details { margin-top: 1rem; }
+
 @media (max-width: 58rem) {
   .with-margin, .with-preview, .exchange, .chat-form { grid-template-columns: minmax(0, 1fr); }
   .band > *, .page { padding-inline: 1.25rem; }
@@ -315,6 +317,8 @@ form + details, p + details, details + details { margin-top: 1rem; }
   .grid tbody th { padding-right: .75rem; }
 }
 @media (max-width: 34rem) {
+  .bar nav { margin-inline: -.35rem; overflow-x: auto; scrollbar-width: none; }
+  .bar nav a { padding-inline: .35rem; font-size: .9rem; }
   .opening .ask { flex-wrap: wrap; }
   .opening .ask select { flex-basis: 100%; max-width: none; border-right: 0; border-bottom: 1px solid var(--line); }
   .opening .ask input { flex: 1; }

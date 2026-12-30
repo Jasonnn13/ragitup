@@ -21,4 +21,5 @@
   - When someone leaves, their keys stop, also those in programs that others rely on. New keys have to be created.
   - Each question of a program is a conversation of its own in the list of questions, because OpenAI's format has no number for a conversation.
   - Keys have no limit on the number of questions, so a leaked one can cost money until it is revoked.
-  - Backups contain the hashes, so programs keep working after a restore. A key that was revoked after the backup was made works again.
+  - Backups contain the hashes, so programs keep working after a restore. A key that was revoked after the backup was made works again, which the backup page says.
+  - Keys go on working after their creator changes the password. The account page lists them, so that they can be revoked too.

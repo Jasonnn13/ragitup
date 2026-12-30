@@ -4,6 +4,19 @@ from ragitup.sharing import VISIBLE
 # The column that says what a key opens.
 ASSISTANT, KNOWLEDGE_BASE = "assistant_id", "knowledge_base_id"
 
+# Keys that work: they have not ended, and their creator can still open what they open.
+_WORKING = (
+    " FROM api_key JOIN account ON account.id = account_id"
+    " LEFT JOIN assistant ON assistant.id = assistant_id"
+    " LEFT JOIN knowledge_base ON knowledge_base.id = knowledge_base_id"
+    " WHERE (expires_at IS NULL OR expires_at > %(now)s) AND NOT disabled AND ("
+    + " OR ".join(
+        VISIBLE.format(table).replace("%(account)s", "account.id")
+        for table in ("assistant", "knowledge_base")
+    )
+    + ")"
+)
+
 
 def add_key(
     db: Connection,
@@ -48,20 +61,23 @@ def delete_key(db: Connection, key_id: int) -> None:
         db.execute("DELETE FROM api_key WHERE id = %s", (key_id,))
 
 
+def list_own_keys(db: Connection, account_id: int, now: int) -> list[Row]:
+    """Return the keys of one person that work, with the name of what they open."""
+    return db.execute(
+        "SELECT api_key.name, assistant_id, knowledge_base_id,"
+        " coalesce(assistant.name, knowledge_base.name) AS opens"
+        + _WORKING
+        + " AND account_id = %(account)s ORDER BY api_key.id DESC",
+        {"account": account_id, "now": now},
+    ).fetchall()
+
+
 def find_key(db: Connection, token_hash: str, now: int) -> Row | None:
-    """Return a key that works: it has not ended, and its creator can still open what it opens."""
-    visible = " OR ".join(
-        VISIBLE.format(table).replace("%(account)s", "account.id")
-        for table in ("assistant", "knowledge_base")
-    )
     row: Row | None = db.execute(
-        "SELECT api_key.id, account_id, assistant_id, knowledge_base_id"  # noqa: S608
-        " FROM api_key JOIN account ON account.id = account_id"
-        " LEFT JOIN assistant ON assistant.id = assistant_id"
-        " LEFT JOIN knowledge_base ON knowledge_base.id = knowledge_base_id"
-        " WHERE token_hash = %s AND (expires_at IS NULL OR expires_at > %s) AND NOT disabled"
-        f" AND ({visible})",
-        (token_hash, now),
+        "SELECT api_key.id, account_id, assistant_id, knowledge_base_id"
+        + _WORKING
+        + " AND token_hash = %(token_hash)s",
+        {"token_hash": token_hash, "now": now},
     ).fetchone()
     return row
 

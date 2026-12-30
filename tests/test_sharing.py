@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from psycopg.sql import SQL, Identifier
 
 from ragitup.db import Connection, migrate, single
+from ragitup.publishing.store import find_published
 from tests.conftest import FORM, LEAVE, Outside, join, passages, upload
 from tests.test_assistants import change, chat
 from tests.test_explaining import explain, why
@@ -246,6 +247,27 @@ def test_content_from_before_sharing_belongs_to_the_first_admin(db: Connection) 
     migrate(db)
     base = single(db, "SELECT owner_id, is_public FROM knowledge_base")
     assert base == {"owner_id": 2, "is_public": False}
+
+
+def test_published_assistant_keeps_its_knowledge_after_the_update(db: Connection) -> None:
+    migrate(db, last=11)
+    db.execute("INSERT INTO account (username, password_hash) VALUES ('ada', 'x')")
+    db.execute("INSERT INTO knowledge_base (name, embedding_model) VALUES ('Old', '1:m')")
+    db.execute(
+        "INSERT INTO assistant (name, avatar, description, greeting, purpose, tone, llm,"
+        " rerank_model, rerank, system_prompt, variables, empty_reply, show_citations, multi_turn,"
+        " threshold, keyword_weight, candidates, top_n) VALUES ('Help', '', '', '', '', '', '',"
+        " '', FALSE, '', '', '', TRUE, TRUE, 20, 30, 64, 8)"
+    )
+    db.execute("INSERT INTO assistant_knowledge_base VALUES (1, 1)")
+    db.execute(
+        "INSERT INTO publication (assistant_id, public_id, published) VALUES (1, 'old', TRUE)"
+    )
+    migrate(db)
+    published = find_published(db, "old")
+    assert published is not None and published["assistant_id"] == 1
+    knowledge = single(db, "SELECT * FROM assistant_knowledge")
+    assert knowledge == {"assistant_id": 1, "knowledge_base_id": 1}
 
 
 def test_search_of_a_public_knowledge_base(content: TestClient) -> None:

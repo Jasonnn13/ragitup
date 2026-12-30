@@ -94,18 +94,15 @@ def answer(
     yield Answer(text, found, sources=sources)
 
 
-def answer_model(db: Connection, assistant: Row) -> str:
-    model: str = assistant["llm"] or get_default_models(db).get("llm", "")
+def answer_model(db: Connection, assistant: Row | None = None) -> str:
+    model: str = (assistant and assistant["llm"]) or get_default_models(db).get("llm", "")
     if not model:
         raise ProviderError("Choose the default models first, on the Models page.")
     return model
 
 
 def _system_prompt(assistant: Row, passages: list[Passage]) -> str:
-    knowledge = "\n\n".join(
-        f"[{number}] From “{passage.document_name}”:\n{passage.text}"
-        for number, passage in enumerate(passages, 1)
-    )
+    knowledge = prompts.numbered([(item.document_name, item.text) for item in passages])
     values = parse_variables(assistant["variables"]) | {
         "name": assistant["name"],
         "purpose": assistant["purpose"] or "Answer questions about the passages.",

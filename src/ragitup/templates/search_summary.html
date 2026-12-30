@@ -1,0 +1,8 @@
+{% if error %}<p class="message problem">{{ error }}</p>
+{% elif summary %}
+<p class="passage">
+  {%- for part in summary | split_citations -%}
+  {%- if part is string %}{{ part }}{% else %}<a class="cite" href="#result-{{ part }}" aria-label="Passage {{ part }}">{{ part }}</a>{% endif -%}
+  {%- endfor -%}
+</p>
+{% else %}<p>The passages do not answer this.</p>{% endif %}

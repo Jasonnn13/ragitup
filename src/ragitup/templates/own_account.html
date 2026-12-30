@@ -21,6 +21,13 @@
     {% if request.state.account.is_admin %}<p><a href="/accounts">All accounts</a></p>{% endif %}
     <h2>Lost a device?</h2>
     <form method="post" action="/logout/everywhere"><button class="quiet">Sign out everywhere</button></form>
+    {% if keys %}
+    <h2>Your API keys</h2>
+    <p>They work until you revoke them, also after you change your password or sign out.</p>
+    <ul>
+      {% for key in keys %}<li><a href="/{% if key.assistant_id %}assistants/{{ key.assistant_id }}{% else %}knowledge/{{ key.knowledge_base_id }}{% endif %}/api">{{ key.name }}</a> for {{ key.opens }}</li>{% endfor %}
+    </ul>
+    {% endif %}
   </aside>
 </div>
 {% endblock %}

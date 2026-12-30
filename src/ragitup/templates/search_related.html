@@ -1,0 +1,4 @@
+{% if error %}<p class="message problem">{{ error }}</p>
+{% elif related %}
+<div class="actions">{% for question in related %}<button class="quiet" name="again" value="{{ question }}">{{ question }}</button>{% endfor %}</div>
+{% else %}<p>No suggestions.</p>{% endif %}

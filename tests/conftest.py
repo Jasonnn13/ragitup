@@ -274,7 +274,9 @@ def upload(client: TestClient, name: str, content: bytes) -> str:
 def wait_for_files(client: TestClient, base: int = 1) -> str:
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
-        page: str = client.get(f"/knowledge/{base}/files").text
+        response = client.get(f"/knowledge/{base}/files")
+        assert response.status_code == 200, f"There is no knowledge base {base}"
+        page: str = response.text
         if "hx-get" not in page:
             return page
         time.sleep(0.05)

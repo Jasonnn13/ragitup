@@ -37,7 +37,8 @@ _KEYWORDS_LINE = f"""\
 with other words for them that documents may use, in the language of the question"""
 
 _PLACEHOLDER = re.compile(r"\{([a-z][a-z0-9_]*)\}")
-_CITATION = re.compile(r"\s*\[(\d+(?:\s*,\s*\d+)*)\]")
+# Starts only at the first of several spaces, or many spaces would take minutes.
+_CITATION = re.compile(r"(?<!\s)\s*\[(\d+(?:\s*,\s*\d+)*)\]")
 
 Message = dict[str, str]
 Turn = tuple[str, str]
@@ -51,6 +52,13 @@ def system_prompt(template: str, values: dict[str, str], cite: bool) -> str:
     # One pass over the template, so braces inside a passage are never filled in.
     text = _PLACEHOLDER.sub(lambda match: values.get(match[1], match[0]), template)
     return text + _RULES + (_CITATION_RULE if cite else "")
+
+
+def numbered(passages: list[tuple[str, str]]) -> str:
+    """Return passages, each with the name of its file, with the numbers to cite them by."""
+    return "\n\n".join(
+        f"[{number}] From “{name}”:\n{text}" for number, (name, text) in enumerate(passages, 1)
+    )
 
 
 def answer_messages(system: str, history: list[Turn], question: str) -> list[Message]:
@@ -88,7 +96,9 @@ def keep_citations(answer: str, count: int) -> str:
     """Remove citations that do not point to one of the numbered passages."""
 
     def valid(match: re.Match[str]) -> str:
-        numbers = dict.fromkeys(int(number) for number in match[1].split(","))
+        # Python refuses to read numbers with thousands of digits.
+        short = [number for number in match[1].split(",") if len(number.strip()) < 5]
+        numbers = dict.fromkeys(int(number) for number in short)
         kept = "".join(f"[{number}]" for number in numbers if 1 <= number <= count)
         return f" {kept}" if kept else ""
 

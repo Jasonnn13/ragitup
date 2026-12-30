@@ -157,11 +157,17 @@ def change_bot(
     channel: str,
     action: Annotated[str, Form()] = "",
     token: Annotated[str, Form()] = "",
+    thorough: Annotated[bool, Form()] = False,
+    web: Annotated[bool, Form()] = False,
 ) -> Response:
     if channel not in CHAT_APPS:
         raise HTTPException(404)
-    if action not in {"connect", "remove"}:
+    if action not in {"connect", "remove", "save"}:
         raise HTTPException(400)
+    if action == "save":
+        choices = {"thorough": thorough, "search_web": web}
+        store.save_choices(db, channel, assistant["id"], choices)
+        return _go(assistant, f"?saved=1#{channel}")
     try:
         if action == "remove":
             store.delete_bot(db, channel, assistant["id"])
@@ -238,6 +244,8 @@ def _publish_page(request: Request, db: Connection, assistant: Row, **context: A
     address = str(request.base_url)
     failed = "look_error" in context or "bot_errors" in context
     context.setdefault("look", publication)
+    bots = request.app.state.bots
+    saved_bots = {channel: store.get_bot(db, channel, assistant["id"]) for channel in CHAT_APPS}
     context |= {
         "assistant": assistant,
         "publication": publication,
@@ -250,11 +258,11 @@ def _publish_page(request: Request, db: Connection, assistant: Row, **context: A
         < service.READABLE_CONTRAST,
         "only_here": request.url.hostname in {"localhost", "127.0.0.1"},
         "chat_apps": CHAT_APPS,
-        # The status of each bot that the assistant has.
+        # The settings and the status of each bot that the assistant has.
         "bots": {
-            channel: request.app.state.bots.status(channel, assistant["id"])
-            for channel in CHAT_APPS
-            if any(bot["assistant_id"] == assistant["id"] for bot in store.list_bots(db, channel))
+            channel: bot | {"status": bots.status(channel, assistant["id"])}
+            for channel, bot in saved_bots.items()
+            if bot
         },
     }
     status = 400 if failed else 200

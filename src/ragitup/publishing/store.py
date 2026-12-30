@@ -53,6 +53,21 @@ def list_bots(db: Connection, channel: str) -> list[Row]:
     return db.execute(query.format(_bots(channel))).fetchall()
 
 
+def get_bot(db: Connection, channel: str, assistant_id: int) -> Row | None:
+    query = SQL("SELECT * FROM {} WHERE assistant_id = %s").format(_bots(channel))
+    row: Row | None = db.execute(query, (assistant_id,)).fetchone()
+    return row
+
+
+def save_choices(
+    db: Connection, channel: str, assistant_id: int, choices: Mapping[str, bool]
+) -> None:
+    fields = SQL(", ").join(SQL("{} = %s").format(Identifier(name)) for name in choices)
+    query = SQL("UPDATE {} SET {} WHERE assistant_id = %s").format(_bots(channel), fields)
+    with db.transaction():
+        db.execute(query, (*choices.values(), assistant_id))
+
+
 def save_bot(db: Connection, channel: str, assistant_id: int, token_encrypted: bytes) -> None:
     with db.transaction():
         _set_up(db, assistant_id)

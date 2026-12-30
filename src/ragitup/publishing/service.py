@@ -22,12 +22,14 @@ from ragitup.publishing import store
 from ragitup.publishing.bots import Conversation, Key, Reply
 from ragitup.publishing.chat_apps import CHAT_APPS
 from ragitup.retrieval.index import IndexUnavailable
+from ragitup.websearch.tavily import WebSearchError
 
 logger = logging.getLogger(__name__)
 
 THEMES = {"auto": "Same as the visitor's device", "light": "Light", "dark": "Dark"}
 POSITIONS = {"right": "Bottom right", "left": "Bottom left"}
 MAX_VISITOR = 255
+NO_WEB = "The web could not be searched. Try again later."
 # What the WCAG guidelines ask for normal text.
 READABLE_CONTRAST = 4.5
 _LINK = re.compile(r"https?://[^\s/][^\s]*")
@@ -198,15 +200,27 @@ def answer_in_chat_app(
     """Return the reply and its conversation, or None if the bot must stay silent."""
     try:
         with database.connection() as db:
+            _, assistant = _published(db, assistant_id)
+            bot = store.get_bot(db, channel, assistant_id)
+            if bot is None:  # It was removed just now.
+                return None
             if not question:
-                _, assistant = _published(db, assistant_id)
                 return assistant["greeting"] or "Ask me a question.", conversation
             started = generation(db)
             if conversation and conversation[0] != started:
                 conversation = None
             conversation_id = conversation[1] if conversation else None
             for item in ask(
-                db, tools, started, limit, assistant_id, channel, conversation_id, question
+                db,
+                tools,
+                started,
+                limit,
+                assistant_id,
+                channel,
+                conversation_id,
+                question,
+                search_web=bot["search_web"] and assistant["searches_web"],
+                thorough=bot["thorough"] and assistant["allow_thorough"],
             ):
                 if isinstance(item, dict):
                     return _with_sources(db, item), (started, item["conversation_id"])
@@ -216,6 +230,9 @@ def answer_in_chat_app(
         return str(error), conversation
     except (ProviderError, IndexUnavailable) as error:
         logger.warning("A question from %s could not be answered: %s", channel, error.args[0])
+    except WebSearchError as error:
+        logger.warning("The web could not be searched: %s", error)
+        return NO_WEB, conversation
     except psycopg.OperationalError:
         logger.exception("The database could not be used")
     return NOT_AVAILABLE, conversation
@@ -223,7 +240,12 @@ def answer_in_chat_app(
 
 def _with_sources(db: Connection, message: Row) -> str:
     sources = conversations.list_citations(db, message["id"])
-    names = ", ".join(f"[{source['number']}] {source['document_name']}" for source in sources)
+    # Discord shows no preview of a link in angle brackets.
+    links = {source["number"]: f" <{source['url']}>" if source["url"] else "" for source in sources}
+    names = ", ".join(
+        f"[{source['number']}] {source['document_name']}{links[source['number']]}"
+        for source in sources
+    )
     return f"{message['answer']}\n\nSources: {names}" if names else str(message["answer"])
 
 

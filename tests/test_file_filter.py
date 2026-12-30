@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from ragitup.db import Connection
+from ragitup.publishing import store
 from ragitup.publishing.service import RequestLimit, answer_in_chat_app
 from tests.conftest import Outside, passages, upload
 from tests.conftest import ask as try_search
@@ -119,17 +120,29 @@ def by_thorough_answer(client: TestClient) -> None:
     client.post("/assistants/1/chat", data={"question": QUESTION, "thorough": "1"})
 
 
-def by_api(client: TestClient) -> None:
+def by_api(client: TestClient, thorough: bool = False) -> None:
     program = Program(client, new_key(client, "/assistants/1"))
     messages = [{"role": "user", "content": QUESTION}]
-    program.ask(messages, filter=[], filter_missing=True, file_filter="")
+    more = {"filter": [], "filter_missing": True, "file_filter": ""}
+    assert program.ask(messages, thorough=thorough, **more).status_code == 200
 
 
-def by_chat_app(client: TestClient) -> None:
+def by_thorough_api(client: TestClient) -> None:
+    by_api(client, thorough=True)
+
+
+def by_chat_app(client: TestClient, thorough: bool = False) -> None:
     """Ask like a bot for Discord or Telegram."""
     client.post("/assistants/1/publish/state", data={"action": "publish"})
     state: Any = client.app.state  # type: ignore[attr-defined]
+    with state.database.connection() as db:
+        store.save_bot(db, "discord", 1, b"unreadable")
+        store.save_choices(db, "discord", 1, {"thorough": thorough})
     answer_in_chat_app(state.database, state.tools, RequestLimit(), "discord", 1, None, QUESTION)
+
+
+def by_thorough_chat_app(client: TestClient) -> None:
+    by_chat_app(client, thorough=True)
 
 
 def by_test_question(client: TestClient) -> None:
@@ -139,7 +152,16 @@ def by_test_question(client: TestClient) -> None:
 
 @pytest.mark.parametrize(
     "asks",
-    [by_test_chat, by_web_chat, by_thorough_answer, by_api, by_chat_app, by_test_question],
+    [
+        by_test_chat,
+        by_web_chat,
+        by_thorough_answer,
+        by_api,
+        by_thorough_api,
+        by_chat_app,
+        by_thorough_chat_app,
+        by_test_question,
+    ],
 )
 def test_no_way_of_asking_leaves_the_filter(
     two: TestClient, outside: Outside, asks: Callable[..., None]

@@ -104,7 +104,14 @@
   <h2>{{ app.name }}</h2>
   {% if bot_errors and bot_errors[channel] %}<p class="message problem" role="alert">{{ bot_errors[channel] }}</p>{% endif %}
   {% if channel in bots %}
-  <p>Status: <strong>{{ bots[channel] if publication.published else "Off, because the assistant is not published" }}</strong>. Reload the page to update it.</p>
+  <p>Status: <strong>{{ bots[channel].status if publication.published else "Off, because the assistant is not published" }}</strong>. Reload the page to update it.</p>
+  <form method="post" action="/assistants/{{ assistant.id }}/publish/bots/{{ channel }}" class="stack">
+    <label class="check"><input type="checkbox" name="thorough" value="1" aria-describedby="{{ channel }}-thorough" {% if bots[channel].thorough %}checked{% endif %}> Give thorough answers to every question</label>
+    <small id="{{ channel }}-thorough">They take longer. Each counts as {{ assistant.max_searches }} questions towards the hourly limit.{% if not assistant.allow_thorough %} <strong>Works only while thorough answers are allowed in the Settings.</strong>{% endif %}</small>
+    <label class="check"><input type="checkbox" name="web" value="1" aria-describedby="{{ channel }}-web" {% if bots[channel].search_web %}checked{% endif %}> Search the web for every question</label>
+    <small id="{{ channel }}-web">Sends each question to the search service Tavily, for one credit each. Tell the people who ask, for example in the greeting.{% if not assistant.searches_web %} <strong>Works only while web search is allowed in the Settings and Tavily is connected.</strong>{% endif %}</small>
+    <button name="action" value="save">Save choices</button>
+  </form>
   {% elif channel == "discord" %}
   <ol>
     <li>Open the <a href="https://discord.com/developers/applications" target="_blank" rel="noreferrer">Discord developer portal</a> and create an application.</li>

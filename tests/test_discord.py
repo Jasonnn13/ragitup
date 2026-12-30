@@ -303,3 +303,31 @@ def test_long_messages_are_split_at_spaces() -> None:
     parts = split_message("word " * 1000)
     assert all(0 < len(part) <= 2000 for part in parts)
     assert " ".join(part.strip() for part in parts).split() == ["word"] * 1000
+
+
+def test_page_shows_the_invite_link(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    link = "https://discord.com/oauth2/authorize?client_id=5&scope=bot&permissions=68608"
+    save_token(client)
+    eventually(lambda: tokens() == [TOKEN])
+    assert "Add the bot to a server" not in client.get("/assistants/1/publish").text
+    monkeypatch.setattr(FakeBot, "invite_link", link, raising=False)
+    monkeypatch.setattr(FakeBot, "in_no_server", True, raising=False)
+    page = client.get("/assistants/1/publish").text
+    assert link.replace("&", "&amp;") in page
+    assert "The bot is in no server yet" in page
+    monkeypatch.setattr(FakeBot, "in_no_server", False)
+    page = client.get("/assistants/1/publish").text
+    assert "Add the bot to a server" in page
+    assert "in no server yet" not in page
+
+
+def test_real_bot_knows_its_link_and_servers(monkeypatch: pytest.MonkeyPatch) -> None:
+    bot = Bot(1, lambda *question: None)
+    assert bot.invite_link == ""
+    assert not bot.in_no_server  # Not known before it is connected.
+    monkeypatch.setattr(Bot, "application_id", 5)
+    monkeypatch.setattr(Bot, "is_ready", lambda self: True)
+    assert "client_id=5&scope=bot&permissions=68608" in bot.invite_link
+    assert bot.in_no_server
+    monkeypatch.setattr(Bot, "guilds", [SimpleNamespace(id=9)])
+    assert not bot.in_no_server

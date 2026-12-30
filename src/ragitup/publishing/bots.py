@@ -103,6 +103,10 @@ class Bots:
         bot = self._bots.get(key)
         return str(bot.state_text) if bot else "Not connected"
 
+    def running(self, channel: str, assistant_id: int) -> Any | None:
+        """Return the bot itself, for what only one chat app has."""
+        return self._bots.get((channel, assistant_id))
+
     def _change(self, wanted: dict[Key, str]) -> None:
         change = self._match(wanted)
         asyncio.run_coroutine_threadsafe(change, self._loop).result(timeout=15)

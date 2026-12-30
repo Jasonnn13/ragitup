@@ -105,6 +105,10 @@
   {% if bot_errors and bot_errors[channel] %}<p class="message problem" role="alert">{{ bot_errors[channel] }}</p>{% endif %}
   {% if channel in bots %}
   <p>Status: <strong>{{ bots[channel].status if publication.published else "Off, because the assistant is not published" }}</strong>. Reload the page to update it.</p>
+  {% if channel == "discord" and discord and discord.invite_link %}
+  {% if discord.in_no_server %}<p class="message">The bot is in no server yet, so nobody can ask it.</p>{% endif %}
+  <p><a href="{{ discord.invite_link }}" target="_blank" rel="noreferrer">Add the bot to a server</a>. Discord then asks which one. You need the permission “Manage Server” there.</p>
+  {% endif %}
   <form method="post" action="/assistants/{{ assistant.id }}/publish/bots/{{ channel }}" class="stack">
     <label class="check"><input type="checkbox" name="thorough" value="1" aria-describedby="{{ channel }}-thorough" {% if bots[channel].thorough %}checked{% endif %}> Give thorough answers to every question</label>
     <small id="{{ channel }}-thorough">They take longer. Each counts as {{ assistant.max_searches }} questions towards the hourly limit.{% if not assistant.allow_thorough %} <strong>Works only while thorough answers are allowed in the Settings.</strong>{% endif %}</small>
@@ -116,7 +120,7 @@
   <ol>
     <li>Open the <a href="https://discord.com/developers/applications" target="_blank" rel="noreferrer">Discord developer portal</a> and create an application.</li>
     <li>Under “Bot”, reset the token and copy it here.</li>
-    <li>Under “OAuth2”, choose “bot” with the permissions “View Channels”, “Send Messages” and “Read Message History”. Open the link it creates and add the bot to your server.</li>
+    <li>Save the token, then open the link that appears here to add the bot to your server.</li>
   </ol>
   {% else %}
   <ol>

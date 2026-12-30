@@ -6,6 +6,9 @@ import discord
 
 from ragitup.publishing.bots import AnswerFunction, Memory, TokenRejected, split_message
 
+# What the bot needs in a server: to see a question, and to reply to it.
+PERMISSIONS = discord.Permissions(view_channel=True, send_messages=True, read_message_history=True)
+
 
 class Bot(discord.Client):
     def __init__(self, assistant_id: int, answer: AnswerFunction) -> None:
@@ -19,6 +22,19 @@ class Bot(discord.Client):
         self._assistant_id = assistant_id
         self._answer = answer
         self._memory = Memory()
+
+    @property
+    def invite_link(self) -> str:
+        """The page that adds the bot to a server, or nothing before Discord accepted the token."""
+        if self.application_id is None:
+            return ""
+        return discord.utils.oauth_url(
+            self.application_id, permissions=PERMISSIONS, scopes=("bot",)
+        )
+
+    @property
+    def in_no_server(self) -> bool:
+        return self.is_ready() and not self.guilds
 
     async def start(self, token: str, *, reconnect: bool = True) -> None:
         try:

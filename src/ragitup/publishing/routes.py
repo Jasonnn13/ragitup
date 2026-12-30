@@ -264,6 +264,7 @@ def _publish_page(request: Request, db: Connection, assistant: Row, **context: A
             for channel, bot in saved_bots.items()
             if bot
         },
+        "discord": bots.running("discord", assistant["id"]),
     }
     status = 400 if failed else 200
     return templates.TemplateResponse(request, "publish.html", context, status_code=status)

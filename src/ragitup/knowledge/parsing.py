@@ -82,6 +82,10 @@ class UnreadableFile(Exception):
     """The file cannot be used. The message is shown to the person who uploaded it."""
 
 
+class NoText(UnreadableFile):
+    """The file is fine, but there is no text in it."""
+
+
 @dataclass(frozen=True, slots=True)
 class Block:
     """A paragraph, line, heading or table row. All texts together are the text of the file."""
@@ -164,7 +168,7 @@ def read_blocks(
     blocks = list(_limited(found))
     if not any(block.text.strip() for block in blocks):
         hint = " If this is a scan, turn on “Read scanned pages” in the settings."
-        raise UnreadableFile("No text was found." + (hint if kind == "pdf" and not scans else ""))
+        raise NoText("No text was found." + (hint if kind == "pdf" and not scans else ""))
     return blocks
 
 

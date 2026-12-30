@@ -110,7 +110,7 @@ header + main > .band { margin-top: -1px; }
 .margin { font-size: .92rem; line-height: 1.55; }
 .margin h2 { margin-bottom: .4rem; font-size: 1.15rem; }
 .margin > * + h2, .margin section + section, .margin > * + section { margin-top: 1.9rem; }
-.margin form + form { margin-top: 1.2rem; }
+.margin form + form, .margin form + p, .margin .actions + form { margin-top: 1.2rem; }
 .note { margin: 0 0 1rem; padding: .1rem 0 .1rem 1.1rem; border-left: 3px solid var(--tint); overflow-wrap: anywhere; }
 .note strong { display: block; font-weight: 600; }
 
@@ -174,13 +174,15 @@ button.small, .button.small, .margin button { padding: .3rem .75rem; }
 .pages { display: flex; gap: 1.5rem; margin-top: 1.5rem; }
 .copy { margin-top: .75rem; }
 /* What can be done with files appears once a file is chosen. */
-.chosen { display: grid; gap: .9rem; margin-bottom: 1rem; }
+.chosen, #chosen { display: grid; gap: .9rem; }
+.chosen { margin-bottom: 1rem; }
 :root:not(:has(#files [name="file"]:checked)) #chosen { display: none; }
 .entries input[type="checkbox"], .chosen .check input { flex: none; width: 1.1rem; height: 1.1rem; margin: 0; }
 .tags { display: flex; flex-wrap: wrap; gap: .3rem; }
 .tags span { padding: .05rem .6rem; border: 1px solid var(--line); border-radius: 99px; font-size: .85rem; overflow-wrap: anywhere; }
 .new-label:not(:has([value="choice"]:checked)) .options { display: none; }
 .filter { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); align-items: end; gap: .9rem; margin-bottom: 1.5rem; }
+.filter input, .filter select { height: 2.95rem; }
 
 .message { padding: .8rem 1.1rem; border-radius: 8px; background: var(--tint); overflow-wrap: anywhere; }
 .message a { color: inherit; }
@@ -346,7 +348,7 @@ form + details, p + details, details + details, details + p { margin-top: 1rem; 
   .title h1 { flex: 1; min-width: 60%; }
   .source .start { display: none; }
   .entries > li { flex-wrap: wrap; }
-  .entries > li > .what { flex-basis: 60%; }
+  .entries > li > .what { flex-basis: 55%; }
   .facts { flex-basis: 100%; justify-items: start; }
   .pair, .compare { grid-template-columns: minmax(0, 1fr); }
   .grid tr > :nth-last-child(n + 4):not(:first-child) { display: none; }

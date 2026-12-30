@@ -378,9 +378,9 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Searching by label**
 
-- [ ] An assistant uses only files with chosen labels, for example only "Department: HR", or only files that are still valid today
-- [ ] The same filter in the test search, on the search page, in the API and for test questions
-- [ ] "Why is this answer bad?" says when the filter left out a file that has the answer
+- [X] An assistant uses only files with chosen labels, for example only "Department: HR", or only files that are still valid today
+- [X] The same filter in the test search, on the search page, in the API and for test questions
+- [X] "Why is this answer bad?" says when the filter left out a file that has the answer
 
 **Pictures**
 

@@ -1,0 +1,23 @@
+# 0053: A search leaves out files by conditions for their labels
+
+- **Status:** accepted
+- **Context:** An assistant should use only files that fit, such as those of one department or those that are still valid. RAGFlow offers this in three ways: a model chooses the conditions for each question, a model does so with only the fields that a person picked, or a person sets the conditions. Labels are defined for each knowledge base ([0052](0052-labels-on-files.md)), and an assistant can use several.
+- **Decision:**
+  - A person sets up to 10 conditions, such as "Valid until is at least today". A file must meet all of them. Only of several with "is" for the same label, one is enough.
+  - A condition names its label. It counts for every knowledge base with a label of that name, whatever its capital letters.
+  - A file without a value is left out, unless the builder allows files whose label is empty. A file whose knowledge base does not have the label is always left out.
+  - The conditions are part of the settings of a search, next to the lowest score. The search itself applies them, in PostgreSQL, before and after asking Qdrant.
+  - They are saved as lines of text, like `Department = HR`. The API takes the same lines.
+  - Each recorded search keeps its conditions, so a bad answer can be explained later.
+- **Why:**
+  - Every channel, thorough answers and test runs use the same search, so none of them can forget the conditions. The model only gives the words of a search, so no question or passage can change where it searches.
+  - When in doubt, a file is left out. If someone renames or deletes a label, an assistant finds too little, which people notice, instead of too much, which they do not. The settings page then says what is wrong.
+  - Labels are compared when the question is asked. A changed label and a passed date count at once, without processing files again.
+- **Rejected alternatives:**
+  - **Let a model choose the conditions for each question:** costs a request for each question. A wrong guess hides the right file, and a question could then widen what is searched.
+  - **Save the ID of a label instead of its name:** survives a new name, but needs one condition for each knowledge base with the same label.
+  - **Refuse to rename or delete a label that is in use:** would tell people about private assistants of others, or leave them stuck without a reason.
+- **Consequences:**
+  - "Today" is the date of the server, which is UTC in the Docker setup.
+  - The IDs of all files that are left out are sent to Qdrant with each search, as in [0052](0052-labels-on-files.md).
+  - If the labels of a file are changed after an answer, the explanation of that answer cannot know the old ones. It suggests to ask again.

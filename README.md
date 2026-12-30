@@ -2,7 +2,7 @@
 
 A self-hosted dashboard where non-technical people build a RAG assistant from their own documents and embed it in their own application.
 
-**Status:** early development. You can add documents or sync them from a website or Notion, create assistants that answer from them with sources, and publish them in a web page or in Discord. The [roadmap](docs/roadmap.md) shows what is not tested yet.
+**Status:** early development. You can add documents or sync them from websites, Notion, GitHub, Google Drive, Slack or a mailbox, create assistants that answer from them with sources, and publish them in a web page or in Discord. The [roadmap](docs/roadmap.md) shows what is not tested yet.
 
 ## Try it
 
@@ -12,7 +12,7 @@ You need [Docker](https://docs.docker.com/get-docker/) with 4 GB of memory and 6
 2. Run `docker compose up`. The first start downloads about 3 GB, which can take several minutes.
 3. Open <http://localhost:8000> and create the admin account.
 4. Open **Models**, add your provider and choose the default models. OpenRouter's free ones are at the top of each list.
-5. Open **Knowledge**, create a knowledge base for the kind of documents you have, and add files: PDF, Word, Excel, PowerPoint, web pages, emails, text, Markdown or CSV. Its **Sources** tab copies pages from a website or Notion and keeps them up to date.
+5. Open **Knowledge**, create a knowledge base for the kind of documents you have, and add files: PDF, Word, Excel, PowerPoint, web pages, emails, text, Markdown or CSV. Its **Sources** tab copies content from websites, Notion, GitHub, Google Drive, Slack or a mailbox and keeps it up to date.
 6. Open **Assistants**, create one and ask it something in **Test chat**.
 7. In its **Tests** tab, save questions with the answers you expect, and run them after each change to see whether the answers got better.
 8. Below a bad answer, open **Why is this answer bad?** to see where the right text got lost and what to change.
@@ -36,7 +36,7 @@ All settings are optional. To change one, copy `.env.example` to `.env` and edit
 | `RAGITUP_DATABASE_PASSWORD` | `ragitup` | Password of the database, which only the app can reach. Set it before the first start, because it does not change an existing database |
 | `RAGITUP_FILES_PASSWORD` | `ragitup` | Password of the file storage, which only the app can reach |
 | `RAGITUP_ALLOWED_HOSTS` | `localhost,127.0.0.1` | Host names that may be used to open the app, separated by commas |
-| `RAGITUP_PRIVATE_SITES` | none | Host names in your private network that website sources may read, separated by commas |
+| `RAGITUP_PRIVATE_SITES` | none | Host names in your private network that website and email sources may read, separated by commas |
 
 Set `RAGITUP_SECRET_KEY` for anything beyond a trial. The key created on first start is stored next to the data it protects. If the key changes, saved API keys and tokens must be entered again.
 
@@ -118,7 +118,7 @@ uv run mypy
 uv run pytest
 ```
 
-The tests need Qdrant, PostgreSQL and SeaweedFS, started as shown above. `tests/test_layout.py` runs the real Docling. The others use stand-ins for model providers, Langfuse, Discord, websites and Notion. To check search quality with real models of OpenRouter, set `RAGITUP_TEST_OPENROUTER_KEY` and run `uv run pytest tests/test_search.py`. It uses a free embedding model unless `RAGITUP_TEST_EMBEDDING` names another one.
+The tests need Qdrant, PostgreSQL and SeaweedFS, started as shown above. `tests/test_layout.py` runs the real Docling. The others use stand-ins for model providers, Langfuse, Discord and the data sources. To check search quality with real models of OpenRouter, set `RAGITUP_TEST_OPENROUTER_KEY` and run `uv run pytest tests/test_search.py`. It uses a free embedding model unless `RAGITUP_TEST_EMBEDDING` names another one.
 
 ## Documentation
 

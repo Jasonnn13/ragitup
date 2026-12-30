@@ -1,0 +1,24 @@
+# 0042: Slack messages are grouped by channel and day
+
+- **Status:** accepted
+- **Context:** A Slack message is often one short sentence, which says little without the ones around it. A workspace also has channels that must not end up in answers.
+- **Decision:**
+  - The messages of one channel and one day (UTC) are one document. Replies follow the message they belong to, also if they were written later.
+  - Only channels that people invited the app to are read, for a number of days that the builder chooses. Older days leave the knowledge base.
+  - Each installation uses a Slack app of its own, with a bot token that can only read.
+  - A day is read again if one of its messages is new, changed or deleted, or has a new reply. A day whose threads had a reply within the last week is always read again.
+  - Names that apps give themselves are marked with "(app)", and further lines of a message with ">", so nobody can write in the name of someone else.
+  - Direct messages, notices such as "has joined", and files are left out.
+- **Why:**
+  - A day keeps question and answer together, and is small enough that a new message does not send much text to the search model again.
+  - An invitation is visible to everyone in the channel, so nobody is read without a sign of it.
+  - The list of messages says how many replies each one has. Threads are therefore requested only for days that changed.
+- **Rejected alternatives:**
+  - **One document for each message or thread:** thousands of tiny documents, over the limit of 2,000 within weeks.
+  - **One document for each channel:** every new message would mean embedding the whole channel again.
+  - **All public channels without an invitation:** less work, but easy to share more than intended.
+- **Consequences:**
+  - Today's document changes with every sync while people write.
+  - Slack does not say that a reply was edited. A reply edited more than a week after the last one is noticed only when its day changes in another way.
+  - If the app is removed from its last channel, the sync fails and the content stays, as in [0016](0016-when-a-sync-removes-pages.md). The message says to delete the source.
+  - The limit of 2,000 documents is reached by 20 busy channels after 100 days.

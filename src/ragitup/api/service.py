@@ -12,11 +12,14 @@ from pydantic import BaseModel, Field
 from ragitup.api import store
 from ragitup.assistants import store as conversations
 from ragitup.assistants.prompts import Turn
+from ragitup.assistants.service import MAX_QUESTION
 from ragitup.db import Connection, Row
 from ragitup.forms import FormError, valid_name
 
 # Makes a key easy to recognize, also for tools that look for leaked ones.
 PREFIX = "ragitup_"
+# Longer earlier answers are cut, because they are sent to the model again.
+MAX_ANSWER = 20_000
 
 
 class Part(BaseModel):
@@ -83,9 +86,9 @@ def read_messages(messages: list[Message]) -> tuple[str, list[Turn]]:
     for message in messages[:-1]:
         # Instructions are part of the assistant's settings, so “system” messages are left out.
         if message.role == "user":
-            asked = _text(message)
+            asked = _text(message)[:MAX_QUESTION]
         elif message.role == "assistant" and asked:
-            history.append((asked, _text(message)))
+            history.append((asked, _text(message)[:MAX_ANSWER]))
             asked = ""
     return _text(messages[-1]), history
 

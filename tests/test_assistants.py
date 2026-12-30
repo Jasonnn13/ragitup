@@ -1,5 +1,6 @@
 import json
 import re
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -412,6 +413,13 @@ def test_questions_and_answers_are_not_logged(
 )
 def test_only_citations_of_given_passages_are_kept(answer: str, expected: str) -> None:
     assert prompts.keep_citations(answer, 2) == expected
+
+
+def test_strange_text_does_not_slow_down_citations() -> None:
+    started = time.monotonic()
+    assert prompts.keep_citations("a" + " " * 100_000 + "b", 2)
+    assert prompts.keep_citations("a [" + "1" * 5000 + "]", 2) == "a"
+    assert time.monotonic() - started < 1
 
 
 def test_words_of_the_provider_are_shown_but_not_logged(

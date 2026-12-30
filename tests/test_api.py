@@ -116,6 +116,19 @@ def test_earlier_messages_are_used(
     assert "pirate" not in chats[-1].content.decode()
 
 
+def test_long_earlier_messages_are_cut(
+    program: Program, assistant: TestClient, outside: Outside
+) -> None:
+    change(assistant, multi_turn="")
+    earlier = [
+        {"role": "user", "content": "x" * 9000},
+        {"role": "assistant", "content": "y" * 90_000},
+    ]
+    assert program.ask([*earlier, *QUESTION]).status_code == 200
+    messages = json.loads(outside.requests[-1].content)["messages"]
+    assert [len(message["content"]) for message in messages[1:3]] == [2000, 20_000]
+
+
 @pytest.mark.parametrize(
     ("messages", "problem"),
     [

@@ -37,7 +37,8 @@ _KEYWORDS_LINE = f"""\
 with other words for them that documents may use, in the language of the question"""
 
 _PLACEHOLDER = re.compile(r"\{([a-z][a-z0-9_]*)\}")
-_CITATION = re.compile(r"\s*\[(\d+(?:\s*,\s*\d+)*)\]")
+# Starts only at the first of several spaces, or many spaces would take minutes.
+_CITATION = re.compile(r"(?<!\s)\s*\[(\d+(?:\s*,\s*\d+)*)\]")
 
 Message = dict[str, str]
 Turn = tuple[str, str]
@@ -95,7 +96,9 @@ def keep_citations(answer: str, count: int) -> str:
     """Remove citations that do not point to one of the numbered passages."""
 
     def valid(match: re.Match[str]) -> str:
-        numbers = dict.fromkeys(int(number) for number in match[1].split(","))
+        # Python refuses to read numbers with thousands of digits.
+        short = [number for number in match[1].split(",") if len(number.strip()) < 5]
+        numbers = dict.fromkeys(int(number) for number in short)
         kept = "".join(f"[{number}]" for number in numbers if 1 <= number <= count)
         return f" {kept}" if kept else ""
 

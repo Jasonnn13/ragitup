@@ -27,6 +27,7 @@ from ragitup.db import migrate, open_database
 from ragitup.explaining import routes as explaining
 from ragitup.files import Files, copy_folder
 from ragitup.jobs.worker import Worker
+from ragitup.knowledge import label_routes as labels
 from ragitup.knowledge import routes as knowledge
 from ragitup.knowledge.service import Tools, process_document
 from ragitup.knowledge.store import set_status
@@ -135,6 +136,7 @@ def create_app(
     app.include_router(tracing.router)
     app.include_router(websearch.router)
     app.include_router(knowledge.router)
+    app.include_router(labels.router)
     app.include_router(sources.router)
     app.include_router(assistants.router)
     app.include_router(testing.router)

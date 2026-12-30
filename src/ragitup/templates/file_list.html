@@ -15,6 +15,7 @@
         {% if not base %}<p class="soft">In <a href="/knowledge/{{ document.knowledge_base_id }}">{{ document.knowledge_base_name }}</a></p>{% endif %}
         {% if document.error %}<p class="{{ 'problem' if document.status == 'failed' else 'soft' }}">{{ document.error }}</p>
         {% elif document.chunks %}<p class="soft">{{ document.chunks }} {{ "passage" if document.chunks == 1 else "passages" }}</p>{% endif %}
+        {% if document.labels %}<p class="tags">{% for label in document.labels %}<span>{{ label }}</span> {% endfor %}</p>{% endif %}
       </div>
       {% if document.outdated %}<span class="state soft">{{ "Changed, not processed yet" if document.chunks else "Not processed yet" }}</span>
       <form method="post" action="/documents/{{ document.id }}/process"><button class="quiet small">Process</button></form>

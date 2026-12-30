@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "label_field.html" import label_field %}
 {% block title %}{{ document.name }}{% endblock %}
 {% block above %}<p class="above"><a href="/knowledge/{{ document.knowledge_base_id }}">{{ document.knowledge_base_name }}</a></p>{% endblock %}
 {% block content %}
@@ -77,6 +78,19 @@
 </form>
 {% if document.source_id %}
 <p>This {{ 'page' if document.kind == 'txt' else 'file' }} comes from a <a href="/sources/{{ document.source_id }}">data source</a>. {% if document.url %}<a href="{{ document.url }}" target="_blank" rel="noreferrer">Open the original</a>{% endif %}</p>
+{% endif %}
+{% if labels %}
+<section>
+  <h2>Labels</h2>
+  <form method="post" action="/documents/{{ document.id }}/labels" class="stack">
+    {% for label in labels %}
+    {% set known = values.get(label.id) %}
+    {% set shown = entered["label-%s" % label.id] if entered else known.value if known else "" %}
+    {% call label_field(label, shown, "None") %}{% if known and known.written %}<small>Written by the answer model.</small>{% endif %}{% endcall %}
+    {% endfor %}
+    <button class="quiet">Save labels</button>
+  </form>
+</section>
 {% endif %}
 <section>
   <h2>This file</h2>

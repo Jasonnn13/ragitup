@@ -1,7 +1,19 @@
+{% from "label_field.html" import label_field %}
 {% if documents %}
 <div class="chosen">
   <label class="check" id="choose-all" hidden><input type="checkbox"> Choose all on this page</label>
   <form method="post" id="chosen" action="/knowledge/{{ base.id }}/chosen?page={{ page }}{% if wanted.query %}&amp;{{ wanted.query }}{% endif %}">
+    {# First, so that Enter in one of its fields saves the labels. #}
+    {% if labels %}
+    <details>
+      <summary>Set labels</summary>
+      <div class="stack">
+        {% for label in labels %}{{ label_field(label, "", "Leave as it is") }}{% endfor %}
+        <small>What you leave empty stays as it is.</small>
+        <button name="action" value="label">Save labels</button>
+      </div>
+    </details>
+    {% endif %}
     <div class="actions">
       <button class="quiet small" name="action" value="disable">Turn off</button>
       <button class="quiet small" name="action" value="enable">Turn on</button>

@@ -12,9 +12,9 @@ from ragitup.accounts.routes import SignedIn, require_account
 from ragitup.db import Connection, Row
 from ragitup.files import FilesUnavailable
 from ragitup.forms import FormError
-from ragitup.knowledge import listing, parsing, service, store
+from ragitup.knowledge import label_store, labels, listing, parsing, service, store
 from ragitup.knowledge.enriching import writes_extras
-from ragitup.knowledge.listing import SORTS, STATUSES, Filter, list_files
+from ragitup.knowledge.listing import SORTS, STATUSES, Filter, label_choices, list_files
 from ragitup.knowledge.service import Tools
 from ragitup.knowledge.store import Extras
 from ragitup.providers import service as providers
@@ -49,13 +49,16 @@ def get_tools(request: Request) -> Tools:
     return tools
 
 
-def get_filter(q: str = "", status: str = "", sort: str = "", base: str = "") -> Filter:
+def get_filter(
+    q: str = "", status: str = "", sort: str = "", base: str = "", label: str = ""
+) -> Filter:
     """Read the choices above a list of files. An address may have been changed by hand."""
     return Filter(
         q=q.strip()[:255],
         status=status if status in STATUSES else "",
         sort=sort if sort in SORTS else "new",
         base=int(base) if base.isascii() and base.isdigit() and len(base) < 19 else 0,
+        label=label if "=" in label else "",
     )
 
 
@@ -129,6 +132,7 @@ def show_all_files(request: Request, db: Db, wanted: Wanted, page: PageNumber) -
     context = {
         **_file_list(request, db, wanted, page),
         "bases": store.list_knowledge_bases(db, request.state.account["id"]),
+        "choices": label_choices(db, request.state.account["id"]),
         "section": "/knowledge",
     }
     return templates.TemplateResponse(request, "all_files.html", context)
@@ -178,6 +182,13 @@ def change_chosen_files(
         elif action == "process":
             service.process_again(db, chosen)
             request.app.state.worker.wake()
+        elif action == "label":
+            values = labels.read_values(label_store.list_labels(db, base["id"]), form)
+            # What is left empty stays as it is.
+            values = {label_id: value for label_id, value in values.items() if value}
+            if not values:
+                raise FormError("Fill in at least one label.")
+            label_store.set_values(db, chosen, values)
         elif action == "delete":
             service.delete_documents(db, tools, base["embedding_model"], chosen)
         else:
@@ -375,6 +386,16 @@ def rename_document(request: Request, db: Db, document: Document, name: Text = "
     return _go(f"/documents/{document['id']}")
 
 
+@router.post("/documents/{document_id}/labels")
+def save_labels(request: Request, db: Db, document: Document, form: Fields) -> Response:
+    try:
+        known = label_store.list_labels(db, document["knowledge_base_id"])
+        labels.change_values(db, document["id"], labels.read_values(known, form))
+    except FormError as error:
+        return _document_page(request, db, document, error=str(error), entered=form)
+    return _go(f"/documents/{document['id']}")
+
+
 @router.post("/documents/{document_id}/state")
 def switch_document(db: Db, document: Document, action: Text = "") -> Response:
     if action not in {"enable", "disable"}:
@@ -516,6 +537,8 @@ def _files_page(
     context = {
         **_file_list(request, db, wanted, page, base),
         "problems": problems or [],
+        "choices": label_choices(db, request.state.account["id"], base["id"]),
+        "labels": label_store.list_labels(db, base["id"]),
         "assistants": store.list_users(db, base, request.state.account["id"]),
         "parsers": service.PARSERS,
         "search_model": model_label(db, base["embedding_model"]),
@@ -573,6 +596,8 @@ def _document_page(
     context |= {
         "document": document,
         "writes": writes_extras(document),
+        "labels": label_store.list_labels(db, document["knowledge_base_id"]),
+        "values": label_store.list_values(db, document["id"]),
         "chunks": chunks,
         "total": total,
         "q": q.strip(),

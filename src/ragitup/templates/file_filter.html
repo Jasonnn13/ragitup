@@ -17,6 +17,24 @@
       {% for value, label in statuses.items() %}<option value="{{ value }}" {% if value == wanted.status %}selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>
   </label>
+  {% if choices %}
+  <label>Label
+    <select name="label">
+      <option value="">All</option>
+      {% set found = namespace(any=not wanted.label) %}
+      {% for name, values in choices.items() %}
+      <optgroup label="{{ name }}">
+        {% for value in values + [""] %}
+        {% set choice = name ~ "=" ~ value %}
+        {% if choice == wanted.label %}{% set found.any = true %}{% endif %}
+        <option value="{{ choice }}" {% if choice == wanted.label %}selected{% endif %}>{{ name ~ ": " ~ value if value else "Without " ~ name }}</option>
+        {% endfor %}
+      </optgroup>
+      {% endfor %}
+      {% if not found.any %}<option value="{{ wanted.label }}" selected>{{ wanted.label.replace("=", ": ", 1) }}</option>{% endif %}
+    </select>
+  </label>
+  {% endif %}
   <label>Order
     <select name="sort">
       {% for value, label in sorts.items() %}<option value="{{ value }}" {% if value == wanted.sort %}selected{% endif %}>{{ label }}</option>{% endfor %}

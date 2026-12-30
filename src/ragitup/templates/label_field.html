@@ -1,0 +1,15 @@
+{% macro label_field(label, value, empty) %}
+<label>{{ label.name }}
+  {% if label.kind == "choice" %}
+  <select name="label-{{ label.id }}">
+    <option value="">{{ empty }}</option>
+    {% for option in label.options.splitlines() %}<option {% if option == value %}selected{% endif %}>{{ option }}</option>{% endfor %}
+  </select>
+  {% elif label.kind == "date" %}
+  <input type="date" name="label-{{ label.id }}" value="{{ value }}">
+  {% else %}
+  <input name="label-{{ label.id }}" value="{{ value }}" maxlength="200" {% if label.kind == "number" %}inputmode="decimal"{% endif %}>
+  {% endif %}
+  {{ caller() if caller }}
+</label>
+{% endmacro %}

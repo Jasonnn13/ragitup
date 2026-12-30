@@ -56,6 +56,7 @@
       <label class="check"><input type="checkbox" name="knowledge" value="{{ base.id }}" {% if chosen is none or base.id in chosen %}checked{% endif %}> {{ base.name }}</label>
       {% endfor %}
     </fieldset>
+    {% include "filter_fields.html" %}
     <details {% if error %}open{% endif %}>
       <summary>Advanced</summary>
       <div class="stack">

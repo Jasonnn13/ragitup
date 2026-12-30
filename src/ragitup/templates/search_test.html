@@ -27,6 +27,7 @@
   </div>
   <aside class="margin">
     <p>See which passages an assistant would get for a question. Settings here are only for this test.</p>
+    {% include "filter_fields.html" %}
     <details {% if error %}open{% endif %}>
       <summary>Advanced</summary>
       <div class="stack">

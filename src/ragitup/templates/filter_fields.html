@@ -1,0 +1,23 @@
+{% if filter_labels or filter_used %}
+<details {% if filter_used %}open{% endif %}>
+  <summary>Only files with certain labels</summary>
+  <div class="stack">
+    {% for label, test, value in filter_rows %}
+    <div class="condition" role="group" aria-label="Condition {{ loop.index }}">
+      <select name="filter_label" aria-label="Label">
+        <option value="">Label</option>
+        {% for name in filter_labels %}<option {% if name | lower == label | lower %}selected{% endif %}>{{ name }}</option>{% endfor %}
+        {% if label and label | lower not in filter_labels | map("lower") %}<option selected>{{ label }}</option>{% endif %}
+      </select>
+      <select name="filter_test" aria-label="Comparison">
+        {% for key, name in filter_tests.items() %}<option value="{{ key }}" {% if key == test %}selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select>
+      <input name="filter_value" value="{{ value }}" maxlength="200" list="filter-values" aria-label="Value" placeholder="Value">
+    </div>
+    {% endfor %}
+    <datalist id="filter-values"><option>today</option>{% for value in filter_values %}<option>{{ value }}</option>{% endfor %}</datalist>
+    <small>A file must meet every condition. With “is” twice for the same label, one of the two is enough. For a date, enter it like 2026-12-31, or “today” for the day of the question.</small>
+    <label class="check"><input type="checkbox" name="filter_missing" {% if filter_missing %}checked{% endif %}> <span>Also use files whose label is empty</span></label>
+  </div>
+</details>
+{% endif %}

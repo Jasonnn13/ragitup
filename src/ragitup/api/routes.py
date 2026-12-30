@@ -27,6 +27,7 @@ from ragitup.knowledge.routes import ToolsDep
 from ragitup.providers import service as providers
 from ragitup.providers.client import ProviderError
 from ragitup.providers.store import get_default_models
+from ragitup.retrieval.filters import check_filter, read_filter
 from ragitup.retrieval.index import IndexUnavailable
 from ragitup.retrieval.search import search, search_settings
 from ragitup.web import Db
@@ -47,6 +48,9 @@ class SearchRequest(BaseModel):
     candidates: int = 64
     top_n: int = 8
     rerank: bool = True
+    # Conditions for the labels of files, like "Department = HR".
+    filter: list[str] = []
+    filter_missing: bool = False
 
 
 def get_key(request: Request, db: Db) -> Row:
@@ -157,7 +161,9 @@ def find_passages(db: Db, tools: ToolsDep, base: Base, body: SearchRequest) -> d
         str(body.candidates),
         str(body.top_n),
         ranking_model,
+        read_filter(body.filter, body.filter_missing),
     )
+    check_filter(db, [base["id"]], settings.files)
     models = providers.open_saved(db, tools.vault, tools.http)
     found = search(db, tools.index, models, [base["id"]], question, settings)
     return {

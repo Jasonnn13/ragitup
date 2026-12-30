@@ -182,6 +182,8 @@ button.small, .button.small, .margin button { padding: .3rem .75rem; }
 .tags span { padding: .05rem .6rem; border: 1px solid var(--line); border-radius: 99px; font-size: .85rem; overflow-wrap: anywhere; }
 .new-label:not(:has([value="choice"]:checked)) .options { display: none; }
 .filter { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); align-items: end; gap: .9rem; margin-bottom: 1.5rem; }
+.condition { display: flex; flex-wrap: wrap; gap: .4rem; }
+.condition > * { flex: 1 1 8rem; width: 8rem; }
 .filter input, .filter select { height: 2.95rem; }
 
 .message { padding: .8rem 1.1rem; border-radius: 8px; background: var(--tint); overflow-wrap: anywhere; }

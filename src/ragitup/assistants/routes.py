@@ -13,6 +13,7 @@ from ragitup.assistants.service import AssistantForm
 from ragitup.assistants.streaming import answer_lines
 from ragitup.db import Connection, Row, generation
 from ragitup.forms import FormError
+from ragitup.knowledge.filter_form import FilterForm, filter_context
 from ragitup.knowledge.routes import ToolsDep
 from ragitup.knowledge.service import Tools
 from ragitup.knowledge.store import list_knowledge_bases
@@ -223,7 +224,12 @@ def show_settings(
     request: Request, db: Db, tools: ToolsDep, assistant: Assistant, saved: bool = False
 ) -> Response:
     form = service.form_of(db, assistant)
-    return _settings_page(request, db, tools, form, assistant=assistant, saved=saved)
+    context = {
+        "assistant": assistant,
+        "saved": saved,
+        "filter_problem": service.filter_problem(db, assistant),
+    }
+    return _settings_page(request, db, tools, form, **context)
 
 
 @router.post("/{assistant_id}/settings")
@@ -308,6 +314,8 @@ def _settings_page(
     request: Request, db: Connection, tools: Tools, form: AssistantForm, **context: Any
 ) -> Response:
     defaults = get_default_models(db)
+    files = FilterForm(form.filter_label, form.filter_test, form.filter_value, form.filter_missing)
+    context |= filter_context(db, request.state.account["id"], files)
     context |= {
         "form": form,
         "bases": list_knowledge_bases(db, request.state.account["id"]),

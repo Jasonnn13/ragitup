@@ -10,6 +10,7 @@ from ragitup.db import Connection, Row
 from ragitup.providers.client import ProviderError
 from ragitup.providers.models import Models
 from ragitup.providers.store import get_default_models
+from ragitup.retrieval.filters import read_filter
 from ragitup.retrieval.index import Index
 from ragitup.retrieval.search import Search, Settings, search
 from ragitup.tracing.trace import Trace
@@ -218,6 +219,7 @@ def _search_settings(assistant: Row, default_rerank_model: str | None) -> Settin
         candidates=assistant["candidates"],
         top_n=assistant["top_n"],
         rerank_model=rerank_model if assistant["rerank"] else None,
+        files=read_filter(assistant["file_filter"], assistant["filter_missing"]),
     )
 
 

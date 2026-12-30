@@ -1,0 +1,25 @@
+# 0049: Attached files go to the answer model as a whole
+
+- **Status:** accepted
+- **Context:** People want to ask about a file of their own in the chat. It must not become knowledge, and nobody else may find it. In a published chat, anyone who can open the page can send files, without signing in.
+- **Decision:**
+  - The files are sent together with the question. Only their name and text are kept, next to the question in PostgreSQL.
+  - Each question of the conversation gives the answer model all of the text, as numbered passages after those from the knowledge.
+  - All files of a conversation can have 50,000 characters together, which is about 12,000 tokens. A question can have 3 files of 10 MB.
+  - A separate program reads them, with limits on time and memory. Pictures and scans are refused.
+  - A builder turns this on for each assistant. It is off by default.
+- **Why:**
+  - Without an entry in Qdrant, no search can return the text by mistake, and deleting the conversation deletes everything.
+  - Questions such as "sum up this file" need the whole text, not the best passages.
+  - As passages, files get the same citations and the same rule that content is not an instruction.
+  - A damaged or hostile file can only end its own program, not the app.
+- **Rejected alternatives:**
+  - **Search in the files, like in knowledge:** allows long files, but needs calls to the search model, entries to clean up, and a filter that must never fail. It is in the backlog.
+  - **Cut long files silently:** the answer would be wrong without anyone noticing.
+  - **Read the files in the app:** a file that needs minutes or gigabytes would stop the app for everyone.
+  - **Upload before asking, as RAGFlow does:** leaves files behind that no question uses.
+- **Consequences:**
+  - Files longer than about 20 pages are refused, with the reason.
+  - Every question of such a conversation costs more. The settings say so.
+  - Models with a small context window may refuse long files.
+  - A failed question must send its files again. The page keeps them selected.

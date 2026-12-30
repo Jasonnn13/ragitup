@@ -50,6 +50,11 @@ class LayoutError(Exception):
     """The file could not be read this way. The message is shown to the person who uploaded it."""
 
 
+def safe_variables() -> dict[str, str]:
+    """Return the environment for a program that reads files from anywhere."""
+    return {name: value for name, value in os.environ.items() if name in _VARIABLES}
+
+
 def read_layout(path: Path, first: int, last: int) -> list[dict[str, Any]]:
     """Return the paragraphs, headings and table rows of some pages in reading order."""
     job = {"ranges": [(first, last)], "scans": False, "picture": False}
@@ -95,7 +100,7 @@ def _run(path: Path, job: dict[str, Any], seconds: float) -> list[dict[str, Any]
         result = Path(folder) / "blocks.json"
         done = subprocess.run(  # noqa: S603
             [sys.executable, "-m", __name__, str(path), str(result)],
-            env={name: value for name, value in os.environ.items() if name in _VARIABLES},
+            env=safe_variables(),
             input=json.dumps(job).encode(),
             capture_output=True,
             timeout=min(START_SECONDS + seconds, MAX_SECONDS),

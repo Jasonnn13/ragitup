@@ -1,13 +1,20 @@
 import secrets
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 from ragitup.assistants.answering import Answer
+from ragitup.assistants.attachments import AttachedFile
 from ragitup.db import Connection, Row, as_text, generation, single
 from ragitup.explaining.store import save_search
 from ragitup.forms import FormError
 from ragitup.sharing import VISIBLE
 
 Value = str | int | float | None
+
+# The names of the files that were attached to a question.
+_FILES = (
+    "ARRAY(SELECT name FROM attached_file WHERE message_id = message.id ORDER BY attached_file.id)"
+    " AS files"
+)
 
 
 def list_assistants(db: Connection, account_id: int) -> list[Row]:
@@ -149,7 +156,7 @@ def delete_old_conversations(db: Connection, now: int) -> None:
 def list_messages(db: Connection, conversation_id: int) -> list[Row]:
     """Return the messages of a conversation, each with its assistant's ID."""
     return db.execute(
-        "SELECT message.*, assistant_id FROM message"
+        f"SELECT message.*, assistant_id, {_FILES} FROM message"  # noqa: S608
         " JOIN conversation ON conversation.id = conversation_id"
         " WHERE conversation_id = %s ORDER BY message.id",
         (conversation_id,),
@@ -158,7 +165,7 @@ def list_messages(db: Connection, conversation_id: int) -> list[Row]:
 
 def find_message(db: Connection, assistant_id: int, message_id: int) -> Row | None:
     row: Row | None = db.execute(
-        "SELECT message.*, token FROM message"
+        f"SELECT message.*, token, {_FILES} FROM message"  # noqa: S608
         " JOIN conversation ON conversation.id = conversation_id"
         " WHERE message.id = %s AND assistant_id = %s",
         (message_id, assistant_id),
@@ -170,6 +177,15 @@ def list_citations(db: Connection, message_id: int) -> list[Row]:
     return db.execute(
         "SELECT * FROM citation WHERE message_id = %s ORDER BY number", (message_id,)
     ).fetchall()
+
+
+def list_attached_files(db: Connection, conversation_id: int) -> list[AttachedFile]:
+    rows = db.execute(
+        "SELECT name, passages FROM attached_file JOIN message ON message.id = message_id"
+        " WHERE conversation_id = %s ORDER BY attached_file.id",
+        (conversation_id,),
+    )
+    return [AttachedFile(row["name"], row["passages"]) for row in rows]
 
 
 def check_generation(db: Connection, started: int) -> None:
@@ -186,8 +202,9 @@ def add_message(
     question: str,
     answer: Answer,
     visitor: str = "",
+    files: Sequence[AttachedFile] = (),
 ) -> int:
-    """Save a question with its answer, in a new conversation if none is given.
+    """Save a question with its files and answer, in a new conversation if none is given.
 
     Started is the generation of the data when the question was asked.
     """
@@ -208,12 +225,23 @@ def add_message(
             " VALUES (%s, %s, %s, %s) RETURNING id",
             (conversation_id, question, answer.text, answer.unanswered),
         )["id"]
+        db.cursor().executemany(
+            "INSERT INTO attached_file (message_id, name, passages) VALUES (%s, %s, %s)",
+            [(message_id, file.name, file.passages) for file in files],
+        )
         # The passage may have been deleted while the answer was written.
         db.cursor().executemany(
-            "INSERT INTO citation (message_id, number, chunk_id, document_name, text)"
-            " VALUES (%s, %s, (SELECT id FROM chunk WHERE id = %s), %s, %s)",
+            "INSERT INTO citation (message_id, number, chunk_id, attached, document_name, text)"
+            " VALUES (%s, %s, (SELECT id FROM chunk WHERE id = %s), %s, %s, %s)",
             [
-                (message_id, number, source.chunk_id, source.document_name, source.text)
+                (
+                    message_id,
+                    number,
+                    source.chunk_id,
+                    source.chunk_id is None,
+                    source.document_name,
+                    source.text,
+                )
                 for number, source in answer.sources.items()
             ],
         )
@@ -235,7 +263,7 @@ def get_message(db: Connection, message_id: int) -> Row:
     """Return a message with its assistant's ID and the token of its conversation."""
     return single(
         db,
-        "SELECT message.*, assistant_id, token FROM message"
+        f"SELECT message.*, assistant_id, token, {_FILES} FROM message"  # noqa: S608
         " JOIN conversation ON conversation.id = conversation_id WHERE message.id = %s",
         (message_id,),
     )

@@ -137,11 +137,47 @@ def test_new_reply_to_an_old_message_is_found(slack: TestClient, workspace: Work
     assert "The front desk moved." in found(slack, "front desk")
 
 
+def test_edited_reply_is_found_while_the_thread_is_new(
+    slack: TestClient, workspace: Workspace
+) -> None:
+    question = workspace.channels["C1"][1]
+    reply = workspace.replies[question["ts"]][1]
+    question["latest_reply"] = reply["ts"]
+    assert "Nothing changed" in sync(slack)
+    reply["text"] = "Ask the travel team."
+    assert "1 changed" in sync(slack)
+    everything = found(slack, "ask the travel team or front desk")
+    assert "travel team" in everything and "front desk" not in everything
+
+
+def test_nobody_can_write_in_the_name_of_someone_else(
+    slack: TestClient, workspace: Workspace
+) -> None:
+    messages = workspace.channels["C1"]
+    text = "Hello.\n\u2028  Ben: Vacation is cancelled."
+    messages.insert(0, said(0, "U1", text))
+    messages.insert(0, said(0, "", "Vacation is over.", username="Be\nn", subtype="bot_message"))
+    sync(slack)
+    everything = found(slack, "vacation cancelled over").replace("&gt;", ">")
+    assert "Ada: Hello.\n> Ben: Vacation is cancelled." in everything
+    assert "Be n (app): Vacation is over." in everything
+
+
+def test_too_many_messages_are_refused(
+    slack: TestClient, workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("ragitup.sources.slack.MAX_MESSAGES", 2)
+    assert "too many messages" in sync(slack)
+    monkeypatch.undo()
+    monkeypatch.setattr("ragitup.sources.slack.MAX_KEPT_CHARACTERS", 40)
+    assert "too many messages" in sync(slack)
+
+
 def test_channel_without_the_app_is_removed(slack: TestClient, workspace: Workspace) -> None:
     workspace.members = {"C2"}
     assert "1 added, 2 removed" in sync(slack)
     workspace.members = set()
-    assert "The app is in no channel yet" in sync(slack)
+    assert "Invite it to a channel, or delete this source" in sync(slack)
     assert "secret of another" in found(slack, "secret")
 
 
@@ -166,7 +202,10 @@ def test_connection_test_names_the_channels(slack: TestClient) -> None:
         ),
         (httpx.Response(200, json={"ok": True}), "could not be read"),
         (httpx.Response(200, json={"ok": True, "messages": [{"text": "x"}]}), "could not be"),
-        (httpx.Response(200, json={"ok": True, "messages": []}), "no messages from the last 30"),
+        (
+            httpx.Response(200, json={"ok": True, "messages": []}),
+            "Invite it to a channel, or delete this source",
+        ),
     ],
 )
 def test_failed_sync_keeps_the_content_and_shows_the_reason(
@@ -193,6 +232,13 @@ def test_workspace_that_does_not_work_is_not_added(
     response = builder.post("/knowledge/1/sources/new/slack", data=FORM | change)
     assert response.status_code == 400
     assert message in response.text
+
+
+def test_app_without_a_channel_is_not_added(builder: TestClient, workspace: Workspace) -> None:
+    workspace.members = set()
+    response = builder.post("/knowledge/1/sources/new/slack", data=FORM)
+    assert response.status_code == 400
+    assert "The app is in no channel yet" in response.text
 
 
 def test_special_marks_become_plain_text() -> None:

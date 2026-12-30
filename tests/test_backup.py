@@ -23,7 +23,8 @@ from ragitup.backup.database import save_tables
 from ragitup.config import Config
 from ragitup.db import Connection, Database, migrate, newest_version, open_database, single
 from ragitup.main import create_app
-from ragitup.publishing.discord_bot import AnswerFunction
+from ragitup.publishing.bots import AnswerFunction
+from ragitup.publishing.chat_apps import CHAT_APPS
 from ragitup.retrieval.index import Index
 from tests.conftest import (
     ADMIN,
@@ -68,6 +69,9 @@ class QuietBot:
         pass
 
 
+QUIET = {name: replace(app, create=QuietBot) for name, app in CHAT_APPS.items()}
+
+
 @pytest.fixture
 def install(
     config: Config, outside: Outside, qdrant: QdrantClient, postgres: Connection
@@ -96,7 +100,7 @@ def install(
                         qdrant.delete_collection(collection.name)
 
             stack.callback(clean)
-            app = create_app(own, httpx.MockTransport(outside), Index(qdrant, name), QuietBot)
+            app = create_app(own, httpx.MockTransport(outside), Index(qdrant, name), QUIET)
             client = stack.enter_context(TestClient(app, follow_redirects=False))
             assert client.post("/setup", data=OTHER_ADMIN).status_code == 303
             return client, own
@@ -441,7 +445,7 @@ def test_discord_does_not_continue_a_conversation_from_before_a_restore(
 ) -> None:
     client, own = full
     content = backup(client)
-    bot = client.app.state.bots._bots[1]  # type: ignore[attr-defined]
+    bot = client.app.state.bots._bots["discord", 1]  # type: ignore[attr-defined]
     _, conversation = bot.answer(1, None, "How many vacation days?")
     assert bot.answer(1, conversation, "A year?")[1] == conversation
     assert restore(client, content).status_code == 200

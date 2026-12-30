@@ -143,9 +143,9 @@ def change_bot(
         raise HTTPException(400)
     try:
         if action == "remove":
-            store.delete_bot(db, assistant["id"])
+            store.delete_bot(db, "discord", assistant["id"])
         else:
-            service.save_bot(db, request.app.state.vault, assistant["id"], token)
+            service.save_bot(db, request.app.state.vault, "discord", assistant["id"], token)
     except FormError as error:
         return _publish_page(request, db, assistant, bot_error=str(error))
     request.app.state.bots.refresh()
@@ -225,8 +225,10 @@ def _publish_page(request: Request, db: Connection, assistant: Row, **context: A
         "link": f"{address}chat/{publication['public_id']}",
         "snippet": f'<script src="{address}embed/{publication["public_id"]}.js" defer></script>',
         "only_here": request.url.hostname in {"localhost", "127.0.0.1"},
-        "has_bot": any(bot["assistant_id"] == assistant["id"] for bot in store.list_bots(db)),
-        "bot_status": request.app.state.bots.status(assistant["id"]),
+        "has_bot": any(
+            bot["assistant_id"] == assistant["id"] for bot in store.list_bots(db, "discord")
+        ),
+        "bot_status": request.app.state.bots.status("discord", assistant["id"]),
     }
     status = 400 if failed else 200
     return templates.TemplateResponse(request, "publish.html", context, status_code=status)

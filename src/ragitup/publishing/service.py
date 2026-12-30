@@ -17,6 +17,8 @@ from ragitup.forms import FormError, whole_number
 from ragitup.knowledge.service import Tools
 from ragitup.providers.client import ProviderError
 from ragitup.publishing import store
+from ragitup.publishing.bots import Conversation, Key, Reply
+from ragitup.publishing.chat_apps import CHAT_APPS
 from ragitup.retrieval.index import IndexUnavailable
 
 logger = logging.getLogger(__name__)
@@ -119,14 +121,15 @@ def ask(
     yield from assistants.ask(db, tools, started, assistant, channel, conversation_id, question)
 
 
-def answer_in_discord(
+def answer_in_chat_app(
     database: Database,
     tools: Tools,
     limit: RequestLimit,
+    channel: str,
     assistant_id: int,
-    conversation: tuple[int, int] | None,
+    conversation: Conversation | None,
     question: str,
-) -> tuple[str, tuple[int, int] | None] | None:
+) -> Reply | None:
     """Return the reply and its conversation, or None if the bot must stay silent."""
     try:
         with database.connection() as db:
@@ -135,7 +138,7 @@ def answer_in_discord(
                 conversation = None
             conversation_id = conversation[1] if conversation else None
             for item in ask(
-                db, tools, started, limit, assistant_id, "discord", conversation_id, question
+                db, tools, started, limit, assistant_id, channel, conversation_id, question
             ):
                 if not isinstance(item, str):
                     return _with_sources(db, item), (started, item["conversation_id"])
@@ -144,7 +147,7 @@ def answer_in_discord(
     except FormError as error:
         return str(error), conversation
     except (ProviderError, IndexUnavailable) as error:
-        logger.warning("A question from Discord could not be answered: %s", error.args[0])
+        logger.warning("A question from %s could not be answered: %s", channel, error.args[0])
     except psycopg.OperationalError:
         logger.exception("The database could not be used")
     return NOT_AVAILABLE, conversation
@@ -156,30 +159,36 @@ def _with_sources(db: Connection, message: Row) -> str:
     return f"{message['answer']}\n\nSources: {names}" if names else str(message["answer"])
 
 
-def save_bot(db: Connection, vault: Vault, assistant_id: int, token: str) -> None:
+def save_bot(db: Connection, vault: Vault, channel: str, assistant_id: int, token: str) -> None:
     token = token.strip()
-    if not re.fullmatch(r"[!-~]{20,200}", token):
-        raise FormError("Enter the bot token exactly as Discord shows it, without spaces.")
-    others = {bot["assistant_id"]: _token(vault, bot) for bot in store.list_bots(db)}
+    app = CHAT_APPS[channel]
+    if not app.token.fullmatch(token):
+        raise FormError(f"Enter the bot token exactly as {app.name} shows it, without spaces.")
+    others = {
+        bot["assistant_id"]: _token(vault, channel, bot) for bot in store.list_bots(db, channel)
+    }
     if any(used == token for other, used in others.items() if other != assistant_id):
-        raise FormError("Another assistant already uses this bot. Create a second bot in Discord.")
-    store.save_bot(db, assistant_id, vault.encrypt(token))
+        raise FormError(
+            f"Another assistant already uses this bot. Create a second bot in {app.name}."
+        )
+    store.save_bot(db, channel, assistant_id, vault.encrypt(token))
 
 
-def wanted_bots(database: Database, vault: Vault) -> dict[int, str]:
-    """Return the token of each bot that should be connected, by assistant."""
+def wanted_bots(database: Database, vault: Vault) -> dict[Key, str]:
+    """Return the token of each bot that should be connected."""
     with database.connection() as db:
         bots = {
-            bot["assistant_id"]: _token(vault, bot)
-            for bot in store.list_bots(db)
+            (channel, bot["assistant_id"]): _token(vault, channel, bot)
+            for channel in CHAT_APPS
+            for bot in store.list_bots(db, channel)
             if bot["published"]
         }
-    return {assistant_id: token for assistant_id, token in bots.items() if token}
+    return {key: token for key, token in bots.items() if token}
 
 
-def _token(vault: Vault, bot: Row) -> str | None:
+def _token(vault: Vault, channel: str, bot: Row) -> str | None:
     try:
         return vault.decrypt(bot["token_encrypted"])
     except DecryptError:
-        logger.warning("The Discord token of assistant %s cannot be read", bot["assistant_id"])
+        logger.warning("The %s token of assistant %s cannot be read", channel, bot["assistant_id"])
         return None

@@ -3,6 +3,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -14,8 +15,16 @@ from fastapi.testclient import TestClient
 
 from ragitup.config import Config
 from ragitup.main import create_app
-from ragitup.publishing import discord_bot
-from ragitup.publishing.discord_bot import AnswerFunction, Bot, Bots, Conversation, split_message
+from ragitup.publishing import bots
+from ragitup.publishing.bots import (
+    AnswerFunction,
+    Bots,
+    Conversation,
+    TokenRejected,
+    split_message,
+)
+from ragitup.publishing.chat_apps import CHAT_APPS
+from ragitup.publishing.discord_bot import Bot
 from ragitup.retrieval.index import Index
 from tests.conftest import ADMIN, CONNECTION, DEFAULTS, FORM, LEAVE, Outside, stored_data, upload
 
@@ -49,6 +58,9 @@ class FakeBot:
             FakeBot.running.remove(self)
 
 
+APPS = {"discord": replace(CHAT_APPS["discord"], create=FakeBot)}
+
+
 def eventually(check: Callable[[], bool]) -> None:
     deadline = time.monotonic() + 5
     while not check():
@@ -66,7 +78,7 @@ def no_leftovers() -> Iterator[None]:
 @pytest.fixture
 def client(config: Config, outside: Outside, index: Index) -> Iterator[TestClient]:
     """A published assistant with the ID 1, whose bot connects to the stand-in."""
-    app = create_app(config, httpx.MockTransport(outside), index, FakeBot)
+    app = create_app(config, httpx.MockTransport(outside), index, APPS)
     with TestClient(app, follow_redirects=False) as client:
         client.post("/setup", data=ADMIN)
         client.post("/models/new/openrouter", data=CONNECTION)
@@ -163,7 +175,7 @@ def test_malformed_token_is_explained(client: TestClient, token: str) -> None:
 
 
 def test_rejected_token_is_explained(client: TestClient) -> None:
-    FakeBot.failures = [discord.LoginFailure("no")]
+    FakeBot.failures = [TokenRejected()]
     save_token(client)
     eventually(lambda: "did not accept the token" in client.get("/assistants/1/publish").text)
 
@@ -171,7 +183,7 @@ def test_rejected_token_is_explained(client: TestClient) -> None:
 def test_failed_connection_is_tried_again(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(discord_bot, "FIRST_RETRY", 0.3)
+    monkeypatch.setattr(bots, "FIRST_RETRY", 0.3)
     FakeBot.failures = [OSError("no network")]
     save_token(client)
     eventually(lambda: "cannot be reached" in client.get("/assistants/1/publish").text)
@@ -186,7 +198,7 @@ def test_bot_connects_again_after_a_restart_and_token_is_encrypted(
     eventually(lambda: tokens() == [TOKEN])
     assert TOKEN.encode() not in stored_data(config)
     FakeBot.running.clear()
-    app = create_app(config, httpx.MockTransport(outside), index, FakeBot)
+    app = create_app(config, httpx.MockTransport(outside), index, APPS)
     with TestClient(app):
         eventually(lambda: tokens() == [TOKEN])
 
@@ -267,15 +279,24 @@ def test_people_do_not_share_a_conversation(heard: Callable[..., Any]) -> None:
 
 def test_real_client_can_be_stopped_while_it_connects() -> None:
     async def run() -> str:
-        bots = Bots(wanted=lambda: {1: TOKEN}, answer=lambda *question: None)
-        await bots.start()
+        running = Bots(CHAT_APPS, lambda: {("discord", 1): TOKEN}, lambda *question: None)
+        await running.start()
         await asyncio.sleep(0)
-        status = bots.status(1)
-        await bots.stop()
-        assert bots.status(1) == "Not connected"
+        status = running.status("discord", 1)
+        await running.stop()
+        assert running.status("discord", 1) == "Not connected"
         return status
 
     assert asyncio.run(run()) == "Connecting"
+
+
+def test_token_that_discord_rejects_is_recognized(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def refuse(*args: Any, **options: Any) -> None:
+        raise discord.LoginFailure("no")
+
+    monkeypatch.setattr(discord.Client, "start", refuse)
+    with pytest.raises(TokenRejected):
+        asyncio.run(Bot(1, lambda *question: None).start(TOKEN))
 
 
 def test_long_messages_are_split_at_spaces() -> None:

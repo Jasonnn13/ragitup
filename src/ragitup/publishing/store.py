@@ -1,6 +1,8 @@
 import secrets
 from collections.abc import Mapping
 
+from psycopg.sql import SQL, Identifier
+
 from ragitup.db import Connection, Row, single
 
 
@@ -38,26 +40,32 @@ def set_published(db: Connection, assistant_id: int, published: bool) -> None:
         )
 
 
-def list_bots(db: Connection) -> list[Row]:
-    return db.execute(
-        "SELECT assistant_id, token_encrypted, published FROM discord_bot"
+def list_bots(db: Connection, channel: str) -> list[Row]:
+    query = SQL(
+        "SELECT assistant_id, token_encrypted, published FROM {}"
         " JOIN publication USING (assistant_id)"
-    ).fetchall()
+    )
+    return db.execute(query.format(_bots(channel))).fetchall()
 
 
-def save_bot(db: Connection, assistant_id: int, token_encrypted: bytes) -> None:
+def save_bot(db: Connection, channel: str, assistant_id: int, token_encrypted: bytes) -> None:
     with db.transaction():
         _set_up(db, assistant_id)
-        db.execute(
-            "INSERT INTO discord_bot (assistant_id, token_encrypted) VALUES (%s, %s)"
-            " ON CONFLICT (assistant_id) DO UPDATE SET token_encrypted = excluded.token_encrypted",
-            (assistant_id, token_encrypted),
+        query = SQL(
+            "INSERT INTO {} (assistant_id, token_encrypted) VALUES (%s, %s)"
+            " ON CONFLICT (assistant_id) DO UPDATE SET token_encrypted = excluded.token_encrypted"
         )
+        db.execute(query.format(_bots(channel)), (assistant_id, token_encrypted))
 
 
-def delete_bot(db: Connection, assistant_id: int) -> None:
+def delete_bot(db: Connection, channel: str, assistant_id: int) -> None:
+    query = SQL("DELETE FROM {} WHERE assistant_id = %s")
     with db.transaction():
-        db.execute("DELETE FROM discord_bot WHERE assistant_id = %s", (assistant_id,))
+        db.execute(query.format(_bots(channel)), (assistant_id,))
+
+
+def _bots(channel: str) -> Identifier:
+    return Identifier(f"{channel}_bot")
 
 
 def _set_up(db: Connection, assistant_id: int) -> None:

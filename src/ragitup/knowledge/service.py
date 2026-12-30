@@ -140,9 +140,10 @@ def save_settings(
     visible = store.list_knowledge_bases(db, account["id"])
     if name != base["name"] and is_taken(name, visible, base["id"]):
         raise FormError(NAME_TAKEN)
-    settings: dict[str, str | int] = {
+    settings: dict[str, str | int | None] = {
         "name": name,
-        "is_public": sharing == "public" if is_owner(base, account) else base["is_public"],
+        # None keeps what the owner chose, also if it changed just now.
+        "is_public": sharing == "public" if is_owner(base, account) else None,
         "avatar": valid_text("Picture", avatar, 16),
         "description": valid_text("Description", description, 500),
         "language": valid_languages(language, 1),

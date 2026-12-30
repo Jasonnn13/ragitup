@@ -122,6 +122,21 @@ def test_only_the_owner_makes_private_or_deletes(content: TestClient) -> None:
     assert ben.get("/assistants/1").status_code == 200
 
 
+def test_change_by_someone_else_leaves_it_as_private_as_it_is(
+    content: TestClient, db: Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    publish(content)
+    ben = join(content, "Ben")
+
+    def made_private_meanwhile(name: str) -> str:
+        db.execute("UPDATE knowledge_base SET is_public = FALSE")
+        return name
+
+    monkeypatch.setattr("ragitup.knowledge.service.valid_name", made_private_meanwhile)
+    ben.post("/knowledge/1/settings", data=SETTINGS)
+    assert not single(db, "SELECT is_public FROM knowledge_base")["is_public"]
+
+
 def test_public_assistant_uses_only_public_knowledge(content: TestClient) -> None:
     response = change(content, sharing="public")
     assert response.status_code == 400

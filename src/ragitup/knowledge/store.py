@@ -56,13 +56,13 @@ def add_knowledge_base(
 
 
 def update_knowledge_base(
-    db: Connection, knowledge_base_id: int, settings: dict[str, str | int]
+    db: Connection, knowledge_base_id: int, settings: dict[str, str | int | None]
 ) -> None:
     with db.transaction():
         db.execute(
             "UPDATE knowledge_base SET name = %(name)s, parser = %(parser)s,"
-            " is_public = %(is_public)s, avatar = %(avatar)s, description = %(description)s,"
-            " language = %(language)s,"
+            " is_public = coalesce(%(is_public)s, is_public), avatar = %(avatar)s,"
+            " description = %(description)s, language = %(language)s,"
             " chunk_size = %(chunk_size)s, overlap = %(overlap)s, delimiters = %(delimiters)s,"
             " pdf_reader = %(pdf_reader)s, read_scans = %(read_scans)s,"
             " heading_level = %(heading_level)s,"

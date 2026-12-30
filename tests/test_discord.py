@@ -96,7 +96,7 @@ def set_state(client: TestClient, action: str) -> None:
 
 def save_token(client: TestClient, token: str = TOKEN, assistant: int = 1) -> httpx2.Response:
     form = {"action": "connect", "token": token}
-    response = client.post(f"/assistants/{assistant}/publish/discord", data=form)
+    response = client.post(f"/assistants/{assistant}/publish/bots/discord", data=form)
     return response
 
 
@@ -147,7 +147,7 @@ def test_new_token_replaces_the_old_connection(client: TestClient) -> None:
     save_token(client)
     save_token(client, OTHER_TOKEN)
     eventually(lambda: tokens() == [OTHER_TOKEN])
-    client.post("/assistants/1/publish/discord", data={"action": "remove"})
+    client.post("/assistants/1/publish/bots/discord", data={"action": "remove"})
     assert tokens() == []
     assert "Bot token" in client.get("/assistants/1/publish").text
 

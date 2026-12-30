@@ -13,6 +13,7 @@ from ragitup.db import Connection, Row, generation
 from ragitup.forms import FormError
 from ragitup.knowledge.routes import ToolsDep
 from ragitup.publishing import service, store
+from ragitup.publishing.chat_apps import CHAT_APPS
 from ragitup.publishing.service import LookForm
 from ragitup.web import PACKAGE, Db, content_policy, templates
 
@@ -131,25 +132,28 @@ def change_state(
     return _go(assistant)
 
 
-@private.post("/publish/discord")
+@private.post("/publish/bots/{channel}")
 def change_bot(
     request: Request,
     db: Db,
     assistant: Assistant,
+    channel: str,
     action: Annotated[str, Form()] = "",
     token: Annotated[str, Form()] = "",
 ) -> Response:
+    if channel not in CHAT_APPS:
+        raise HTTPException(404)
     if action not in {"connect", "remove"}:
         raise HTTPException(400)
     try:
         if action == "remove":
-            store.delete_bot(db, "discord", assistant["id"])
+            store.delete_bot(db, channel, assistant["id"])
         else:
-            service.save_bot(db, request.app.state.vault, "discord", assistant["id"], token)
+            service.save_bot(db, request.app.state.vault, channel, assistant["id"], token)
     except FormError as error:
-        return _publish_page(request, db, assistant, bot_error=str(error))
+        return _publish_page(request, db, assistant, bot_errors={channel: str(error)})
     request.app.state.bots.refresh()
-    return _go(assistant, "#discord")
+    return _go(assistant, f"#{channel}")
 
 
 @private.get("/preview")
@@ -215,7 +219,7 @@ def _public_chat(
 def _publish_page(request: Request, db: Connection, assistant: Row, **context: Any) -> Response:
     publication = store.get_publication(db, assistant["id"])
     address = str(request.base_url)
-    failed = "look_error" in context or "bot_error" in context
+    failed = "look_error" in context or "bot_errors" in context
     context.setdefault("look", publication)
     context |= {
         "assistant": assistant,
@@ -225,10 +229,13 @@ def _publish_page(request: Request, db: Connection, assistant: Row, **context: A
         "link": f"{address}chat/{publication['public_id']}",
         "snippet": f'<script src="{address}embed/{publication["public_id"]}.js" defer></script>',
         "only_here": request.url.hostname in {"localhost", "127.0.0.1"},
-        "has_bot": any(
-            bot["assistant_id"] == assistant["id"] for bot in store.list_bots(db, "discord")
-        ),
-        "bot_status": request.app.state.bots.status("discord", assistant["id"]),
+        "chat_apps": CHAT_APPS,
+        # The status of each bot that the assistant has.
+        "bots": {
+            channel: request.app.state.bots.status(channel, assistant["id"])
+            for channel in CHAT_APPS
+            if any(bot["assistant_id"] == assistant["id"] for bot in store.list_bots(db, channel))
+        },
     }
     status = 400 if failed else 200
     return templates.TemplateResponse(request, "publish.html", context, status_code=status)

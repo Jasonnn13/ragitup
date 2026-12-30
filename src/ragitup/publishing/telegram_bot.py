@@ -1,0 +1,179 @@
+"""Connects assistants to Telegram. Only this module talks to Telegram."""
+
+import asyncio
+import logging
+import re
+from contextlib import suppress
+from typing import Any
+
+import httpx
+
+from ragitup.publishing import bots
+from ragitup.publishing.bots import AnswerFunction, Memory, TokenRejected, split_message
+
+logger = logging.getLogger(__name__)
+# It would log the address of every request, and Telegram wants the token in the address.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
+ADDRESS = "https://api.telegram.org"
+# Seconds that Telegram waits for a new message before it answers a request for messages.
+LONG_POLL = 50
+# Telegram shows that the bot is typing for 5 seconds.
+TYPING_SECONDS = 4
+SEND_ATTEMPTS = 3
+CONFLICT = 409
+
+
+class TelegramError(Exception):
+    """A request failed. The text is safe to log."""
+
+    def __init__(self, reason: str, status: int = 0, wait: float | None = None) -> None:
+        super().__init__(reason)
+        self.status = status
+        # Seconds after which Telegram accepts requests again.
+        self.wait = wait
+
+
+class Bot:
+    def __init__(
+        self,
+        assistant_id: int,
+        answer: AnswerFunction,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self.state_text = "Connecting"
+        self._assistant_id = assistant_id
+        self._answer = answer
+        self._memory = Memory()
+        self._http = httpx.AsyncClient(
+            transport=transport, timeout=httpx.Timeout(10, read=LONG_POLL + 15)
+        )
+        self._answering: set[asyncio.Task[None]] = set()
+
+    async def start(self, token: str) -> None:
+        """Answer messages until the bot is stopped."""
+        self._address = f"{ADDRESS}/bot{token}"
+        me = await self._call("getMe")
+        self._id = me["id"]
+        # Also the command of a group, such as /ask@helper_bot.
+        self._mention = re.compile(rf"(?<!\w)(/\w+)?@{re.escape(me['username'])}\b", re.IGNORECASE)
+        # Asks only for the newest message, which confirms all that came while the bot was off.
+        offset = -1
+        delay = bots.FIRST_RETRY
+        while True:
+            try:
+                updates = await self._call(
+                    "getUpdates",
+                    offset=offset,
+                    timeout=0 if offset < 0 else LONG_POLL,
+                    allowed_updates=["message"],
+                )
+            except TelegramError as error:
+                self.state_text = (
+                    "Another program uses this bot. Stop it, or create a bot only for RagItUp"
+                    if error.status == CONFLICT
+                    else "Connection lost. Trying again"
+                )
+                await asyncio.sleep(error.wait or delay)
+                delay = min(delay * 2, bots.LAST_RETRY)
+                continue
+            self.state_text = f"Connected as @{me['username']}"
+            delay = bots.FIRST_RETRY
+            if offset >= 0:
+                for update in updates:
+                    if "message" in update:
+                        self._start_answer(update["message"])
+            offset = max([0, offset, *(update["update_id"] + 1 for update in updates)])
+
+    async def close(self) -> None:
+        for task in self._answering:
+            task.cancel()
+        await asyncio.gather(*self._answering, return_exceptions=True)
+        await self._http.aclose()
+
+    def _start_answer(self, message: dict[str, Any]) -> None:
+        # Not awaited, so one slow answer does not hold up the next question.
+        task = asyncio.create_task(self._reply(message))
+        self._answering.add(task)
+        task.add_done_callback(self._answering.discard)
+
+    async def _reply(self, message: dict[str, Any]) -> None:
+        try:
+            await self._try_reply(message)
+        except TelegramError as error:
+            logger.warning("A reply could not be sent to Telegram: %s", error)
+        except Exception:
+            logger.exception("A message from Telegram could not be answered")
+
+    async def _try_reply(self, message: dict[str, Any]) -> None:
+        sender = message.get("from")
+        question = self._question(message)
+        if sender is None or sender["is_bot"] or question is None:
+            return
+        chat = message["chat"]["id"]
+        target = {"chat_id": chat}
+        if message.get("is_topic_message"):
+            target["message_thread_id"] = message["message_thread_id"]
+        conversation = self._memory.recall(chat, sender["id"])
+        typing = asyncio.create_task(self._show_typing(target))
+        try:
+            reply = await asyncio.to_thread(
+                self._answer, self._assistant_id, conversation, question
+            )
+        finally:
+            typing.cancel()
+        if reply is None:
+            return
+        text, conversation = reply
+        self._memory.keep(chat, sender["id"], conversation)
+        for part in split_message(text):
+            await self._send(target, message["message_id"], part)
+
+    def _question(self, message: dict[str, Any]) -> str | None:
+        """Return the text without mention and command, or None if it was not meant for the bot."""
+        text = message.get("text", "")
+        private = message["chat"]["type"] == "private"
+        replied_to = message.get("reply_to_message", {}).get("from", {}).get("id")
+        if not private and replied_to != self._id and not self._mention.search(text):
+            return None
+        text = self._mention.sub("", text).strip()
+        # Telegram sends /start when someone opens the bot.
+        return re.sub(r"^/\w+(?=\s|$)", "", text).strip()
+
+    async def _show_typing(self, target: dict[str, int]) -> None:
+        with suppress(TelegramError, TokenRejected):
+            while True:
+                await self._call("sendChatAction", **target, action="typing")
+                await asyncio.sleep(TYPING_SECONDS)
+
+    async def _send(self, target: dict[str, int], reply_to: int, text: str) -> None:
+        for attempt in range(1, SEND_ATTEMPTS + 1):
+            try:
+                await self._call(
+                    "sendMessage",
+                    **target,
+                    text=text,
+                    reply_parameters={"message_id": reply_to, "allow_sending_without_reply": True},
+                    # Otherwise Telegram opens the first link in the text.
+                    link_preview_options={"is_disabled": True},
+                )
+                return
+            except TelegramError as error:
+                if error.wait is None or attempt == SEND_ATTEMPTS:
+                    raise
+                await asyncio.sleep(error.wait)
+
+    async def _call(self, method: str, **values: Any) -> Any:
+        try:
+            response = await self._http.post(f"{self._address}/{method}", json=values)
+            body = response.json()
+        except (httpx.HTTPError, ValueError) as error:
+            # Without the cause, which could contain the address with the token.
+            raise TelegramError(f"{method} failed with {type(error).__name__}") from None
+        if response.status_code in {401, 404}:
+            raise TokenRejected
+        if not body.get("ok"):
+            wait = body.get("parameters", {}).get("retry_after")
+            reason = f"{method} failed: {body.get('description')}"
+            raise TelegramError(reason, response.status_code, wait)
+        return body["result"]

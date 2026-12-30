@@ -112,13 +112,18 @@ def ask(
     question: str,
 ) -> Iterator[str | Row]:
     """Answer a question from outside the dashboard, if the assistant is published."""
+    publication, assistant = _published(db, assistant_id)
+    if not limit.take(assistant_id, publication["hourly_limit"]):
+        raise FormError("Too many questions were asked. Try again later.")
+    yield from assistants.ask(db, tools, started, assistant, channel, conversation_id, question)
+
+
+def _published(db: Connection, assistant_id: int) -> tuple[Row, Row]:
     publication = store.get_publication(db, assistant_id)
     assistant = conversations.get_assistant(db, assistant_id)
     if assistant is None or not publication["published"]:
         raise Unpublished
-    if not limit.take(assistant_id, publication["hourly_limit"]):
-        raise FormError("Too many questions were asked. Try again later.")
-    yield from assistants.ask(db, tools, started, assistant, channel, conversation_id, question)
+    return publication, assistant
 
 
 def answer_in_chat_app(
@@ -133,6 +138,9 @@ def answer_in_chat_app(
     """Return the reply and its conversation, or None if the bot must stay silent."""
     try:
         with database.connection() as db:
+            if not question:
+                _, assistant = _published(db, assistant_id)
+                return assistant["greeting"] or "Ask me a question.", conversation
             started = generation(db)
             if conversation and conversation[0] != started:
                 conversation = None

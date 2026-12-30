@@ -133,7 +133,9 @@ def full(install: Install, outside: Outside) -> tuple[TestClient, Config]:
     add(client)
     run(client)
     client.post("/assistants/1/publish/state", data={"action": "publish"})
-    client.post("/assistants/1/publish/discord", data={"action": "connect", "token": "t" * 30})
+    for channel, token in (("discord", "t" * 30), ("telegram", "1:" + "t" * 30)):
+        form = {"action": "connect", "token": token}
+        client.post(f"/assistants/1/publish/bots/{channel}", data=form)
     return client, own
 
 
@@ -268,7 +270,7 @@ def test_restoring_an_own_backup_undoes_changes(full: tuple[TestClient, Config])
     made = QuietBot.made
     assert restore(client, content).status_code == 200
     # A bot that was connected before would mix up the conversations.
-    assert QuietBot.made == made + 1
+    assert QuietBot.made == made + len(QUIET)  # Each chat app connected again, once.
     after = rows(own)
     assert after | {"session": []} == before | {"session": []}
     client.post("/login", data=OTHER_ADMIN)
@@ -374,7 +376,8 @@ def test_changed_backup_cannot_send_a_key_elsewhere(full: tuple[TestClient, Conf
     assert "API keys and tokens were not restored" in restore(client, target.getvalue()).text
     after = rows(own)
     assert [row["api_key_encrypted"] for row in after["provider"]] == [b""]
-    assert [row["token_encrypted"] for row in after["discord_bot"]] == [b""]
+    for bots in ("discord_bot", "telegram_bot"):
+        assert [row["token_encrypted"] for row in after[bots]] == [b""]
     client.post("/login", data=OTHER_ADMIN)
     assert "Enter the API key again" in chat(client, "How many vacation days?")[-1]["error"]
 

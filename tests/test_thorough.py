@@ -13,6 +13,7 @@ from tests.conftest import FORM, Outside, chat_events, openrouter, upload, wait_
 from tests.test_assistants import change, chat, chat_requests
 from tests.test_explaining import explain, failed_step, why
 from tests.test_publishing import LOOK, public_id, set_state
+from tests.test_testing import TESTS, add, run, words
 from tests.test_web_search import KEY, LAW, searches
 from tests.test_web_search import PAGE as WEB_PAGE
 
@@ -351,3 +352,30 @@ def test_searches_are_read(reply: str, found: list[str]) -> None:
 )
 def test_filter_is_read(reply: str, kept: set[int]) -> None:
     assert read_filter(reply, 3) == kept
+
+
+def test_tests_can_get_thorough_answers(
+    thorough: TestClient, model: Model, outside: Outside
+) -> None:
+    model.plan = follows_the_name
+    model.answer = lambda sent: "CORRECT\nSame." if "<given_answer>" in sent else "Jonas Beck [2]."
+    add(thorough, question=QUESTION, expected="Jonas Beck", document_name="staff.txt")
+    assert "The right file was not found: staff.txt" in run(thorough)
+    page = run(thorough, thorough="1")
+    assert "with thorough answers" in page
+    assert "The right file was found: staff.txt" in page
+    assert "Thorough" in words(thorough.get(TESTS).text)
+    outside.requests.clear()
+    model.plan = lambda sent: f"Search: vacation days {len(sent)}"
+    allow(thorough, max_searches="3", filter_model="1:acme/chat", find_keywords="on")
+    shown = words(thorough.get(TESTS).text)
+    assert "A run sends 3 requests to the answer model" in shown
+    assert "up to 7 requests to the answer model, up to 3 to the filter model and up to 3" in shown
+    run(thorough, thorough="1")
+    kinds = [kind(request["messages"]) for request in chat_requests(outside)]
+    assert len(kinds) - kinds.count("filter") == 7
+    # Not asked after a search that finds nothing new.
+    assert 1 <= kinds.count("filter") <= 3
+    change(thorough)
+    assert 'name="thorough"' not in thorough.get(TESTS).text
+    assert thorough.post(f"{TESTS}/runs", data={"thorough": "1"}).status_code == 400

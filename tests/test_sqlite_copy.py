@@ -108,6 +108,8 @@ def test_every_value_is_copied(old_file: Path, db: Connection) -> None:
                     row |= {"attached": False, "url": ""}
                 if table == "message":
                     row["web_question"] = ""
+                if table == "test_run":
+                    row["thorough"] = False
                 if table == "conversation":
                     row["visitor"] = ""
                 if table == "publication":

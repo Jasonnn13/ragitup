@@ -42,9 +42,9 @@ def add(client: TestClient, **fields: str) -> None:
     assert client.post(f"{TESTS}/new", data=TEST | fields).status_code == 303
 
 
-def run(client: TestClient) -> str:
+def run(client: TestClient, **choice: str) -> str:
     """Run all tests, wait for the end, and return the page of the latest run."""
-    assert client.post(f"{TESTS}/runs").status_code == 303
+    assert client.post(f"{TESTS}/runs", data=choice).status_code == 303
     deadline = time.monotonic() + 15
     while "hx-get" in (page := client.get(f"{TESTS}/runs").text):
         assert time.monotonic() < deadline, page

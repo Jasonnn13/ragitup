@@ -28,10 +28,11 @@ class QuestionForm(BaseModel):
 
 @dataclass(frozen=True)
 class Cost:
-    """How many requests to models one run sends."""
+    """How many requests to models one run sends. For thorough answers, the most it can send."""
 
     answer: int
     search: int
+    filter: int
     free_model: bool
 
 
@@ -68,13 +69,16 @@ def save_test(db: Connection, assistant_id: int, test_id: int | None, form: Ques
         store.change_test(db, test_id, question, expected, document_name)
 
 
-def cost_of_run(db: Connection, assistant: Row, tests: int) -> Cost:
+def cost_of_run(db: Connection, assistant: Row, tests: int, thorough: bool) -> Cost:
     defaults = get_default_models(db)
     reranks = bool(assistant["rerank"] and (assistant["rerank_model"] or defaults.get("rerank")))
     helps = bool(assistant["find_keywords"] or assistant["languages"])
+    searches = assistant["max_searches"] if thorough else 1
     return Cost(
-        answer=(2 + helps) * tests,  # One to answer, one to judge.
-        search=(store.count_search_models(db, assistant["id"]) + reranks) * tests,
+        # One to answer, one to judge, and one between two searches to choose the next one.
+        answer=(2 + helps * searches + searches - 1) * tests,
+        search=(store.count_search_models(db, assistant["id"]) + reranks) * searches * tests,
+        filter=searches * tests if thorough and assistant["filter_model"] else 0,
         free_model="free" in (assistant["llm"] or defaults.get("llm", "")),
     )
 
@@ -86,7 +90,17 @@ def check(db: Connection, tools: Tools, test: Row) -> Verdict:
         raise ProviderError("The assistant was deleted.")
     models = providers.open_saved(db, tools.vault, tools.http)
     base_ids = assistants.assigned_knowledge(db, assistant["id"])
-    pieces = answer(db, tools.index, models, Trace(), assistant, base_ids, [], test["question"])
+    pieces = answer(
+        db,
+        tools.index,
+        models,
+        Trace(),
+        assistant,
+        base_ids,
+        [],
+        test["question"],
+        thorough=test["thorough"],
+    )
     given = next(piece for piece in pieces if isinstance(piece, Answer))
 
     text = keep_citations(given.text, 0)

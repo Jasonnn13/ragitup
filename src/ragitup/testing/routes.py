@@ -68,8 +68,12 @@ def show_runs(request: Request, db: Db, assistant: Assistant) -> Response:
 
 
 @router.post("/runs")
-def start(request: Request, db: Db, assistant: Assistant) -> Response:
-    store.start_run(db, assistant["id"])
+def start(
+    request: Request, db: Db, assistant: Assistant, thorough: Annotated[bool, Form()] = False
+) -> Response:
+    if thorough and not assistant["allow_thorough"]:
+        raise HTTPException(400)
+    store.start_run(db, assistant["id"], thorough)
     request.app.state.tester.wake()
     return _go(assistant)
 
@@ -121,7 +125,8 @@ def _overview(db: Connection, assistant: Row) -> dict[str, Any]:
     return {
         "assistant": assistant,
         "tests": tests,
-        "cost": service.cost_of_run(db, assistant, len(tests)),
+        "cost": service.cost_of_run(db, assistant, len(tests), thorough=False),
+        "thorough_cost": service.cost_of_run(db, assistant, len(tests), thorough=True),
         "runs": runs,
         "running": running,
         "cells": {(verdict["run_id"], verdict["test_id"]): verdict for verdict in verdicts},

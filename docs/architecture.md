@@ -15,6 +15,7 @@ The only outside services it calls are the connected model providers, Discord, t
 flowchart LR
     Builder[Admin or builder] --> Web
     Widget[Embedded chat] --> Web
+    Program[Other programs] --> Web
     subgraph App[RagItUp process]
         Web[Web pages and routes] --> Core[Features]
         Bot[Discord bot] --> Core
@@ -41,6 +42,7 @@ flowchart LR
 | Knowledge search | Qdrant server with qdrant-client, for vectors and keywords | [0006](decisions/0006-qdrant-for-knowledge-search.md) |
 | App data | PostgreSQL with psycopg | [0024](decisions/0024-postgresql-for-app-data.md) |
 | Files | SeaweedFS with boto3 | [0025](decisions/0025-seaweedfs-for-files.md) |
+| API for programs | OpenAI's format for questions, with a key for one assistant or knowledge base | [0046](decisions/0046-api-for-programs.md) |
 | Background work | A job table, and one thread each for files, syncs, tests and deleting old conversations inside the app | [0008](decisions/0008-single-app-process.md) |
 | Running it | Docker Compose | [0009](decisions/0009-docker-compose.md) |
 | Models | The providers' HTTP APIs, using httpx | [0018](decisions/0018-model-providers-over-http.md) |
@@ -74,6 +76,7 @@ src/ragitup/
   testing/        test questions, runs, judging answers
   explaining/     records the search of each answer, explains bad answers
   publishing/     widget, full-page chat, Discord channel
+  api/            keys, and what programs can do with them
   sources/        data source settings, a reader for each kind of source, sync
   backup/         saves and restores everything, copies the database before an update
   jobs/           job table, worker, and what all background threads share
@@ -83,7 +86,7 @@ src/ragitup/
 tests/
 ```
 
-Only `files.py` talks to SeaweedFS, and only `retrieval` talks to Qdrant. `retrieval` does not know about assistants, and `assistants` does not know whether a question came from the dashboard, the widget or Discord. All three use the same answer function.
+Only `files.py` talks to SeaweedFS, and only `retrieval` talks to Qdrant. `retrieval` does not know about assistants, and `assistants` does not know whether a question came from the dashboard, the widget, Discord or the API. All of them use the same answer function.
 
 Only `providers` talks to model providers. Its `models.py` finds the connection of a model and passes the request on, so the other features do not know which provider they use.
 
@@ -109,6 +112,7 @@ PostgreSQL is the source of truth:
 | `answer_search` | What the search for an answer or test result compared: the question as searched, the settings used, and the scores of all compared passages |
 | `publication` | Whether an assistant is published, its public ID, look, allowed websites and question limit |
 | `discord_bot` | The encrypted bot token of an assistant |
+| `api_key` | The hash of a key, the assistant or knowledge base it opens, who created it, its end and when it was last used |
 | `source`, `sync_run` | Data source settings with encrypted credentials, the time of the next sync, and the last 50 syncs of each source |
 | `langfuse` | Address and keys of Langfuse, with the secret key encrypted. Empty while it is not connected |
 | `job` | Documents that still have to be processed. A row is deleted when its work ends |
@@ -232,12 +236,27 @@ An assistant answers outside the dashboard only while it is published. Every que
 - **Preview:** the same script and pages, under `/assistants/<ID>/preview`, for signed-in builders only.
 - **Discord:** each assistant can have its own bot. It runs in the web app's event loop and opens an outgoing connection, so it needs no public address. It answers when it is mentioned or messaged directly, which needs no special permission from Discord. After a lost connection or a restart it connects again. A person's conversation in a channel ends after an hour without a message.
 
+## API
+
+Programs use `/api/v1` with a key ([0046](decisions/0046-api-for-programs.md)). It is a web app of its own inside the dashboard's, so every problem is answered as JSON and never with a page.
+
+| Address | Does | Key for |
+| --- | --- | --- |
+| `POST /chat/completions` | Answers a question, at once or streamed, with its sources | an assistant |
+| `GET /models` | Names the assistant, because some programs ask for this list first | an assistant |
+| `POST /search` | Returns passages with their scores | a knowledge base |
+| `GET /files`, `POST /files` | Lists files with their status, and adds some | a knowledge base |
+| `GET /files/<ID>`, `DELETE /files/<ID>` | Shows or deletes one file | a knowledge base |
+
+A streamed answer starts with the first piece of text. A problem before it gets a status of its own, and a later one is sent as the last event.
+
 ## Security
 
 - **Sign-in:** passwords are hashed with Argon2. Sessions use `HttpOnly`, `SameSite` cookies, and the server stores only a hash of each session token. Sign-in checks one password at a time and pauses an account for 30 seconds after five failures. People choose their password with a link that works once ([0044](decisions/0044-links-to-choose-a-password.md)).
 - **Requests from other websites:** refused for anything that changes data ([0010](decisions/0010-csrf-by-request-headers.md)). Only known host names are accepted.
 - **Published assistants:** have no sign-in and rely on the private network ([0014](decisions/0014-private-network-for-embedded-users.md)). Visitors see the text of cited passages, but no links to the dashboard and no technical errors. An hourly limit per assistant caps the cost. A visitor can rate only answers in a conversation whose token they have.
-- **Authorization:** checked on the server for every dashboard route, not only hidden in the page. Public are only sign-in, first-time setup, the page to choose a password, `/chat/…` and `/embed/…`. A knowledge base or assistant opens only for its owner, or for everyone with an account if it is public ([0045](decisions/0045-private-or-public.md)). Accounts, models, Langfuse and backups are for admins ([0043](decisions/0043-admins-and-builders.md)). Turning an account off ends its sessions at once.
+- **Authorization:** checked on the server for every dashboard route, not only hidden in the page. Public are only sign-in, first-time setup, the page to choose a password, `/chat/…` and `/embed/…`. `/api/v1` needs a key for every address. A knowledge base or assistant opens only for its owner, or for everyone with an account if it is public ([0045](decisions/0045-private-or-public.md)). Accounts, models, Langfuse and backups are for admins ([0043](decisions/0043-admins-and-builders.md)). Turning an account off ends its sessions and API keys at once.
+- **API keys:** only a hash is stored. A key opens one thing, and works only while its creator can open that too. A request with a key never uses the cookie of a browser, and the other way round.
 - **Credentials:** encrypted with `RAGITUP_SECRET_KEY` from `.env`, or with a key created on first start if none is set ([0009](decisions/0009-docker-compose.md)). If the key is lost, saved credentials have to be entered again. The dashboard shows only the first and last four characters of an API key.
 - **Network:** the app listens only on the same machine by default. The ports of PostgreSQL, Qdrant and SeaweedFS are not published. SeaweedFS opens only its S3 service to the app, with a password.
 - **Model servers:** admins may enter any address, also in the private network, because local models are there. Link-local and cloud metadata addresses are refused when it is saved. Redirects are not followed, and a saved key is not sent to a changed address.

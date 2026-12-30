@@ -292,15 +292,15 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **API for assistants**
 
-- [ ] Keys for one assistant or one knowledge base each, shown once, with an optional end date, that can be revoked
-- [ ] Ask an assistant in the format of OpenAI, at once or streamed, with its sources
-- [ ] Questions from the API among the other questions of an assistant
-- [ ] A page with examples to copy
+- [x] Keys for one assistant or one knowledge base each, shown once, with an optional end date, that can be revoked
+- [x] Ask an assistant in the format of OpenAI, at once or streamed, with its sources
+- [x] Questions from the API among the other questions of an assistant
+- [x] A page with examples to copy
 
 **API for knowledge**
 
-- [ ] Search a knowledge base
-- [ ] Add, list and delete files, and see when they are ready
+- [x] Search a knowledge base
+- [x] Add, list and delete files, and see when they are ready
 
 **Search page**
 

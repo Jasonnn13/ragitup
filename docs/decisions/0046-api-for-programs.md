@@ -1,0 +1,24 @@
+# 0046: Programs ask in the format of OpenAI, with a key for one thing
+
+- **Status:** accepted
+- **Context:** Other programs should be able to ask an assistant and to search and fill a knowledge base. Programs have no browser and no account.
+- **Decision:**
+  - The API is under `/api/v1`. Asking an assistant follows OpenAI's chat completions, at once or streamed, with the added field `sources`. Search and files have small addresses of their own. All problems are answered as JSON in OpenAI's format.
+  - A key opens one assistant or one knowledge base. It is shown once, and only its hash is stored. It can have a last day.
+  - A key works only while the person who created it can open the same thing. Turning an account off, deleting it or making the content private therefore ends its keys at once.
+  - The person who created a key and the owner of what it opens can revoke it.
+  - The program sends the earlier messages with each question. The model name, instructions and settings in a request are ignored, because the assistant has its own.
+- **Why:**
+  - Many programs and libraries already work with OpenAI. They need only another address, key and model name.
+  - A leaked key exposes one thing instead of everything its creator can open.
+  - A key that is tied to a person needs no second set of access rules.
+- **Rejected alternatives:**
+  - **An own format for questions:** every program would need new code.
+  - **One key per person for everything:** simpler to create, but a leak is much worse, and revoking it stops all programs at once. RAGFlow does it this way.
+  - **Keys that belong to the assistant and outlive their creator:** someone who lost access could go on using a key they kept.
+  - **Using the instructions of a request:** they could switch off the rule to answer only from the passages.
+- **Consequences:**
+  - When someone leaves, their keys stop, also those in programs that others rely on. New keys have to be created.
+  - Each question of a program is a conversation of its own in the list of questions, because OpenAI's format has no number for a conversation.
+  - Keys have no limit on the number of questions, so a leaked one can cost money until it is revoked.
+  - Backups contain the hashes, so programs keep working after a restore. A key that was revoked after the backup was made works again.

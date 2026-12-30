@@ -74,6 +74,7 @@ src/ragitup/
   retrieval/      Qdrant index, keyword scores, hybrid search and reranking
   assistants/     assistant settings, prompts, answers, conversations
   testing/        test questions, runs, judging answers
+  searching/      the search page, with its summary and related searches
   explaining/     records the search of each answer, explains bad answers
   publishing/     widget, full-page chat, Discord channel
   api/            keys, and what programs can do with them
@@ -178,7 +179,7 @@ If Langfuse is connected, the steps above are recorded with their texts, models 
 
 Keyword scores must be comparable between questions, or the similarity threshold means nothing. Qdrant's BM25 score has no fixed range, so it only selects candidates. The keyword score is the share of the question's important words found in the chunk or in what the LLM wrote for it, ignoring common words and English word endings.
 
-The defaults are a threshold of 20%, a keyword weight of 30%, 64 candidates and the best 8 chunks. The dashboard's test search uses the same search. Its settings apply to that one test and are not saved.
+The defaults are a threshold of 20%, a keyword weight of 30%, 64 candidates and the best 8 chunks. The test search and the **Search** page use the same search, with settings that are not saved. The page searches several knowledge bases at once and shows the passages first. If wanted, the LLM then sums them up, with the rules for answers and citations, and suggests other searches, each in one call. The passages for the summary are looked up again by their ID, and only those that the person may open are used. Nothing of this is saved.
 
 ## How answers are tested
 

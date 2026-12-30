@@ -304,8 +304,8 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Search page**
 
-- [ ] Search several knowledge bases without an assistant, with the settings of the test search
-- [ ] A summary with sources and related searches, both written by the answer model if wanted
+- [x] Search several knowledge bases without an assistant, with the settings of the test search
+- [x] A summary with sources and related searches, both written by the answer model if wanted
 
 **Exit criteria**
 

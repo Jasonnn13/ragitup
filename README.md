@@ -18,6 +18,8 @@ You need [Docker](https://docs.docker.com/get-docker/) with 4 GB of memory and 6
 8. Below a bad answer, open **Why is this answer bad?** to see where the right text got lost and what to change.
 9. Open its **Publish** tab to get a link, a chat button for your website or a Discord bot.
 
+To look something up yourself, open **Search**. It searches several knowledge bases without an assistant and can sum up what it finds.
+
 The text of your files, synced pages and questions is sent to the providers of the models you choose, which charge your account for it. With models on your own machine it stays there. See [Use local models](#use-local-models).
 
 Your data is kept in Docker volumes when you stop or update the app. To stop it, run `docker compose down`. **Adding `-v` to that command deletes all data.** See [Back up your data](#back-up-your-data).

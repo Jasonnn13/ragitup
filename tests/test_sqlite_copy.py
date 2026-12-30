@@ -101,6 +101,13 @@ def test_every_value_is_copied(old_file: Path, db: Connection) -> None:
                 if table == "assistant":
                     row["keep_days"] = 0  # Newer too.
                     row |= {"find_keywords": False, "languages": ""}
+                if table == "conversation":
+                    row["visitor"] = ""
+                if table == "publication":
+                    row |= {"title": "", "footer_link": "", "own_colors": False}
+                    row |= {"hide_picture": False, "whole_answers": False}
+                    row |= {"background": "#faf9f5", "text_color": "#1f1e1b"}
+                    row |= {"header_color": "#ebe6da", "footer_color": "#ebe6da"}
             copied = db.execute(f"SELECT * FROM {table} ORDER BY 1, 2").fetchall()  # noqa: S608
             assert rows
             assert copied == sorted(rows, key=lambda row: str(list(row.values())[:2])), table

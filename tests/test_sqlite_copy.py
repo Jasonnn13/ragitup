@@ -91,6 +91,7 @@ def test_every_value_is_copied(old_file: Path, db: Connection) -> None:
                     row |= {"tables_apart": False, "table_context": 50}
                     row |= {"name_weight": 0, "priority": 0, "part_size": 0}
                     row |= {"write_keywords": 0, "write_questions": 0, "write_summary": False}
+                    row |= {"picture_limit": 0, "picture_prompt": ""}
                     row |= {"avatar": "", "description": "", "language": ""}
                 if table in {"knowledge_base", "assistant"}:
                     row |= {"owner_id": 1, "is_public": False}

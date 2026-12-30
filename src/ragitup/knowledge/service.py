@@ -6,7 +6,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import islice
-from pathlib import PurePath
+from pathlib import Path, PurePath
 from typing import BinaryIO
 
 import httpx
@@ -27,6 +27,7 @@ from ragitup.jobs.worker import JobFailed
 from ragitup.knowledge import (
     chunking,
     cleaning,
+    describing,
     enriching,
     headings,
     labelling,
@@ -135,6 +136,8 @@ def save_settings(
     write_keywords: str,
     write_questions: str,
     write_summary: str,
+    picture_limit: str,
+    picture_prompt: str,
 ) -> None:
     if parser not in PARSERS:
         raise FormError("Choose how files are split.")
@@ -175,6 +178,12 @@ def save_settings(
         "write_keywords": whole_number("Keywords for each passage", write_keywords, 0, 20),
         "write_questions": whole_number("Questions for each passage", write_questions, 0, 10),
         "write_summary": bool(write_summary),
+        "picture_limit": whole_number(
+            "Pictures for each file", picture_limit, 0, describing.MAX_PICTURES
+        ),
+        "picture_prompt": valid_text(
+            "Instructions for pictures", picture_prompt, describing.MAX_PROMPT
+        ),
     }
     store.update_knowledge_base(db, base["id"], settings)
 
@@ -327,26 +336,16 @@ def process_document(db: Connection, tools: Tools, document_id: int) -> None:
         return
     store.set_status(db, document_id, "processing")
     model = document["embedding_model"]
+
+    def open_models() -> Models:
+        return providers.open_saved(db, tools.vault, tools.http)
+
     try:
         with tools.files.open(document_id) as path:
-            thorough = document["pdf_reader"] == "thorough"
-            pages, scans = document["pages"], document["read_scans"]
-            blocks = parsing.read_blocks(path, document["kind"], thorough, pages, scans)
-        # The thorough reader leaves out headers and footers itself.
-        if document["skip_page_edges"] and document["kind"] == "pdf" and not thorough:
-            blocks = cleaning.without_page_edges(blocks)
-        if document["skip_contents"]:
-            blocks = cleaning.without_contents(blocks)
-        texts, note = _split(document, blocks)
-
-        def open_models() -> Models:
-            return providers.open_saved(db, tools.vault, tools.http)
-
+            texts, start, note = _read(db, open_models, document, path)
         extras, missing = enriching.write_extras(db, open_models, document, texts)
         chunks, entries = _embedded(db, tools, document, document_id, texts, extras)
-        # Later than the search model, whose problems would repeat this request. No block is
-        # empty, so these have enough text.
-        start = parsing.read_text(blocks[: labelling.MAX_TEXT])
+        # Later than the search model, whose problems would repeat this request.
         unlabelled = labelling.write_labels(db, open_models, document, start)
         note = " ".join(filter(None, (note, missing, unlabelled))) or None
         tools.index.add(model, document["knowledge_base_id"], entries)
@@ -362,6 +361,34 @@ def process_document(db: Connection, tools: Tools, document_id: int) -> None:
         raise JobFailed(str(error), temporary=True) from error
     keep = [entry.point_id for entry in entries] if saved else []
     _clean_up(lambda: tools.index.remove_document(model, document_id, keep))
+
+
+def _read(
+    db: Connection, open_models: Callable[[], Models], document: Row, path: Path
+) -> tuple[list[str], str, str | None]:
+    """Return the passages of a file, the start of its text, and a note about what is missing."""
+    thorough = document["pdf_reader"] == "thorough"
+    places: list[parsing.Place] = []
+    nothing = None
+    try:
+        blocks = parsing.read_blocks(
+            path, document["kind"], thorough, document["pages"], document["read_scans"], places
+        )
+    except parsing.NoText as error:
+        # A description of its pictures is enough.
+        blocks, nothing = [], error
+    # The thorough reader leaves out headers and footers itself.
+    if document["skip_page_edges"] and document["kind"] == "pdf" and not thorough:
+        blocks = cleaning.without_page_edges(blocks)
+    if document["skip_contents"]:
+        blocks = cleaning.without_contents(blocks)
+    texts, note = _split(document, blocks) if blocks else ([], None)
+    described, missing = describing.describe_pictures(db, open_models, document, path, places)
+    if nothing and not described:
+        raise parsing.NoText(" ".join(filter(None, (str(nothing), missing))))
+    # No block is empty, so these have enough text.
+    start = parsing.read_text(blocks[: labelling.MAX_TEXT]) or "\n\n".join(described)
+    return texts + described, start, " ".join(filter(None, (note, missing))) or None
 
 
 def add_chunk(db: Connection, tools: Tools, document: Row, text: str) -> None:

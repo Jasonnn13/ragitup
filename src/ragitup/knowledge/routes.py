@@ -244,6 +244,8 @@ def save_settings(
     write_keywords: Text = "",
     write_questions: Text = "",
     write_summary: Text = "",
+    picture_limit: Text = "",
+    picture_prompt: Text = "",
 ) -> Response:
     form = {
         "name": name,
@@ -269,6 +271,8 @@ def save_settings(
         "write_keywords": write_keywords,
         "write_questions": write_questions,
         "write_summary": write_summary,
+        "picture_limit": picture_limit,
+        "picture_prompt": picture_prompt,
     }
     try:
         service.save_settings(db, account, base, **form)
@@ -578,6 +582,7 @@ def _settings_page(request: Request, db: Connection, base: Row, **context: Any) 
         "chunks": store.count_chunks(db, base["id"]),
         "free_model": "free" in get_default_models(db).get("llm", ""),
         "search_model": search_model,
+        "picture_model": model_label(db, get_default_models(db).get("picture")),
         "need_public": [user for user in users if user["needs_public"]],
     }
     if store.can_change_model(db, base["id"]):

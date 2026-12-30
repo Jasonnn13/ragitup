@@ -11,13 +11,16 @@ import os
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from docling_core.types.doc.document import DoclingDocument
+    from docling_core.types.doc.items.node import DocItem
     from docling_core.types.doc.items.table.table_data import TableCell
+    from PIL.Image import Image
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +59,7 @@ def safe_variables() -> dict[str, str]:
 
 
 def read_layout(path: Path, first: int, last: int) -> list[dict[str, Any]]:
-    """Return the paragraphs, headings and table rows of some pages in reading order."""
+    """Return the paragraphs, headings, table rows and places of pictures in reading order."""
     job = {"ranges": [(first, last)], "scans": False, "picture": False}
     try:
         return _run(path, job, SECONDS_PER_PAGE * (last - first + 1))
@@ -152,6 +155,7 @@ def _load_scan_models_safely() -> None:
 def _blocks(document: "DoclingDocument", tables: int) -> list[dict[str, Any]]:
     """Return the text of a document. Its tables are counted on from the given number."""
     from docling_core.types.doc.items.node import DocItem
+    from docling_core.types.doc.items.picture.picture import PictureItem
     from docling_core.types.doc.items.table.table import TableItem
     from docling_core.types.doc.items.text import SectionHeaderItem, TextItem
     from docling_core.types.doc.labels import DocItemLabel
@@ -175,11 +179,21 @@ def _blocks(document: "DoclingDocument", tables: int) -> list[dict[str, Any]]:
             contents = item.label == DocItemLabel.DOCUMENT_INDEX
             row = {"table": tables, "page": page, "contents": contents}
             blocks += [{"cells": cells, **row} for cells in rows]
+        elif isinstance(item, PictureItem) and not _in_picture(item):
+            size = document.pages[page].size
+            box = item.prov[0].bbox.to_top_left_origin(size.height)
+            # As parts of the page, because other programs can measure it differently.
+            place = [box.l / size.width, box.t / size.height]
+            place += [box.r / size.width, box.b / size.height]
+            blocks.append({"picture": place, "about": item.caption_text(document), "page": page})
         elif isinstance(item, TextItem) and item.text.strip():
-            in_picture = item.parent is not None and item.parent.cref.startswith("#/pictures/")
-            heading = isinstance(item, SectionHeaderItem) and not in_picture
+            heading = isinstance(item, SectionHeaderItem) and not _in_picture(item)
             blocks.append({"text": item.text, "heading": heading, "page": page})
     return blocks
+
+
+def _in_picture(item: "DocItem") -> bool:
+    return item.parent is not None and item.parent.cref.startswith("#/pictures/")
 
 
 def reading_order(boxes: list[Box], width: float) -> list[int]:
@@ -236,8 +250,15 @@ def _rows(grid: "list[list[TableCell]]") -> list[list[tuple[int, str]]]:
 
 
 def _as_pdf(picture: Path, target: Path) -> None:
-    """Save a picture as pages of a usual size, upright and on white, which Docling reads best."""
-    from PIL import Image, ImageOps
+    """Save a picture as pages of a usual size, which Docling reads best."""
+    for number, page in enumerate(frames(picture, MAX_PICTURE_SIZE)):
+        # So that the longer side is 11 inches, as on a letter.
+        page.save(target, "PDF", append=number > 0, resolution=max(page.size) / 11)
+
+
+def frames(picture: Path, size: tuple[int, int]) -> Iterator["Image"]:
+    """Return the pages of a picture file. Only TIFF files have more than one."""
+    from PIL import Image
 
     with Image.open(picture, formats=PICTURE_FORMATS) as source:
         # An animation in the other formats shows the same thing many times.
@@ -246,12 +267,18 @@ def _as_pdf(picture: Path, target: Path) -> None:
             raise ValueError(count)
         for number in range(count):
             source.seek(number)
-            frame = ImageOps.exif_transpose(source).convert("RGBA")
-            frame.thumbnail(MAX_PICTURE_SIZE)
-            page = Image.new("RGB", frame.size, "white")
-            page.paste(frame, mask=frame)
-            # So that the longer side is 11 inches, as on a letter.
-            page.save(target, "PDF", append=number > 0, resolution=max(page.size) / 11)
+            yield upright(source, size)
+
+
+def upright(picture: "Image", size: tuple[int, int]) -> "Image":
+    """Return a picture as it is meant to be seen, on white and within a size."""
+    from PIL import Image, ImageOps
+
+    frame = ImageOps.exif_transpose(picture).convert("RGBA")
+    frame.thumbnail(size)
+    page = Image.new("RGB", frame.size, "white")
+    page.paste(frame, mask=frame)
+    return page
 
 
 def main() -> None:

@@ -14,9 +14,9 @@ import torch
 from PIL import Image
 from pypdf import PdfReader, PdfWriter
 
-from ragitup.knowledge import layout
+from ragitup.knowledge import layout, parsing
 from ragitup.knowledge.layout import Box, LayoutError, read_layout, read_scans, reading_order
-from ragitup.knowledge.parsing import read_blocks
+from ragitup.knowledge.parsing import Place, read_blocks
 from ragitup.knowledge.weights import load_weights
 from tests.test_parsing import pdf, pdf_with_text
 
@@ -178,6 +178,32 @@ def test_scanned_pages_give_nearly_the_same_text(tmp_path: Path) -> None:
     assert not pages[3].strip()
     assert share_of_words(pages[4], RIGHT) > 0.95
     assert [block.page for block in blocks] == sorted(block.page for block in blocks)
+
+
+def diagram() -> str:
+    """Return a page with text, a drawing without any text, and its caption."""
+    page = write(60, 740, LEFT) + write(60, 230, RIGHT)
+    for x, y in (100, 560), (400, 560), (250, 420):
+        page += f"0.2 0.5 0.7 rg {x} {y} 100 50 re f\n"
+    page += "3 w 200 585 m 400 585 l S 300 470 m 300 585 l S\n"
+    return page + write(200, 385, "Figure 1: How the parts are connected")
+
+
+@pytest.mark.parametrize("scans", [False, True])
+def test_drawing_without_text_is_located(
+    tmp_path: Path, scans: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(parsing, "read_layout", read_layout)
+    path = tmp_path / "file"
+    path.write_bytes(joined(photo(diagram())) if scans else pdf(diagram()))
+    places: list[Place] = []
+    read_blocks(path, "pdf", thorough=True, scans=scans, places=places)
+    [place] = places
+    left, top, right, bottom = place.box
+    assert (place.page, place.about) == (1, "Figure 1: How the parts are connected")
+    # The drawing goes from 100 to 500 points and from 182 to 372 on a page of 612 by 792.
+    assert (left, right) == pytest.approx((100 / 612, 500 / 612), abs=0.05)
+    assert (top, bottom) == pytest.approx((182 / 792, 372 / 792), abs=0.05)
 
 
 def test_photo_is_read(tmp_path: Path) -> None:

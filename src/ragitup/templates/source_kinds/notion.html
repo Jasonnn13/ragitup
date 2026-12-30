@@ -1,0 +1,4 @@
+<label>{{ "New API token" if source else "API token" }}
+  <input name="token" type="password" autocomplete="off" aria-describedby="token-help" {% if not source %}required{% endif %}>
+  <small id="token-help">{% if source %}A token is saved. Enter another one only to replace it.{% else %}Stored encrypted.{% endif %}</small>
+</label>

@@ -13,8 +13,8 @@ from ragitup.knowledge import store as documents
 from ragitup.knowledge.routes import Base, ToolsDep
 from ragitup.retrieval.index import IndexUnavailable
 from ragitup.sources import service, store
+from ragitup.sources.kinds import KINDS, SourceForm
 from ragitup.sources.origin import SourceError
-from ragitup.sources.service import SourceForm
 from ragitup.web import Db, templates
 
 SHOWN_RUNS = 10
@@ -23,7 +23,7 @@ router = APIRouter(dependencies=[Depends(require_account)])
 
 
 def get_kind(kind: str) -> str:
-    if kind not in service.KINDS:
+    if kind not in KINDS:
         raise HTTPException(404)
     return kind
 
@@ -46,7 +46,7 @@ def show_sources(request: Request, db: Db, base: Base) -> Response:
     context = {
         "base": base,
         "sources": store.list_sources(db, base["id"]),
-        "kinds": service.KINDS,
+        "kinds": KINDS,
         "intervals": service.INTERVALS,
     }
     return templates.TemplateResponse(request, "sources.html", context)
@@ -146,6 +146,7 @@ def _new_page(request: Request, base: Row, kind: str, form: SourceForm, **contex
     context |= {
         "base": base,
         "kind": kind,
+        "about": KINDS[kind],
         "form": form,
         "intervals": service.INTERVALS,
         "section": "/knowledge",
@@ -160,6 +161,7 @@ def _source_page(
     context |= {
         **_syncs(db, source),
         "kind": source["kind"],
+        "about": KINDS[source["kind"]],
         "form": form,
         "intervals": service.INTERVALS,
         "section": "/knowledge",

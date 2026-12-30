@@ -1,10 +1,6 @@
-import re
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
-from urllib.parse import urlsplit
-
-from pydantic import BaseModel
+from dataclasses import replace
 
 from ragitup.crypto import DecryptError
 from ragitup.db import Connection, Row
@@ -13,13 +9,9 @@ from ragitup.knowledge import store as knowledge
 from ragitup.knowledge.service import Tools, remove_files
 from ragitup.sources import store
 from ragitup.sources.download import Downloader
-from ragitup.sources.links import Links
-from ragitup.sources.notion import Notion
-from ragitup.sources.origin import MAX_PAGES, Origin, SourceError
-from ragitup.sources.sitemap import Sitemap
-from ragitup.sources.website import website
+from ragitup.sources.kinds import KINDS, Access, SourceForm, default_name
+from ragitup.sources.origin import Origin, SourceError
 
-KINDS = {"sitemap": "Website", "links": "Website", "notion": "Notion"}
 INTERVALS = {
     0: "Only on request",
     1: "Every hour",
@@ -27,27 +19,6 @@ INTERVALS = {
     24: "Every day",
     168: "Every week",
 }
-
-
-class SourceForm(BaseModel):
-    name: str = ""
-    address: str = ""
-    scope: str = ""
-    token: str = ""
-    page_limit: str = ""
-    interval_hours: str = ""
-    auto_process: str = ""
-    remove_deleted: str = ""
-
-
-@dataclass(frozen=True)
-class Access:
-    """What it takes to read a source."""
-
-    address: str = ""
-    scope: str = ""
-    token: str = ""
-    page_limit: int = MAX_PAGES
 
 
 NEW = SourceForm(page_limit="200", interval_hours="24", auto_process="on", remove_deleted="on")
@@ -84,8 +55,7 @@ def save_source(
         raise FormError("Choose how often to look for changes.")
     interval = int(form.interval_hours)
     access = _access(tools, kind, form, saved)
-    default_name = (urlsplit(access.address).hostname or "Website") if access.address else "Notion"
-    name = valid_name(form.name.strip() or default_name[:100])
+    name = valid_name(form.name.strip() or default_name(kind, access)[:100])
     now = int(time.time())
     next_sync_at: int | None = now
     unchanged = (
@@ -132,35 +102,20 @@ def open_saved(tools: Tools, source: Row, pause: Callable[[float], None]) -> Ori
 
 
 def open_origin(tools: Tools, kind: str, access: Access, pause: Callable[[float], None]) -> Origin:
-    downloader = Downloader(tools.http, pause)
-    if kind == "notion":
-        return Notion(downloader, access.token)
-    address, scope, sites = access.address, access.scope, tools.private_sites
-    if kind == "links":
-        return Links(downloader, address, scope, access.page_limit, sites)
-    return Sitemap(downloader, address, scope, sites)
+    return KINDS[kind].open(access, Downloader(tools.http, pause), tools.private_sites)
 
 
 def _access(tools: Tools, kind: str, form: SourceForm, saved: Row | None) -> Access:
-    """Check the parts of the form that this kind of source needs."""
-    if kind == "notion":
-        token = form.token.strip()
-        if not token and saved is not None:
-            token = _saved_token(tools, saved)
-        if not token or not token.isascii() or not token.isprintable() or " " in token:
-            raise FormError("Enter the API token exactly as Notion shows it.")
-        return Access(token=token)
-    address, scope = form.address.strip(), form.scope.strip()
-    if website(address) is None or len(address) > 2000:
-        raise FormError("Enter the full address, starting with https://.")
-    if scope and website(scope) != website(address):
-        raise FormError("“Only addresses that begin with” must be on the same website.")
-    if kind == "sitemap":
-        return Access(address, scope)
-    limit = form.page_limit.strip()
-    if not re.fullmatch(r"[0-9]{1,4}", limit) or not 1 <= int(limit) <= MAX_PAGES:
-        raise FormError(f"Enter how many pages to read, from 1 to {MAX_PAGES:,}.")
-    return Access(address, scope, page_limit=int(limit))
+    """Check the form, and take the saved token if there is no new one."""
+    access = KINDS[kind].check(form)
+    if not KINDS[kind].token:
+        return access
+    token = form.token.strip()
+    if not token and saved is not None:
+        token = _saved_token(tools, saved)
+    if not token or not token.isascii() or not token.isprintable() or " " in token:
+        raise FormError(f"Enter the {KINDS[kind].token} exactly as {KINDS[kind].label} shows it.")
+    return replace(access, token=token)
 
 
 def _saved_token(tools: Tools, source: Row) -> str:

@@ -1,0 +1,100 @@
+"""The kinds of data sources: what each one needs, and what reads it."""
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from urllib.parse import urlsplit
+
+from pydantic import BaseModel
+
+from ragitup.forms import FormError
+from ragitup.sources.download import Downloader
+from ragitup.sources.links import Links
+from ragitup.sources.notion import Notion
+from ragitup.sources.origin import MAX_PAGES, Origin
+from ragitup.sources.sitemap import Sitemap
+from ragitup.sources.website import website
+
+
+class SourceForm(BaseModel):
+    name: str = ""
+    address: str = ""
+    scope: str = ""
+    token: str = ""
+    page_limit: str = ""
+    interval_hours: str = ""
+    auto_process: str = ""
+    remove_deleted: str = ""
+
+
+@dataclass(frozen=True)
+class Access:
+    """What it takes to read a source."""
+
+    address: str = ""
+    scope: str = ""
+    token: str = ""
+    page_limit: int = MAX_PAGES
+
+
+@dataclass(frozen=True)
+class Kind:
+    label: str
+    # Which pages count as deleted, besides those that are: "pages …".
+    gone: str
+    # Checks the form and returns the parts that this kind needs, without its token.
+    check: Callable[[SourceForm], Access]
+    # The last argument has the host names that may be in the private network.
+    open: Callable[[Access, Downloader, tuple[str, ...]], Origin]
+    # How the service calls its token, if it needs one.
+    token: str = ""
+
+
+def default_name(kind: str, access: Access) -> str:
+    return urlsplit(access.address).hostname or KINDS[kind].label
+
+
+def _sitemap(form: SourceForm) -> Access:
+    address, scope = form.address.strip(), form.scope.strip()
+    if website(address) is None or len(address) > 2000:
+        raise FormError("Enter the full address, starting with https://.")
+    if scope and website(scope) != website(address):
+        raise FormError("“Only addresses that begin with” must be on the same website.")
+    return Access(address, scope)
+
+
+def _links(form: SourceForm) -> Access:
+    found = _sitemap(form)
+    return Access(found.address, found.scope, page_limit=_page_limit(form))
+
+
+def _page_limit(form: SourceForm) -> int:
+    limit = form.page_limit.strip()
+    if not re.fullmatch(r"[0-9]{1,4}", limit) or not 1 <= int(limit) <= MAX_PAGES:
+        raise FormError(f"Enter how many pages to read, from 1 to {MAX_PAGES:,}.")
+    return int(limit)
+
+
+KINDS = {
+    "sitemap": Kind(
+        "Website",
+        "that are no longer in the sitemap",
+        _sitemap,
+        lambda access, load, sites: Sitemap(load, access.address, access.scope, sites),
+    ),
+    "links": Kind(
+        "Website",
+        "beyond the limit",
+        _links,
+        lambda access, load, sites: Links(
+            load, access.address, access.scope, access.page_limit, sites
+        ),
+    ),
+    "notion": Kind(
+        "Notion",
+        "that the connection can no longer see",
+        lambda form: Access(),
+        lambda access, load, sites: Notion(load, access.token),
+        token="API token",  # noqa: S106
+    ),
+}

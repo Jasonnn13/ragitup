@@ -1,0 +1,8 @@
+<label>Address of the sitemap
+  <input name="address" type="url" value="{{ form.address }}" maxlength="2000" placeholder="https://www.example.com/sitemap.xml" aria-describedby="address-help" required>
+  <small id="address-help">A sitemap lists the pages of a website. Most websites have one at /sitemap.xml.</small>
+</label>
+<label>Only addresses that begin with
+  <input name="scope" type="url" value="{{ form.scope }}" maxlength="2000" placeholder="https://www.example.com/help/" aria-describedby="scope-help">
+  <small id="scope-help">Leave this empty to read all pages in the sitemap.</small>
+</label>

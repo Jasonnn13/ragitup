@@ -238,3 +238,27 @@ def test_gemini_leaves_out_the_first_number() -> None:
     items = [{"embedding": [1.0]}, {"embedding": [2.0], "index": 1}]
     gemini = client("gemini", lambda r: httpx.Response(200, json={"data": items}))
     assert gemini.embed("m", ["a", "b"], "document") == [[1.0], [2.0]]
+
+
+@pytest.mark.parametrize(
+    ("kind", "part"),
+    [
+        ("openai", {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,SEk="}}),
+        (
+            "anthropic",
+            {
+                "type": "image",
+                "source": {"type": "base64", "media_type": "image/jpeg", "data": "SEk="},
+            },
+        ),
+    ],
+)
+def test_pictures_are_sent_in_the_format_of_the_provider(kind: str, part: dict[str, Any]) -> None:
+    sent = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        sent.append(body(request)["messages"][-1])
+        return events()
+
+    list(client(kind, reply).look("m", "Describe it.", "Page 1", b"HI"))
+    assert sent == [{"role": "user", "content": [part, {"type": "text", "text": "Page 1"}]}]

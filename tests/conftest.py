@@ -63,7 +63,9 @@ def openrouter(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"data": {}})
     if path.endswith("/models"):
         model = MODELS[request.url.params["output_modalities"]]
-        return httpx.Response(200, json={"data": [{"id": model, "name": model.title()}]})
+        reads = {"input_modalities": ["text", "image"]}
+        listed = {"id": model, "name": model.title(), "architecture": reads}
+        return httpx.Response(200, json={"data": [listed]})
     body = json.loads(request.content)
     if path.endswith("/embeddings"):
         items = [{"index": n, "embedding": fake_vector(t)} for n, t in enumerate(body["input"])]

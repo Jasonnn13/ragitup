@@ -18,13 +18,19 @@ class OpenRouter(Client):
         self._get("/key")
 
     def list_models(self) -> dict[str, list[Model]]:
-        return {model_type: self._list(modality) for model_type, modality in _MODALITIES.items()}
+        found = {model_type: self._list(modality) for model_type, modality in _MODALITIES.items()}
+        return found | {"picture": [model for model in found["llm"] if model.sees]}
 
     def _list(self, modality: str) -> list[Model]:
         answer = self._get("/models", {"output_modalities": modality})
         try:
             models = [
-                Model(item["id"], item["name"], _is_free(item.get("pricing")))
+                Model(
+                    item["id"],
+                    item["name"],
+                    _is_free(item.get("pricing")),
+                    "image" in item.get("architecture", {}).get("input_modalities", []),
+                )
                 for item in answer["data"]
             ]
         except (KeyError, TypeError, AttributeError) as error:
@@ -56,6 +62,10 @@ class Anthropic(Client):
             "stream": True,
         }
         yield from self._stream("/messages", body)
+
+    def _picture(self, data: str) -> dict[str, Any]:
+        source = {"type": "base64", "media_type": "image/jpeg", "data": data}
+        return {"type": "image", "source": source}
 
     def _headers(self) -> dict[str, str]:
         return {"x-api-key": self._api_key, "anthropic-version": "2026-10-21"}

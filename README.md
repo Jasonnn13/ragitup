@@ -18,6 +18,8 @@ You need [Docker](https://docs.docker.com/get-docker/) with 4 GB of memory and 6
 8. Below a bad answer, open **Why is this answer bad?** to see where the right text got lost and what to change.
 9. Open its **Publish** tab to get a link, a chat button for your website, or a bot for Discord or Telegram. Anyone on Telegram can find a bot by its username, so do not connect internal knowledge there.
 
+With many files, define labels such as “Department” or “Valid until” in the **Labels** tab of a knowledge base. The answer model can fill them in for new files. The file list can then be filtered by them, and several files can be changed at once.
+
 To let people ask about their own files, open the **Settings** of an assistant and turn on **Let people attach files to a question** under **Advanced**. The files count only for that conversation.
 
 To let people search the web too, an admin connects [Tavily](https://tavily.com) on the **Models** page. Then turn on **Let people search the web too** in the same settings. A globe appears beside the question. Only questions asked with it are sent to Tavily, never files or answers.

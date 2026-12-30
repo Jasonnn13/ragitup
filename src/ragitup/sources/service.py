@@ -13,7 +13,8 @@ from ragitup.sources import store
 from ragitup.sources.download import Downloader
 from ragitup.sources.notion import Notion
 from ragitup.sources.origin import MAX_PAGES, Origin, SourceError
-from ragitup.sources.sitemap import Sitemap, website
+from ragitup.sources.sitemap import Sitemap
+from ragitup.sources.website import website
 
 KINDS = {"sitemap": "Website", "notion": "Notion"}
 INTERVALS = {

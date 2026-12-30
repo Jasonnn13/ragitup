@@ -2,7 +2,7 @@ import pytest
 
 from ragitup.knowledge.webpage import decode_html, read_html
 from ragitup.sources.notion import plain_text
-from ragitup.sources.sitemap import website
+from ragitup.sources.website import website
 
 
 def test_only_the_main_part_of_a_web_page_is_read() -> None:

@@ -3,17 +3,14 @@
 import html
 import re
 import zlib
-from urllib.parse import urldefrag, urljoin, urlsplit
+from urllib.parse import urldefrag
 
-from ragitup.knowledge.webpage import BrokenWebPage, decode_html, read_html
-from ragitup.sources.download import Downloader, Reply
-from ragitup.sources.network import pinned_request
-from ragitup.sources.origin import MAX_PAGES, Content, Listing, Page, PageGone, SourceError
+from ragitup.sources.download import Downloader
+from ragitup.sources.origin import MAX_PAGES, Content, Listing, Page, SourceError
+from ragitup.sources.website import Website, require_success, website
 
 MAX_SITEMAPS = 50
 MAX_SITEMAP_BYTES = 10 * 1024 * 1024
-MAX_PAGE_BYTES = 5 * 1024 * 1024
-MAX_REDIRECTS = 5
 # A pattern instead of an XML parser, because XML can be built to expand without limit.
 _LOCATION = re.compile(r"<loc>\s*(?:<!\[CDATA\[)?([^<\]]+)")
 
@@ -22,11 +19,9 @@ class Sitemap:
     def __init__(
         self, downloader: Downloader, address: str, scope: str, private_sites: tuple[str, ...]
     ) -> None:
-        """private_sites are host names that may be in a private network."""
-        self._downloader = downloader
+        self._website = Website(downloader, address, private_sites)
         self._address = address
         self._scope = scope
-        self._private_sites = private_sites
 
     def list_pages(self) -> Listing:
         text = self._read_sitemap(self._address)
@@ -52,26 +47,7 @@ class Sitemap:
         return None
 
     def read(self, page: Page) -> Content:
-        reply = self._fetch(page.url, MAX_PAGE_BYTES)
-        if reply.status in {404, 410}:
-            raise PageGone
-        _require_success(reply)
-        content_type = reply.headers.get("content-type", "")
-        kind = content_type.split(";")[0].strip().lower()
-        title, text = "", decode_html(reply.body, content_type)
-        if kind == "text/plain":
-            text = text.strip()
-        elif kind in {"text/html", "application/xhtml+xml"}:
-            try:
-                found = read_html(text)
-            except BrokenWebPage as error:
-                raise SourceError(str(error)) from error
-            title, text = found.title, found.text
-        else:
-            raise SourceError("This is not a web page.")
-        if not text:
-            raise SourceError("No text was found. The page may need a browser to show its text.")
-        return Content(title or page.url, text)
+        return self._website.read(page.url).content()
 
     def _usable(self, text: str) -> dict[str, None]:
         """Return the addresses in a sitemap that may be read, in order and without repetition."""
@@ -82,10 +58,10 @@ class Sitemap:
         }
 
     def _read_sitemap(self, url: str) -> str:
-        reply = self._fetch(url, MAX_SITEMAP_BYTES)
+        _, reply = self._website.fetch(url, MAX_SITEMAP_BYTES)
         if reply.status in {404, 410}:
             raise SourceError(f"There is no sitemap at {url}.")
-        _require_success(reply)
+        require_success(reply)
         body = reply.body
         if body.startswith(b"\x1f\x8b"):
             body = _unpack(body)
@@ -97,40 +73,9 @@ class Sitemap:
             )
         return text
 
-    def _fetch(self, url: str, max_bytes: int) -> Reply:
-        for _ in range(MAX_REDIRECTS):
-            pinned, options = pinned_request(url, self._private_sites)
-            reply = self._downloader.fetch("GET", pinned, max_bytes, **options)
-            if reply.status not in {301, 302, 303, 307, 308}:
-                return reply
-            try:
-                url = urljoin(url, reply.headers.get("location", ""))
-            except ValueError:
-                url = ""
-            if website(url) != website(self._address):
-                raise SourceError("The address leads to a different website.")
-        raise SourceError("The address leads from one page to the next without end.")
-
-
-def website(url: str) -> tuple[str, int | None] | None:
-    """Return the host and port, treating www.example.com as example.com. None if unusable."""
-    try:
-        parts = urlsplit(url)
-        host, port = parts.hostname, parts.port
-    except ValueError:
-        return None
-    if parts.scheme not in {"http", "https"} or not host or "@" in parts.netloc:
-        return None
-    return host.removeprefix("www."), port
-
 
 def _locations(text: str) -> list[str]:
     return [urldefrag(html.unescape(found.strip()))[0] for found in _LOCATION.findall(text)]
-
-
-def _require_success(reply: Reply) -> None:
-    if not 200 <= reply.status < 300:
-        raise SourceError(f"The website answered with an error (HTTP {reply.status}).")
 
 
 def _unpack(data: bytes) -> bytes:

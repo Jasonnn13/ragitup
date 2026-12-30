@@ -586,7 +586,7 @@ def test_too_many_or_too_large_pages(
     assert "The rest was left out" in result and "removed" not in result
 
     monkeypatch.setattr("ragitup.sources.sitemap.MAX_PAGES", 2000)
-    monkeypatch.setattr("ragitup.sources.sitemap.MAX_PAGE_BYTES", 1024**2)
+    monkeypatch.setattr("ragitup.sources.website.MAX_PAGE_BYTES", 1024**2)
     world.pages["/leave"] = html("Leave", "x" * 1024**2)
     assert "It is larger than 1 MB." in sync(site)
 

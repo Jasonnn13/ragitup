@@ -350,6 +350,10 @@ form + details, p + details, details + details, details + p { margin-top: 1rem; 
   .opening .ask { flex-wrap: wrap; }
   .opening .ask select { flex-basis: 100%; max-width: none; border-right: 0; border-bottom: 1px solid var(--line); }
   .opening .ask input { flex: 1; }
+  /* Three buttons leave no room to write beside them. */
+  .ask:has(.attach ~ .attach ~ .attach) { flex-wrap: wrap; }
+  .ask:has(.attach ~ .attach ~ .attach) #question { flex: 1 0 100%; order: -1; }
+  .ask:has(.attach ~ .attach ~ .attach) button { margin-left: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }

@@ -48,24 +48,36 @@ class Explanation:
 
 @dataclass(frozen=True)
 class Place:
-    """Where a passage ended up in the search."""
+    """Where a passage ended up in a search."""
 
+    search: Row
+    point_id: str
     position: int
     score: float
     keyword_score: float
     meaning_score: float
+
+    @property
+    def good(self) -> bool:
+        search = self.search
+        return bool(self.score >= search["threshold"] and self.position <= search["top_n"])
+
+    @property
+    def left_out(self) -> bool:
+        """Whether a model decided that the passage does not help."""
+        return self.point_id in set(self.search["left_out"])
 
 
 def explain(
     db: Connection,
     account: Row,
     assistant: Row,
-    search: Row,
+    searches: list[Row],
     expected: str,
     document_name: str = "",
     chosen: int | None = None,
 ) -> Explanation:
-    """Compare what the answer should have said with what its search did."""
+    """Compare what the answer should have said with what its searches did."""
     if not expected.strip() or len(expected) > MAX_EXPECTED:
         raise FormError(
             f"Enter what the answer should have said, in 1 to {MAX_EXPECTED:,} characters."
@@ -73,30 +85,42 @@ def explain(
     words = important_words(expected)
     if not words:
         raise FormError("Use a few more words, so that the right passage can be found.")
-    places = {
-        point_id: Place(position, *scores)
-        for position, (point_id, *scores) in enumerate(search["compared"], 1)
-    }
-    passages = _expected_passages(db, account, assistant, search, words, document_name, places)
+    places = _best_places(searches)
+    asked = important_words(searches[0]["question"])
+    passages = _expected_passages(db, account, assistant, asked, words, document_name, places)
     if not passages:
         return _nowhere(db, assistant)
     passage = next((item for item in passages if item["id"] == chosen), passages[0])
-    failed, reason, fixes = _follow(assistant, search, passage, places.get(passage["point_id"]))
+    failed, reason, fixes = _follow(assistant, searches, passage, places.get(passage["point_id"]))
     others = [item for item in passages if item is not passage]
     return Explanation(failed, reason, fixes, passage, others)
+
+
+def _best_places(searches: list[Row]) -> dict[str, Place]:
+    """Return where each passage came furthest, by its point ID."""
+    places: dict[str, Place] = {}
+    for search in searches:
+        for position, (point_id, *scores) in enumerate(search["compared"], 1):
+            place = Place(search, point_id, position, *scores)
+            if point_id not in places or _progress(place) > _progress(places[point_id]):
+                places[point_id] = place
+    return places
+
+
+def _progress(place: Place) -> tuple[bool, bool, float]:
+    return place.good, not place.left_out, place.score
 
 
 def _expected_passages(
     db: Connection,
     account: Row,
     assistant: Row,
-    search: Row,
+    asked: set[str],
     words: set[str],
     document_name: str,
     places: dict[str, Place],
 ) -> list[Row]:
     """Return the passages that most likely contain the expected answer, best first."""
-    asked = important_words(search["question"])
     similar = store.find_similar(
         db,
         account["id"],
@@ -135,7 +159,7 @@ def _nowhere(db: Connection, assistant: Row) -> Explanation:
 
 
 def _follow(
-    assistant: Row, search: Row, passage: Row, place: Place | None
+    assistant: Row, searches: list[Row], passage: Row, place: Place | None
 ) -> tuple[int, str, list[Fix]]:
     """Return the step at which a passage got lost, the reason and what to do."""
     settings = f"/assistants/{assistant['id']}/settings"
@@ -150,17 +174,19 @@ def _follow(
         if not passage["enabled"]:
             reason = "The passage is turned off, so the search ignores it."
             return MISSING, reason, [Fix("Turn it on.", "Open passage", _url(passage))]
-        if passage["revision"] > search["newest_revision"]:
+        if passage["revision"] > searches[-1]["newest_revision"]:
             reason = "The passage was added or changed after this answer."
             return MISSING, reason, [Fix("Ask the question again.")]
-        return NOT_FOUND, *_why_not_found(assistant, search, passage, settings, edit)
+        return NOT_FOUND, *_why_not_found(assistant, searches, passage, settings, edit)
 
-    chosen = [item for item in search["compared"] if item[1] >= search["threshold"]]
-    given = min(len(chosen), search["top_n"])
-    if place.score >= search["threshold"] and place.position <= search["top_n"]:
+    if place.good:
+        search = place.search
+        chosen = [item for item in search["compared"] if item[1] >= search["threshold"]]
+        given = min(len(chosen), search["top_n"])
+        # With several searches, the answer model got the passages of all of them.
+        number = f" as number {place.position} of {given}" if len(searches) == 1 else ""
         reason = (
-            f"The answer model was given this passage as number {place.position} of {given},"
-            " but its answer says something else."
+            f"The answer model was given this passage{number}, but its answer says something else."
         )
         fixes = [
             Fix(
@@ -186,15 +212,17 @@ def _follow(
             )
         )
         return IGNORED, reason, fixes
-    return LOW_SCORE, *_why_left_out(assistant, search, place, settings, edit)
+    return LOW_SCORE, *_why_not_good(assistant, place, settings, edit)
 
 
 def _why_not_found(
-    assistant: Row, search: Row, passage: Row, settings: str, edit: Fix
+    assistant: Row, searches: list[Row], passage: Row, settings: str, edit: Fix
 ) -> tuple[str, list[Fix]]:
-    compared, limit = len(search["compared"]), search["candidates"]
+    compared, limit = min(len(item["compared"]) for item in searches), searches[0]["candidates"]
     passages = "passage" if compared == 1 else "passages"
     reason = f"The search compared {compared} {passages}, and this one was not among them."
+    if len(searches) > 1:
+        reason = f"None of the {len(searches)} searches found this passage."
     if compared < limit:
         # With room left, the search returns everything it has.
         again = "The search index does not have it. Process the file again."
@@ -208,9 +236,8 @@ def _why_not_found(
     return reason, [edit]
 
 
-def _why_left_out(
-    assistant: Row, search: Row, place: Place, settings: str, edit: Fix
-) -> tuple[str, list[Fix]]:
+def _why_not_good(assistant: Row, place: Place, settings: str, edit: Fix) -> tuple[str, list[Fix]]:
+    search = place.search
     # Rounded down, so a score just below the limit does not look as if it had reached it.
     score, meaning, keywords = (
         int(value * 100) for value in (place.score, place.meaning_score, place.keyword_score)

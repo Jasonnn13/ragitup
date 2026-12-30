@@ -49,7 +49,8 @@ class Web:
 @dataclass(frozen=True)
 class Answer:
     text: str
-    search: Search
+    # What was looked for in the knowledge, in this order.
+    searches: list[Search]
     unanswered: bool = False
     # The passages the answer refers to, by their number in the text.
     sources: dict[int, Source] = field(default_factory=dict)
@@ -110,7 +111,7 @@ def answer(
         web_question, pages = _search_web(web, models, model, trace, question)
         passages += pages
     nothing_found = Answer(
-        assistant["empty_reply"], found, unanswered=True, web_question=web_question
+        assistant["empty_reply"], [found], unanswered=True, web_question=web_question
     )
     if not passages:
         yield nothing_found
@@ -136,7 +137,7 @@ def answer(
         return
     text = prompts.keep_citations(text, len(passages) if assistant["show_citations"] else 0)
     sources = {number: passages[number - 1] for number in prompts.cited_numbers(text)}
-    yield Answer(text, found, sources=sources, web_question=web_question)
+    yield Answer(text, [found], sources=sources, web_question=web_question)
 
 
 def _search_web(

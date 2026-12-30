@@ -94,5 +94,7 @@ def check(db: Connection, tools: Tools, test: Row) -> Verdict:
     reply = "".join(models.chat(answer_model(db, assistant), messages, {"temperature": 0}))
     correct, reason = read_verdict(reply)
     wanted = test["document_name"]
-    found = any(passage.document_name == wanted for passage in given.search.passages)
-    return Verdict(text, found if wanted else None, correct, reason, given.search)
+    found = any(
+        passage.document_name == wanted for item in given.searches for passage in item.passages
+    )
+    return Verdict(text, found if wanted else None, correct, reason, given.searches)

@@ -40,12 +40,14 @@ class Search:
     newest_revision: int
     # Everything that was scored, best first.
     compared: list[Passage]
+    # The point IDs of good passages that turned out not to help.
+    left_out: frozenset[str] = frozenset()
 
     @property
     def passages(self) -> list[Passage]:
         """The passages that are good enough to use."""
         good = [item for item in self.compared if item.score >= self.settings.threshold]
-        return good[: self.settings.top_n]
+        return [item for item in good[: self.settings.top_n] if item.point_id not in self.left_out]
 
 
 def search_settings(

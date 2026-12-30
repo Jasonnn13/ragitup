@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from ragitup.assistants.answering import Answer
 from ragitup.assistants.attachments import AttachedFile
 from ragitup.db import Connection, Row, as_text, generation, single
-from ragitup.explaining.store import save_search
+from ragitup.explaining.store import save_searches
 from ragitup.forms import FormError
 from ragitup.sharing import VISIBLE
 
@@ -248,7 +248,7 @@ def add_message(
                 for number, source in answer.sources.items()
             ],
         )
-        save_search(db, answer.search, message_id=message_id)
+        save_searches(db, answer.searches, message_id=message_id)
     return message_id
 
 

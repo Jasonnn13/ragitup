@@ -59,7 +59,7 @@ class Tools:
 
 @dataclass(frozen=True)
 class SyncedPage:
-    """A page from a data source."""
+    """A page or file from a data source."""
 
     source_id: int
     external_id: str
@@ -67,6 +67,9 @@ class SyncedPage:
     version: str | None
     title: str
     text: str
+    # The content of a file, which is used instead of the text.
+    data: bytes | None = None
+    kind: str = "txt"
 
 
 def create_knowledge_base(db: Connection, name: str, parser: str) -> int:
@@ -193,11 +196,12 @@ def save_page(
     title, body = (
         text.encode(errors="replace").decode().replace("\0", "") for text in (page.title, page.text)
     )
-    data = f"{title}\n\n{body}".encode()
+    data = f"{title}\n\n{body}".encode() if page.data is None else page.data
     details = {
         "source_id": page.source_id,
         "external_id": page.external_id,
         "name": title[:255],
+        "kind": page.kind,
         "size": len(data),
         "url": page.url,
         "content_hash": hashlib.sha256(data).hexdigest(),

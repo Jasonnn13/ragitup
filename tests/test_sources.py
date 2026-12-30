@@ -29,6 +29,7 @@ from tests.conftest import (
     stored_data,
     wait_for_files,
 )
+from tests.test_parsing import pdf_with_text
 
 SITE = "https://www.example.com"
 SITEMAP = f"{SITE}/sitemap.xml"
@@ -61,6 +62,9 @@ class World:
         self.special: dict[str, httpx.Response] = {}
         self.notes: dict[str, dict[str, Any]] = {}
         self.unlisted: set[str] = set()
+        # The blocks in a Notion page or block, and the content of files in Notion.
+        self.blocks: dict[str, list[dict[str, Any]]] = {}
+        self.files: dict[str, httpx.Response] = {}
         self.busy = 0
         self.before: Callable[[httpx.Request], None] = lambda request: None
 
@@ -81,6 +85,9 @@ class World:
             return openrouter(request)
         if request.url.host == "api.notion.com":
             return self._notion(request)
+        if request.headers["host"] == "files.example.org":
+            assert "authorization" not in request.headers
+            return self.files[request.url.path]
         # The connection goes to the checked address, and only the header has the name.
         assert request.url.host == SITE_IP, f"Unexpected request to {request.url}"
         assert request.headers["host"] == "www.example.com"
@@ -108,6 +115,8 @@ class World:
             return httpx.Response(
                 200, json={"results": listed[start : start + 1], "next_cursor": cursor}
             )
+        if path.startswith("/v1/blocks/"):
+            return self._blocks(path.split("/")[3], path.endswith("/children"))
         note = self.notes.get(path.split("/")[3])
         if note is None:
             return httpx.Response(404, json={"code": "object_not_found"})
@@ -115,6 +124,21 @@ class World:
             answer = {"markdown": note["text"], "truncated": False, "unknown_block_ids": []}
             return httpx.Response(200, json=answer | note.get("more", {}))
         return httpx.Response(200, json=note)
+
+    def _blocks(self, block_id: str, children: bool) -> httpx.Response:
+        if children:
+            blocks = self.blocks.get(block_id, [])
+            return httpx.Response(200, json={"results": blocks, "next_cursor": None})
+        for block in sum(self.blocks.values(), []):
+            if block["id"] == block_id:
+                return httpx.Response(200, json=block)
+        return httpx.Response(404, json={"code": "object_not_found"})
+
+
+def file_block(block_id: str, name: str, kind: str = "file") -> dict[str, Any]:
+    address = {"url": f"https://files.example.org/{name}?signature=1"}
+    details = {"type": "file", "file": address} | ({"name": name} if kind == "file" else {})
+    return {"id": block_id, "type": kind, kind: details, "has_children": False}
 
 
 def sitemap(*paths: str) -> str:
@@ -138,7 +162,7 @@ def resolve_to(monkeypatch: pytest.MonkeyPatch, **names: list[str]) -> None:
 
 @pytest.fixture
 def world(outside: Outside, monkeypatch: pytest.MonkeyPatch) -> World:
-    resolve_to(monkeypatch, www_example_com=[SITE_IP])
+    resolve_to(monkeypatch, www_example_com=[SITE_IP], files_example_org=[SITE_IP])
     world = World()
     outside.reply = world
     return world
@@ -348,6 +372,81 @@ def test_long_notion_page_is_read_in_parts(notion: TestClient, world: World) -> 
     world.unlisted.add("part-2")
     assert "1 changed" in sync(notion)
     assert "The second part." in found(notion, "second part")
+
+
+@pytest.fixture
+def notion_files(notion: TestClient, world: World) -> TestClient:
+    """An admin with a Notion page that has a PDF, and a text file inside of a list."""
+    world.blocks = {
+        "page-1": [
+            {"id": "list", "type": "toggle", "toggle": {}, "has_children": True},
+            {"id": "inner", "type": "child_page", "child_page": {}, "has_children": True},
+            file_block("block-1", "rules.pdf", "pdf"),
+            file_block("block-2", "archive.zip"),
+        ],
+        "list": [file_block("block-3", "Canteen.txt")],
+        "inner": [file_block("block-4", "of another page.txt")],
+    }
+    world.files = {
+        "/rules.pdf": httpx.Response(200, content=pdf_with_text("Refunds take 14 days")),
+        "/Canteen.txt": httpx.Response(200, text="Lunch starts at noon."),
+    }
+    text = 'See <pdf source="x">the rules</pdf>.'
+    world.note("page-1", "Leave", text, "2026-02-01T10:00:00.000Z")
+    assert "2 added, 1 changed" in sync(notion)
+    return notion
+
+
+def test_files_on_notion_pages(notion_files: TestClient, world: World, outside: Outside) -> None:
+    everything = found(notion_files, "refunds and lunch")
+    assert "Refunds take 14 days" in everything and "Lunch starts at noon." in everything
+    listed = notion_files.get("/knowledge/1").text
+    assert "rules.pdf" in listed and "Canteen.txt" in listed and "archive.zip" not in listed
+
+    assert "Nothing changed" in sync(notion_files)
+    outside.requests.clear()
+    assert "Nothing changed" in sync(notion_files)
+    assert not [r for r in outside.requests if r.headers["host"] == "files.example.org"]
+
+    world.files["/Canteen.txt"] = httpx.Response(200, text="Lunch starts at one.")
+    world.blocks["page-1"].pop(2)
+    world.note("page-1", "Leave", "The <file>plan</file>.", "2026-03-01T10:00:00.000Z")
+    assert "2 changed, 1 removed" in sync(notion_files)
+    everything = found(notion_files, "refunds and lunch")
+    assert "starts at one" in everything and "14 days" not in everything
+
+    del world.notes["page-1"]
+    assert "2 removed" in sync(notion_files)
+
+
+def test_new_file_that_cannot_be_loaded_is_tried_again(
+    notion_files: TestClient, world: World
+) -> None:
+    world.blocks["page-1"].append(file_block("block-5", "Parking.txt"))
+    world.note("page-1", "Leave", "The <file>plan</file>.", "2026-03-01T10:00:00.000Z")
+    world.files["/Parking.txt"] = httpx.Response(500)
+    assert "Parking.txt could not be loaded (HTTP 500)" in sync(notion_files)
+    world.files["/Parking.txt"] = httpx.Response(200, text="Parking is free.")
+    assert "1 added" in sync(notion_files)
+
+
+def test_notion_file_in_the_private_network_is_refused(
+    notion_files: TestClient, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    resolve_to(monkeypatch, files_example_org=["10.0.0.5"])
+    world.note("page-1", "Leave", "The <file>plan</file>.", "2026-03-01T10:00:00.000Z")
+    assert "not on the public internet" in sync(notion_files)
+
+
+def test_files_count_as_pages(
+    notion: TestClient, world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("ragitup.sources.notion.MAX_PAGES", 3)
+    world.blocks["page-1"] = [file_block(f"block-{n}", f"{n}.txt") for n in range(5)]
+    world.files = {f"/{n}.txt": httpx.Response(200, text=f"File {n}.") for n in range(5)}
+    world.note("page-1", "Leave", "<file>all</file>", "2026-02-01T10:00:00.000Z")
+    result = sync(notion)
+    assert "1 added, 1 changed" in result and "The rest was left out" in result
 
 
 def test_pages_wait_when_automatic_processing_is_off(

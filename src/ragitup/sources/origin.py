@@ -43,7 +43,12 @@ class Listing:
 @dataclass(frozen=True)
 class Content:
     title: str
-    text: str
+    text: str = ""
+    # If the content is a file instead of a text, and its type.
+    data: bytes | None = None
+    kind: str = "txt"
+    # Files that belong to this page. They are read like pages.
+    files: tuple[Page, ...] = ()
 
 
 class Origin(Protocol):

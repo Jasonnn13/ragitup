@@ -1,6 +1,7 @@
 import logging
 import time
 from collections.abc import Callable
+from dataclasses import replace
 
 from ragitup.db import Connection, Database, Row
 from ragitup.files import FilesUnavailable
@@ -109,8 +110,24 @@ def sync(
             continue
         readable += 1
         failures = 0
+        if content.files:
+            listed = {page.id for page in pages}
+            files = [file for file in content.files if file.id not in listed]
+            room = max(listing.limit - len(pages), 0)
+            pages += files[:room]
+            if len(files) > room:
+                listing = replace(listing, complete=False)
+        # Read this page again next time, in case one of its new files cannot be saved now.
+        new_files = any(file.id not in known for file in content.files)
         synced = SyncedPage(
-            source["id"], page.id, page.url, page.version, content.title, content.text
+            source_id=source["id"],
+            external_id=page.id,
+            url=page.url,
+            version=None if new_files else page.version,
+            title=content.title,
+            text=content.text,
+            data=content.data,
+            kind=content.kind,
         )
         process = bool(source["auto_process"])
         base_id = source["knowledge_base_id"]

@@ -149,7 +149,7 @@ def list_pages(db: Connection, source_id: int) -> list[Row]:
 
 def add_page(db: Connection, knowledge_base_id: int, page: dict[str, Any]) -> int:
     """Add a page from a data source. Runs in the caller's transaction, like add_document."""
-    document_id = add_document(db, knowledge_base_id, page["name"], "txt", page["size"])
+    document_id = add_document(db, knowledge_base_id, page["name"], page["kind"], page["size"])
     db.execute(
         "UPDATE document SET source_id = %(source_id)s, external_id = %(external_id)s"
         " WHERE id = %(id)s",

@@ -92,6 +92,21 @@ def model_of_run(db: Connection, tools: Tools, assistant: Row, chosen: str) -> s
     return chosen
 
 
+def pair_results(first: list[Row], second: list[Row]) -> list[tuple[Row, Row]]:
+    """Return the results of the same tests in two runs, different verdicts first.
+
+    A test that was changed or deleted since, or is new, cannot be compared.
+    """
+    others = {(item["test_id"], item["question"], item["expected"]): item for item in second}
+    pairs = [
+        (item, others[key])
+        for item in sorted(first, key=lambda item: item["id"])
+        if item["test_id"]
+        and (key := (item["test_id"], item["question"], item["expected"])) in others
+    ]
+    return sorted(pairs, key=lambda pair: pair[0]["correct"] == pair[1]["correct"])
+
+
 def check(db: Connection, tools: Tools, test: Row) -> Verdict:
     """Ask the assistant a test question and judge its answer. Nothing is saved."""
     assistant = assistants.get_assistant(db, test["assistant_id"])

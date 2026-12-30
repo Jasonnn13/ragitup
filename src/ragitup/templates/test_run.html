@@ -40,6 +40,14 @@
   </div>
   <aside class="margin">
     {{ score(run) }}
+    {% if others %}
+    <form method="get" action="/assistants/{{ assistant.id }}/tests/runs/{{ run.id }}/compare" class="stack">
+      <label>Compare with the run of
+        <select name="other">{% for other in others %}<option value="{{ other.id }}">{{ title(other, model_names) }}</option>{% endfor %}</select>
+      </label>
+      <button class="quiet">Compare</button>
+    </form>
+    {% endif %}
     <p><a href="/assistants/{{ assistant.id }}/tests">All tests</a></p>
   </aside>
 </div>

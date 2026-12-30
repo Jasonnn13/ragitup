@@ -114,10 +114,27 @@ def show_run(request: Request, db: Db, assistant: Assistant, run_id: int) -> Res
     context = {
         "assistant": assistant,
         "run": _run(runs, run_id),
+        "others": [run for run in runs if run["id"] != run_id],
         "model_names": _model_labels(db, runs),
         "results": store.list_results(db, run_id),
     }
     return templates.TemplateResponse(request, "test_run.html", context)
+
+
+@router.get("/runs/{run_id}/compare")
+def compare_runs(
+    request: Request, db: Db, assistant: Assistant, run_id: int, other: int
+) -> Response:
+    runs = store.list_runs(db, assistant["id"])
+    chosen = [_run(runs, run_id), _run(runs, other)]
+    pairs = service.pair_results(store.list_results(db, run_id), store.list_results(db, other))
+    context = {
+        "assistant": assistant,
+        "runs": chosen,
+        "model_names": _model_labels(db, chosen),
+        "pairs": pairs,
+    }
+    return templates.TemplateResponse(request, "test_compare.html", context)
 
 
 @router.post("/runs/{run_id}/stop")

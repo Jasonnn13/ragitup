@@ -256,3 +256,38 @@ def test_tests_run_only_with_an_offered_model(
     assert response.status_code == 400
     assert 'role="alert"' in response.text
     assert "/runs/1" not in assistant.get(TESTS).text
+
+
+def test_two_runs_next_to_each_other(
+    assistant: TestClient, outside: Outside, several: Several
+) -> None:
+    several.models["acme/small"] = lambda: says("30 days [1].")
+    add(assistant, question="Same in both?", expected="days")
+    add(assistant)
+    add(assistant, question="Changed later?")
+    run(assistant)
+    run(assistant, llm=NAMES[1])
+    assert assistant.post(f"{TESTS}/3", data=TEST | {"question": "Changed?"}).status_code == 303
+    add(assistant, question="New?")
+    run(assistant)
+
+    assert f'action="{TESTS}/runs/1/compare"' in assistant.get(f"{TESTS}/runs/1").text
+    page = words(assistant.get(f"{TESTS}/runs/1/compare?other=2").text)
+    assert page.index("acme/chat (OpenRouter)") < page.index("acme/small (OpenRouter)")
+    # Where the verdicts differ comes first.
+    assert page.index("How many vacation days?") < page.index("Same in both?")
+    assert "Correct, the right file was found 25 days. Wrong, the right file was found 30" in page
+    assert "in common are shown" not in page
+    page = words(assistant.get(f"{TESTS}/runs/2/compare?other=3").text)
+    assert "Changed" not in page.split("Expected", 1)[1]
+    assert "in common are shown" in page
+
+
+def test_only_own_runs_can_be_compared(assistant: TestClient, several: Several) -> None:
+    assistant.post("/assistants/new", data=FORM | {"name": "Second"})
+    add(assistant)
+    run(assistant)
+    assert assistant.get(f"{TESTS}/runs/1/compare?other=1").status_code == 200
+    for path in (f"{TESTS}/runs/1/compare?other=9", "/assistants/2/tests/runs/1/compare?other=1"):
+        assert assistant.get(path).status_code == 404
+    assert join(assistant, "bob").get(f"{TESTS}/runs/1/compare?other=1").status_code == 404

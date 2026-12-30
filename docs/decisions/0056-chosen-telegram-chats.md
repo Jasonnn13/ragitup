@@ -1,0 +1,23 @@
+# 0056: Builders choose Telegram chats from those that tried to ask
+
+- **Status:** accepted
+- **Context:** Anyone on Telegram can find a bot by its username and read what the assistant knows. Builders want to allow only some people and groups. Telegram identifies them by a number, which neither they nor the builder normally see.
+- **Decision:**
+  - A builder can turn on that only chosen people and groups get answers. It is off by default.
+  - What is chosen is a chat: the direct chat of a person, or a group. A chosen person cannot ask in a group that was not chosen. In a chosen group, everyone can ask.
+  - Whoever is not chosen gets no reply. The Publish page shows the name and number of the latest 20 of them, with a button to allow them.
+  - Their names are kept only in memory, and the text of their messages not at all.
+  - The bot checks the list in the database for each message, before anything else happens.
+- **Why:**
+  - Nobody has to look up a number, and nobody can be allowed by a typing mistake.
+  - Everyone in a group reads the answer, so the group decides and not the person who asks.
+  - No reply gives strangers nothing to try out, and costs nothing.
+- **Rejected alternatives:**
+  - **A list of usernames:** easy to type, but not everyone has one, and another person can take a username that was given up.
+  - **An invitation link with a secret, for example `t.me/<bot>?start=<secret>`:** convenient, but whoever gets the link forwarded is allowed too.
+  - **Tell strangers that they have to ask for access:** friendlier, but answers people who should get no answer.
+- **Consequences:**
+  - People choose their own names, so a stranger can use a known one. The page says to check the username.
+  - After a restart, or if more than 20 others wrote, someone has to write again before they can be allowed.
+  - If Telegram turns a group into a supergroup, its number changes, and it has to be allowed again.
+  - Discord has no such list. There, whoever manages a server decides who can write to the bot.

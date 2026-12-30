@@ -1,0 +1,23 @@
+# 0055: In chat apps the builder chooses thorough answers and the web, programs choose themselves
+
+- **Status:** accepted
+- **Context:** In the web chat, people choose web search ([0050](0050-web-search-with-tavily.md)) and a thorough answer ([0051](0051-thorough-answers-as-repeated-searches.md)) with a button for each question. Messages in Discord and Telegram have no such buttons. Programs send a request in the format of OpenAI, and test questions are asked in runs. In 0051, a thorough answer counts once towards the hourly limit, although it costs more.
+- **Decision:**
+  - For each bot, the builder chooses whether every question gets a thorough answer, and whether every question searches the web.
+  - A program adds `"thorough": true` or `"web": true` to a request. A builder chooses both for a test run.
+  - All of this works only while the settings of the assistant allow it. A bot whose choice is no longer allowed answers without it. A program gets an error.
+  - The web search of a program gets only its last message. It is never completed from earlier ones.
+  - A thorough answer counts towards the hourly limit as many questions as it may search, which the builder sets from 2 to 10. If nothing was asked in the last hour, one is always allowed.
+- **Why:**
+  - People in a chat app do not have to learn anything, and the same words are never understood as a command by mistake.
+  - One setting of the assistant stays in charge everywhere, so turning it off works at once.
+  - Earlier messages of a program were perhaps not meant for the web, and it cannot say so.
+  - The number of searches is known before the answer starts, and the cost follows from it.
+- **Rejected alternatives:**
+  - **Commands such as `/web` in a message:** let people choose, but Discord treats a slash as its own command, and nobody finds a command that is not shown.
+  - **Count the searches after the answer:** more exact, but many answers at once could go far over the limit.
+  - **A separate limit for thorough answers:** one more number to set, for the same bill.
+- **Consequences:**
+  - People who write to a bot may not know that their question goes to Tavily. The Publish page asks the builder to tell them.
+  - Published assistants with thorough answers reach their hourly limit sooner than before.
+  - Questions through the API still have no hourly limit, because only holders of a key can ask.

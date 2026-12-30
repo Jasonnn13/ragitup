@@ -16,7 +16,7 @@ You need [Docker](https://docs.docker.com/get-docker/) with 4 GB of memory and 6
 6. Open **Assistants**, create one and ask it something in **Test chat**.
 7. In its **Tests** tab, save questions with the answers you expect, and run them after each change to see whether the answers got better.
 8. Below a bad answer, open **Why is this answer bad?** to see where the right text got lost and what to change.
-9. Open its **Publish** tab to get a link, a chat button for your website, or a bot for Discord or Telegram. Anyone on Telegram can find a bot by its username, so do not connect internal knowledge there.
+9. Open its **Publish** tab to get a link, a chat button for your website, or a bot for Discord or Telegram. Anyone on Telegram can find a bot by its username, so for internal knowledge, let it answer only chosen people and groups.
 
 With many files, define labels such as “Department” or “Valid until” in the **Labels** tab of a knowledge base. The answer model can fill them in for new files. The file list can then be filtered by them, and several files can be changed at once. In its settings, an assistant can be limited to files with certain labels, such as those that are still valid today.
 
@@ -26,7 +26,9 @@ To make diagrams, charts and photos count too, choose a **Picture model** on the
 
 To let people search the web too, an admin connects [Tavily](https://tavily.com) on the **Models** page. Then turn on **Let people search the web too** in the same settings. A globe appears beside the question. Only questions asked with it are sent to Tavily, never files or answers.
 
-For questions that need several files, turn on **Let people choose a thorough answer** there. A magnifying glass appears beside the question. With it, the answer model looks at what was found and searches again for what is missing. Such answers take longer and cost more.
+For questions that need several files, turn on **Let people choose a thorough answer** there. A magnifying glass appears beside the question. With it, the answer model looks at what was found and searches again for what is missing. Such answers take longer and cost more, so each counts as several questions towards the hourly limit.
+
+In Discord and Telegram there are no such buttons. In the **Publish** tab, choose for each bot whether it searches the web and gives thorough answers.
 
 To look something up yourself, open **Search**. It searches several knowledge bases without an assistant and can sum up what it finds.
 
@@ -67,7 +69,7 @@ If someone forgets their password, create a new link on their page. Have a secon
 
 The **API** tab of an assistant or a knowledge base creates a key and shows examples to copy.
 
-- **Ask an assistant** from any program that works with OpenAI. Change its address to `http://localhost:8000/api/v1`, its key, and its model to the name of the assistant. Answers come with their sources.
+- **Ask an assistant** from any program that works with OpenAI. Change its address to `http://localhost:8000/api/v1`, its key, and its model to the name of the assistant. Answers come with their sources. Add `"thorough": true` or `"web": true` to a request for a thorough answer or a web search, if the assistant allows it.
 - **Search a knowledge base**, and add, list and delete its files.
 
 A key opens only the assistant or knowledge base it was created for. It stops working when you revoke it, on its last day, or when the person who created it loses access. Whoever has a key can spend on your model accounts, so never put one in a web page.

@@ -278,15 +278,16 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Accounts**
 
-- [ ] Two roles: admins manage accounts, models, Langfuse and backups, and builders work with knowledge and assistants
-- [ ] Add a person with a link that works once, with which they choose their own password. The same kind of link resets a password
-- [ ] Turn accounts off and on, delete them, and hand their content to someone else
-- [ ] Change your own password, and sign out everywhere
-- [ ] Failed sign-ins pause only the account they were for
+- [x] Two roles: admins manage accounts, models, Langfuse and backups, and builders work with knowledge and assistants
+- [x] Add a person with a link that works once, with which they choose their own password. The same kind of link resets a password
+- [x] Turn accounts off and on, and delete them
+- [x] Change your own password, and sign out everywhere
+- [x] Failed sign-ins pause only the account they were for
 
 **Sharing**
 
-- [ ] An owner for each knowledge base and assistant, and a choice between "Only me" and "Team"
+- [ ] An owner for each knowledge base and assistant, who makes it private (only they can open it) or public (everyone with an account)
+- [ ] Hand the content of a deleted account to someone else
 - [ ] Description, language and picture of a knowledge base
 
 **API for assistants**

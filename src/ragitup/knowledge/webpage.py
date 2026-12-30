@@ -30,6 +30,7 @@ TOO_LONG = "This web page is too long. Split it into smaller files."
 # Pieces of text between two tags, and table cells. Each one needs memory and time.
 MAX_PIECES = 2_000_000
 MAX_LINKS = 10_000
+MAX_ADDRESS = 2000
 
 
 class BrokenWebPage(Exception):
@@ -265,6 +266,8 @@ class _Reader(HTMLParser):
 
     def _add_link(self, tag: str, attrs: dict[str, str | None]) -> None:
         address = attrs.get("href") or ""
+        if len(address) > MAX_ADDRESS:
+            return
         if tag == "base":
             self.base = self.base or address
         elif address and "nofollow" not in (attrs.get("rel") or "") and len(self.links) < MAX_LINKS:

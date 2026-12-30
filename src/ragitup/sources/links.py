@@ -8,6 +8,7 @@ from urllib.robotparser import RobotFileParser
 
 import httpx
 
+from ragitup.knowledge.webpage import MAX_ADDRESS
 from ragitup.sources.download import Downloader
 from ragitup.sources.origin import (
     MAX_FAILURES_IN_A_ROW,
@@ -21,10 +22,9 @@ from ragitup.sources.origin import (
 from ragitup.sources.website import Found, NotAPage, Website, require_success, website
 
 MAX_ROBOTS_BYTES = 512 * 1024
-MAX_ADDRESS = 2000
 # A calendar or a shop can have links without end that lead to nothing new.
 REQUESTS_FOR_EACH_PAGE = 3
-MAX_KNOWN_LINKS = 100_000
+MAX_KNOWN_LINKS = 50_000
 # Pages are kept from finding them until they are saved. After this, they are loaded twice.
 MAX_KEPT_CHARACTERS = 50_000_000
 NOT_PAGES = {
@@ -51,7 +51,7 @@ class Links:
         self._limit = limit
         self._room = limit
         self._rules = RobotFileParser()
-        self._kept: dict[str, Content | SourceError] = {}
+        self._kept: dict[str, Content | str] = {}
 
     def test(self) -> str:
         self._read_rules()
@@ -85,7 +85,7 @@ class Links:
                 failures += 1
                 if failures == MAX_FAILURES_IN_A_ROW:
                     raise many_failures(f"{url}: {error}") from error
-                self._kept[url] = error
+                self._kept[url] = str(error)  # The error itself would keep the whole answer.
                 pages.append(Page(url, url))
                 continue
             failures = 0
@@ -106,9 +106,10 @@ class Links:
             if not found.text or digest in texts or not final.startswith(self._scope):
                 continue
             texts.add(digest)
-            kept += len(found.text)
+            content = found.content()
+            kept += len(content.title) + len(content.text)
             if kept < MAX_KEPT_CHARACTERS:
-                self._kept[final] = found.content()
+                self._kept[final] = content
             pages.append(Page(final, final))
         if not pages:
             where = f" that begin with {self._scope}" if self._scope else ""
@@ -128,8 +129,8 @@ class Links:
 
     def read(self, page: Page) -> Content:
         kept = self._kept.pop(page.id, None)
-        if isinstance(kept, SourceError):
-            raise kept
+        if isinstance(kept, str):
+            raise SourceError(kept)
         if kept:
             return kept
         found = self._website.read(page.url)

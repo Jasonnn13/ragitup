@@ -130,6 +130,16 @@ def test_one_page_at_several_addresses_is_read_once(builder: TestClient, world: 
     assert names(builder) == {"/", "/a", "/new/"}
 
 
+def test_pages_are_loaded_twice_instead_of_filling_the_memory(
+    builder: TestClient, world: World, outside: Outside, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("ragitup.sources.links.MAX_KEPT_CHARACTERS", 20)
+    world.pages = {"/": page("Welcome.", "/a"), "/a": page("A" * 20)}
+    add(builder, "links", LINKS)
+    assert "2 added" in wait_for_sync(builder)
+    assert requested(outside)[-1] == "/a" and requested(outside).count("/a") == 2
+
+
 def test_only_the_chosen_part_is_read(builder: TestClient, world: World, outside: Outside) -> None:
     world.pages = {
         "/": page("Welcome.", "/help/a", "/shop"),

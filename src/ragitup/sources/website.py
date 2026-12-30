@@ -4,13 +4,14 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from urllib.parse import urljoin, urlsplit
 
-from ragitup.knowledge.webpage import BrokenWebPage, decode_html, read_html
+from ragitup.knowledge.webpage import BrokenWebPage, WebPage, decode_html, read_html
 from ragitup.sources.download import Downloader, Reply
 from ragitup.sources.network import pinned_request
 from ragitup.sources.origin import Content, PageGone, SourceError
 
 MAX_PAGE_BYTES = 5 * 1024 * 1024
 MAX_REDIRECTS = 5
+MAX_TITLE = 1000
 
 
 class NotAPage(SourceError):
@@ -28,7 +29,7 @@ class Found:
     def content(self) -> Content:
         if not self.text:
             raise SourceError("No text was found. The page may need a browser to show its text.")
-        return Content(self.title or self.url, self.text)
+        return Content(self.title[:MAX_TITLE] or self.url, self.text)
 
 
 class Website:
@@ -57,7 +58,7 @@ class Website:
             page = read_html(text)
         except BrokenWebPage as error:
             raise SourceError(str(error)) from error
-        return Found(url, page.title, page.text, _absolute(urljoin(url, page.base), page.links))
+        return Found(url, page.title, page.text, _absolute(url, page))
 
     def fetch(self, url: str, max_bytes: int) -> tuple[str, Reply]:
         """Return the answer and the address it came from, after redirects."""
@@ -87,11 +88,11 @@ def website(url: str) -> tuple[str, int | None] | None:
     return host.removeprefix("www."), port
 
 
-def _absolute(base: str, links: list[str]) -> list[str]:
+def _absolute(url: str, page: WebPage) -> list[str]:
     found = []
-    for link in links:
+    for link in page.links:
         with suppress(ValueError):
-            found.append(urljoin(base, link.strip()))
+            found.append(urljoin(urljoin(url, page.base), link.strip()))
     return found
 
 

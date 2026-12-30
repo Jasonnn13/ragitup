@@ -3,7 +3,7 @@
   <legend>Who can open it?</legend>
   <label class="check"><input type="radio" name="sharing" value="private" {% if form.sharing != "public" %}checked{% endif %}> Private: only you</label>
   <label class="check"><input type="radio" name="sharing" value="public" aria-describedby="sharing-help" {% if form.sharing == "public" %}checked{% endif %}> Public: everyone with an account here</label>
-  <small id="sharing-help">{% if kind == "assistant" %}With public, others can ask it, read all its questions, change it and publish it. It then answers only from public knowledge bases.{% else %}With public, others can read, add, change and remove files, and let their assistants answer from them, also published ones.{% endif %} Only you can {{ "make it private again or " if item }}delete it.</small>
+  <small id="sharing-help">{% if kind == "assistant" %}With public, others can ask it, change it, publish it and read all its questions{{ ", also earlier ones with the text they quote" if item }}. It then answers only from public knowledge bases.{% else %}With public, others can read, add, change and remove files, and let their assistants answer from them, also published ones.{% endif %} Only you can {{ "make it private again or " if item }}delete it.</small>
 </fieldset>
 {% else %}
 <p>Public: everyone with an account here can open it. Only its owner, {{ item.owner }}, can make it private or delete it.</p>

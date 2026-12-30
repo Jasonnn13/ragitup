@@ -133,6 +133,11 @@ def _access(tools: Tools, kind: str, form: SourceForm, saved: Row | None) -> Acc
         token = about.check_token(token)
     elif saved is not None:
         token = _saved_token(tools, saved)
+        # Everyone who can open the knowledge base can change this form. The token must not go
+        # to a server of theirs, or show them more than was shared.
+        place = (access.address, access.scope, access.account)
+        if token and place != (saved["address"], saved["scope"], saved["account"]):
+            raise FormError(f"Enter the {about.asks_for} again to read from another place.")
     if not token and about.token_required:
         raise FormError(f"Enter the {about.asks_for}.")
     return replace(access, token=token)

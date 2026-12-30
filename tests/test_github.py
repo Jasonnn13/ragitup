@@ -99,7 +99,10 @@ def test_changes_show_up_after_the_next_sync(
 
 
 def test_only_one_folder_is_read(github: TestClient, repository: Repository) -> None:
-    form = FORM | {"address": f"{REPOSITORY}/tree/main/docs", "token": ""}
+    form = FORM | {"address": f"{REPOSITORY}/tree/main/docs"}
+    # The token could open more than the people who can change this source may see.
+    response = github.post("/sources/1", data=form | {"token": ""})
+    assert "Enter the API token again" in response.text
     assert github.post("/sources/1", data=form).status_code == 303
     assert "1 removed" in wait_for_sync(github)
 

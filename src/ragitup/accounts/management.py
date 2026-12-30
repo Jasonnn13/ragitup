@@ -8,6 +8,7 @@ from fastapi.responses import RedirectResponse, Response
 from ragitup.accounts import service, store
 from ragitup.accounts.routes import require_admin
 from ragitup.db import Connection, Row
+from ragitup.sharing import count_owned
 from ragitup.web import Db, templates
 
 router = APIRouter(prefix="/accounts", dependencies=[Depends(require_admin)])
@@ -43,8 +44,8 @@ def add_account(
 
 
 @router.get("/{account_id}")
-def show_account(request: Request, account: Chosen) -> Response:
-    return _page(request, account)
+def show_account(request: Request, db: Db, account: Chosen) -> Response:
+    return _page(request, db, account)
 
 
 @router.post("/{account_id}")
@@ -61,23 +62,25 @@ def change_account(
             case _:
                 raise HTTPException(400)
     except service.AccountError as error:
-        return _page(request, account, error=str(error))
+        return _page(request, db, account, error=str(error))
     return RedirectResponse(f"/accounts/{account_id}", status_code=303)
 
 
 @router.post("/{account_id}/link")
 def new_link(request: Request, db: Db, account: Chosen) -> Response:
     if account["disabled"]:
-        return _page(request, account, error="Turn this account on first.")
+        return _page(request, db, account, error="Turn this account on first.")
     return _with_link(request, db, account["id"])
 
 
 @router.post("/{account_id}/delete")
-def delete_account(request: Request, db: Db, account: Chosen) -> Response:
+def delete_account(
+    request: Request, db: Db, account: Chosen, heir: Annotated[int, Form()] = 0
+) -> Response:
     try:
-        service.delete_account(db, account["id"])
+        service.delete_account(db, account["id"], heir)
     except service.AccountError as error:
-        return _page(request, account, error=str(error))
+        return _page(request, db, account, error=str(error))
     return RedirectResponse("/accounts", status_code=303)
 
 
@@ -90,12 +93,16 @@ def _list(request: Request, db: Connection, **context: Any) -> Response:
 def _with_link(request: Request, db: Connection, account_id: int) -> Response:
     """Show a new link, which is the only time that anyone sees it."""
     link = f"{request.base_url}join"
-    return _page(
-        request, get_account(db, account_id), link=link, token=service.create_link(db, account_id)
-    )
+    token = service.create_link(db, account_id)
+    return _page(request, db, get_account(db, account_id), link=link, token=token)
 
 
-def _page(request: Request, account: Row, **context: Any) -> Response:
-    context |= {"account": account, "days": service.LINK_DAYS}
+def _page(request: Request, db: Connection, account: Row, **context: Any) -> Response:
+    context |= {
+        "account": account,
+        "days": service.LINK_DAYS,
+        "owned": count_owned(db, account["id"]),
+        "heirs": service.heirs(db, account["id"]),
+    }
     status = 400 if "error" in context else 200
     return templates.TemplateResponse(request, "account.html", context, status_code=status)

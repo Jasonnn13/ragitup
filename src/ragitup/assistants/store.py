@@ -5,32 +5,38 @@ from ragitup.assistants.answering import Answer
 from ragitup.db import Connection, Row, as_text, generation, single
 from ragitup.explaining.store import save_search
 from ragitup.forms import FormError
+from ragitup.sharing import VISIBLE
 
 Value = str | int | float | None
 
 
-def list_assistants(db: Connection) -> list[Row]:
-    """Return all assistants with their knowledge, and how many answers were bad this week."""
+def list_assistants(db: Connection, account_id: int) -> list[Row]:
+    """Return what this person can open, and how many answers were bad this week."""
     return db.execute(
-        "SELECT assistant.id, name, avatar, description, coalesce(published, false) AS published,"
+        "SELECT assistant.id, name, avatar, description, is_public, owner_id, username AS owner,"  # noqa: S608
+        " coalesce(published, false) AS published,"
         " (SELECT string_agg(knowledge_base.name, ', ' ORDER BY lower(knowledge_base.name))"
         " FROM knowledge_base"
-        " JOIN assistant_knowledge_base ON knowledge_base_id = knowledge_base.id"
+        " JOIN assistant_knowledge ON knowledge_base_id = knowledge_base.id"
         " WHERE assistant_id = assistant.id) AS knowledge,"
         " count(*) FILTER (WHERE unanswered) AS unanswered,"
         " count(*) FILTER (WHERE rating = -1) AS disliked"
-        " FROM assistant LEFT JOIN publication ON publication.assistant_id = assistant.id"
+        " FROM assistant JOIN account ON account.id = owner_id"
+        " LEFT JOIN publication ON publication.assistant_id = assistant.id"
         " LEFT JOIN conversation ON conversation.assistant_id = assistant.id"
         " LEFT JOIN message ON conversation_id = conversation.id"
         " AND message.created_at > extract(epoch FROM now()) - 7 * 24 * 3600"
-        " GROUP BY assistant.id, published ORDER BY lower(name)"
+        f" WHERE {VISIBLE.format('assistant')}"
+        " GROUP BY assistant.id, username, published ORDER BY lower(name), id",
+        {"account": account_id},
     ).fetchall()
 
 
 def get_assistant(db: Connection, assistant_id: int) -> Row | None:
-    """Return an assistant, with a flag that tells whether it is published."""
+    """Return an assistant with the name of its owner, and whether it is published."""
     row: Row | None = db.execute(
-        "SELECT assistant.*, coalesce(published, false) AS published FROM assistant"
+        "SELECT assistant.*, username AS owner, coalesce(published, false) AS published"
+        " FROM assistant JOIN account ON account.id = owner_id"
         " LEFT JOIN publication ON assistant_id = assistant.id WHERE assistant.id = %s",
         (assistant_id,),
     ).fetchone()
@@ -75,7 +81,7 @@ def delete_assistant(db: Connection, assistant_id: int) -> None:
 
 def assigned_knowledge(db: Connection, assistant_id: int) -> list[int]:
     rows = db.execute(
-        "SELECT knowledge_base_id FROM assistant_knowledge_base WHERE assistant_id = %s",
+        "SELECT knowledge_base_id FROM assistant_knowledge WHERE assistant_id = %s",
         (assistant_id,),
     )
     return [row["knowledge_base_id"] for row in rows]

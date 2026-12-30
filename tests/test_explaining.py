@@ -66,7 +66,7 @@ def test_missing_text(assistant: TestClient) -> None:
     link = why(assistant, chat(assistant, "Who books trains?")[-1])
     page = explain(assistant, link, "The front desk books trains")
     assert failed_step(page) == 1
-    assert "No passage in any knowledge base contains this answer." in page
+    assert "No passage in the knowledge bases you can open contains this answer." in page
     assert "The passage with the answer" not in page
 
 

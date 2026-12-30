@@ -10,6 +10,7 @@ from argon2.exceptions import VerifyMismatchError
 
 from ragitup.accounts import store
 from ragitup.db import Connection, Row
+from ragitup.sharing import count_owned, hand_over
 
 SESSION_SECONDS = 14 * 24 * 60 * 60
 LINK_DAYS = 3
@@ -127,9 +128,23 @@ def set_disabled(db: Connection, account_id: int, disabled: bool) -> None:
             store.delete_access(db, account_id)
 
 
-def delete_account(db: Connection, account_id: int) -> None:
+def delete_account(db: Connection, account_id: int, heir_id: int) -> None:
+    """Delete an account and give its knowledge bases and assistants to someone else."""
     with _with_an_admin(db):
+        if any(count_owned(db, account_id).values()):
+            if heir_id not in [heir["id"] for heir in heirs(db, account_id)]:
+                raise AccountError("Choose who gets the knowledge bases and assistants.")
+            hand_over(db, account_id, heir_id)
         store.delete_account(db, account_id)
+
+
+def heirs(db: Connection, account_id: int) -> list[Row]:
+    """Return everyone who can become the owner of what this account owns."""
+    return [
+        account
+        for account in store.list_accounts(db)
+        if account["id"] != account_id and not account["disabled"]
+    ]
 
 
 @contextmanager

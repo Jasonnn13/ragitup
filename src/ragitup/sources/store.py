@@ -28,7 +28,8 @@ def list_sources(db: Connection, knowledge_base_id: int) -> list[Row]:
 def get_source(db: Connection, source_id: int) -> Row | None:
     """Return a source with the name and embedding model of its knowledge base."""
     row: Row | None = db.execute(
-        "SELECT source.*, knowledge_base.name AS knowledge_base_name, embedding_model"
+        "SELECT source.*, knowledge_base.name AS knowledge_base_name, embedding_model, owner_id,"
+        " is_public"
         " FROM source JOIN knowledge_base ON knowledge_base.id = knowledge_base_id"
         " WHERE source.id = %s",
         (source_id,),

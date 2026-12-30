@@ -2,6 +2,7 @@ from dataclasses import astuple, dataclass
 from typing import Any
 
 from ragitup.db import Connection, Row, single
+from ragitup.sharing import VISIBLE
 
 _UNUSED = (
     "NOT EXISTS (SELECT 1 FROM document WHERE knowledge_base_id = knowledge_base.id"
@@ -9,35 +10,47 @@ _UNUSED = (
 )
 
 
-def list_knowledge_bases(db: Connection) -> list[Row]:
-    """Return all knowledge bases with their number of files, and how many of those failed."""
+def list_knowledge_bases(db: Connection, account_id: int) -> list[Row]:
+    """Return what this person can open, with the number of files and how many of those failed."""
     return db.execute(
-        "SELECT knowledge_base.id, knowledge_base.name, count(document.id) AS files,"
+        "SELECT knowledge_base.id, knowledge_base.name, avatar, description, is_public, owner_id,"  # noqa: S608
+        " username AS owner, count(document.id) AS files,"
         " count(*) FILTER (WHERE status = 'failed') AS failed"
-        " FROM knowledge_base LEFT JOIN document ON knowledge_base_id = knowledge_base.id"
-        " GROUP BY knowledge_base.id ORDER BY lower(knowledge_base.name)"
+        " FROM knowledge_base JOIN account ON account.id = owner_id"
+        " LEFT JOIN document ON knowledge_base_id = knowledge_base.id"
+        f" WHERE {VISIBLE.format('knowledge_base')}"
+        " GROUP BY knowledge_base.id, username ORDER BY lower(knowledge_base.name), id",
+        {"account": account_id},
     ).fetchall()
 
 
 def get_knowledge_base(db: Connection, knowledge_base_id: int) -> Row | None:
-    return _one(db, "SELECT * FROM knowledge_base WHERE id = %s", (knowledge_base_id,))
+    """Return a knowledge base with the name of its owner."""
+    return _one(
+        db,
+        "SELECT knowledge_base.*, username AS owner FROM knowledge_base"
+        " JOIN account ON account.id = owner_id WHERE knowledge_base.id = %s",
+        (knowledge_base_id,),
+    )
 
 
 def add_knowledge_base(
     db: Connection,
+    owner_id: int,
     name: str,
     embedding_model: str,
     parser: str = "general",
     combine_sections: bool = True,
+    is_public: bool = False,
 ) -> int:
     with db.transaction():
         knowledge_base_id: int = single(
             db,
             "INSERT INTO knowledge_base"
-            " (name, embedding_model, parser, combine_sections, pdf_reader, skip_page_edges,"
-            " skip_contents, tables_apart, name_weight)"
-            " VALUES (%s, %s, %s, %s, 'thorough', TRUE, TRUE, TRUE, 10) RETURNING id",
-            (name, embedding_model, parser, combine_sections),
+            " (owner_id, is_public, name, embedding_model, parser, combine_sections, pdf_reader,"
+            " skip_page_edges, skip_contents, tables_apart, name_weight)"
+            " VALUES (%s, %s, %s, %s, %s, %s, 'thorough', TRUE, TRUE, TRUE, 10) RETURNING id",
+            (owner_id, is_public, name, embedding_model, parser, combine_sections),
         )["id"]
     return knowledge_base_id
 
@@ -48,6 +61,8 @@ def update_knowledge_base(
     with db.transaction():
         db.execute(
             "UPDATE knowledge_base SET name = %(name)s, parser = %(parser)s,"
+            " is_public = %(is_public)s, avatar = %(avatar)s, description = %(description)s,"
+            " language = %(language)s,"
             " chunk_size = %(chunk_size)s, overlap = %(overlap)s, delimiters = %(delimiters)s,"
             " pdf_reader = %(pdf_reader)s, read_scans = %(read_scans)s,"
             " heading_level = %(heading_level)s,"
@@ -96,22 +111,29 @@ def list_documents(db: Connection, knowledge_base_id: int, limit: int, offset: i
     ).fetchall()
 
 
-def list_failed_documents(db: Connection, limit: int) -> list[Row]:
-    """Return the latest documents that could not be processed, in all knowledge bases."""
+def list_failed_documents(db: Connection, account_id: int, limit: int) -> list[Row]:
+    """Return the latest documents that could not be processed, where this person can open them."""
     return db.execute(
-        "SELECT document.name, error, knowledge_base_id, knowledge_base.name AS knowledge_base_name"
+        "SELECT document.name, error, knowledge_base_id, knowledge_base.name AS knowledge_base_name"  # noqa: S608
         " FROM document JOIN knowledge_base ON knowledge_base.id = knowledge_base_id"
-        " WHERE status = 'failed' ORDER BY document.id DESC LIMIT %s",
-        (limit,),
+        f" WHERE status = 'failed' AND {VISIBLE.format('knowledge_base')}"
+        " ORDER BY document.id DESC LIMIT %(limit)s",
+        {"account": account_id, "limit": limit},
     ).fetchall()
 
 
-def list_users(db: Connection, knowledge_base_id: int) -> list[Row]:
-    """Return the assistants that answer from a knowledge base."""
+def list_users(db: Connection, base: Row, account_id: int) -> list[Row]:
+    """Return the assistants that answer from a knowledge base.
+
+    Visible tells whether this person may know about an assistant, and needs_public whether it
+    stops answering from the knowledge base when that becomes private.
+    """
     return db.execute(
-        "SELECT id, name FROM assistant JOIN assistant_knowledge_base ON assistant_id = id"
-        " WHERE knowledge_base_id = %s ORDER BY lower(name)",
-        (knowledge_base_id,),
+        f"SELECT id, name, {VISIBLE.format('assistant')} AS visible,"  # noqa: S608
+        " is_public OR owner_id <> %(owner)s AS needs_public"
+        " FROM assistant JOIN assistant_knowledge ON assistant_id = id"
+        " WHERE knowledge_base_id = %(base)s ORDER BY lower(name), id",
+        {"base": base["id"], "owner": base["owner_id"], "account": account_id},
     ).fetchall()
 
 
@@ -123,7 +145,7 @@ def get_document(db: Connection, document_id: int) -> Row | None:
         " pdf_reader, read_scans, heading_level, combine_sections, skip_page_edges,"
         " skip_contents,"
         " tables_apart, table_context, part_size, name_weight,"
-        " write_keywords, write_questions, write_summary,"
+        " write_keywords, write_questions, write_summary, language, owner_id, is_public,"
         " knowledge_base.name AS knowledge_base_name"
         " FROM document JOIN knowledge_base ON knowledge_base.id = knowledge_base_id"
         " WHERE document.id = %s",
@@ -301,8 +323,8 @@ def get_chunk(db: Connection, chunk_id: int) -> Row | None:
     return _one(
         db,
         "SELECT chunk.*, document.name, kind, knowledge_base_id, embedding_model, part_size,"
-        " delimiters, name_weight, ARRAY(SELECT chunk_part.point_id FROM chunk_part"
-        " WHERE chunk_id = chunk.id) AS parts"
+        " delimiters, name_weight, owner_id, is_public,"
+        " ARRAY(SELECT chunk_part.point_id FROM chunk_part WHERE chunk_id = chunk.id) AS parts"
         " FROM chunk"
         " JOIN document ON document.id = document_id"
         " JOIN knowledge_base ON knowledge_base.id = knowledge_base_id WHERE chunk.id = %s",

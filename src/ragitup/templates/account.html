@@ -47,8 +47,18 @@
       <h2>Delete</h2>
       <details>
         <summary>Delete this account</summary>
-        <p>This cannot be undone. Knowledge bases and assistants stay.</p>
-        <form method="post" action="{{ url }}/delete"><button class="danger">Delete account</button></form>
+        <p>This cannot be undone.</p>
+        <form method="post" action="{{ url }}/delete" class="stack">
+          {% if owned.bases or owned.assistants %}
+          <label>Who gets their content?
+            <select name="heir" aria-describedby="heir-help" required>
+              {% for heir in heirs %}<option value="{{ heir.id }}" {% if heir.id == request.state.account.id %}selected{% endif %}>{{ heir.username }}</option>{% endfor %}
+            </select>
+            <small id="heir-help">{{ account.username }} owns {{ owned.bases }} {{ "knowledge base" if owned.bases == 1 else "knowledge bases" }} and {{ owned.assistants }} {{ "assistant" if owned.assistants == 1 else "assistants" }}. This includes private ones.</small>
+          </label>
+          {% endif %}
+          <button class="danger">Delete account</button>
+        </form>
       </details>
     </section>
   </aside>

@@ -3,7 +3,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response, StreamingResponse
 
-from ragitup.accounts.routes import require_account
+from ragitup.accounts.routes import SignedIn, require_account
 from ragitup.assistants import prompts, service, store
 from ragitup.assistants.service import AssistantForm
 from ragitup.assistants.streaming import answer_lines
@@ -15,6 +15,7 @@ from ragitup.knowledge.store import list_knowledge_bases
 from ragitup.providers import service as providers
 from ragitup.providers.client import ProviderError
 from ragitup.providers.store import get_default_models, model_label
+from ragitup.sharing import opened, owned_by
 from ragitup.web import Db, templates
 
 PAGE_SIZE = 50
@@ -25,11 +26,8 @@ templates.env.filters["split_citations"] = prompts.split_citations
 router = APIRouter(prefix="/assistants", dependencies=[Depends(require_account)])
 
 
-def get_assistant(db: Db, assistant_id: int) -> Row:
-    assistant = store.get_assistant(db, assistant_id)
-    if assistant is None:
-        raise HTTPException(404)
-    return assistant
+def get_assistant(db: Db, account: SignedIn, assistant_id: int) -> Row:
+    return opened(store.get_assistant(db, assistant_id), account)
 
 
 Assistant = Annotated[Row, Depends(get_assistant)]
@@ -38,10 +36,11 @@ Rating = Annotated[Literal["-1", "0", "1"], Form()]
 
 
 @router.get("")
-def show_assistants(request: Request, db: Db) -> Response:
+def show_assistants(request: Request, db: Db, account: SignedIn) -> Response:
+    bases = list_knowledge_bases(db, account["id"])
     context = {
-        "assistants": store.list_assistants(db),
-        "ready": "llm" in get_default_models(db) and bool(list_knowledge_bases(db)),
+        "assistants": store.list_assistants(db, account["id"]),
+        "ready": "llm" in get_default_models(db) and bool(bases),
     }
     return templates.TemplateResponse(request, "assistants.html", context)
 
@@ -52,9 +51,11 @@ def show_new(request: Request, db: Db, tools: ToolsDep) -> Response:
 
 
 @router.post("/new")
-def create(request: Request, db: Db, tools: ToolsDep, form: Settings) -> Response:
+def create(
+    request: Request, db: Db, tools: ToolsDep, account: SignedIn, form: Settings
+) -> Response:
     try:
-        assistant_id = service.save(db, tools, None, form)
+        assistant_id = service.save(db, tools, account, None, form)
     except (FormError, ProviderError) as error:
         return _settings_page(request, db, tools, form, error=str(error))
     return RedirectResponse(f"/assistants/{assistant_id}", status_code=303)
@@ -161,17 +162,23 @@ def show_settings(
 
 @router.post("/{assistant_id}/settings")
 def save_settings(
-    request: Request, db: Db, tools: ToolsDep, assistant: Assistant, form: Settings
+    request: Request,
+    db: Db,
+    tools: ToolsDep,
+    account: SignedIn,
+    assistant: Assistant,
+    form: Settings,
 ) -> Response:
     try:
-        service.save(db, tools, assistant, form)
+        service.save(db, tools, account, assistant, form)
     except (FormError, ProviderError) as error:
         return _settings_page(request, db, tools, form, assistant=assistant, error=str(error))
     return RedirectResponse(f"/assistants/{assistant['id']}/settings?saved=1", status_code=303)
 
 
 @router.post("/{assistant_id}/delete")
-def delete(request: Request, db: Db, assistant: Assistant) -> Response:
+def delete(request: Request, db: Db, account: SignedIn, assistant: Assistant) -> Response:
+    owned_by(assistant, account)
     store.delete_assistant(db, assistant["id"])
     request.app.state.bots.refresh()
     return RedirectResponse("/assistants", status_code=303)
@@ -237,7 +244,7 @@ def _settings_page(
     defaults = get_default_models(db)
     context |= {
         "form": form,
-        "bases": list_knowledge_bases(db),
+        "bases": list_knowledge_bases(db, request.state.account["id"]),
         "defaults": {name: model_label(db, model) for name, model in defaults.items()},
         "chosen": {name: model_label(db, getattr(form, name)) for name in ("llm", "rerank_model")},
         "models": {"llm": [], "rerank": []},

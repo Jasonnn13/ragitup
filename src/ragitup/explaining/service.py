@@ -58,6 +58,7 @@ class Place:
 
 def explain(
     db: Connection,
+    account: Row,
     assistant: Row,
     search: Row,
     expected: str,
@@ -76,7 +77,7 @@ def explain(
         point_id: Place(position, *scores)
         for position, (point_id, *scores) in enumerate(search["compared"], 1)
     }
-    passages = _expected_passages(db, assistant, search, words, document_name, places)
+    passages = _expected_passages(db, account, assistant, search, words, document_name, places)
     if not passages:
         return _nowhere(db, assistant)
     passage = next((item for item in passages if item["id"] == chosen), passages[0])
@@ -87,6 +88,7 @@ def explain(
 
 def _expected_passages(
     db: Connection,
+    account: Row,
     assistant: Row,
     search: Row,
     words: set[str],
@@ -97,6 +99,7 @@ def _expected_passages(
     asked = important_words(search["question"])
     similar = store.find_similar(
         db,
+        account["id"],
         assistant["id"],
         word_starts(words)[:SEARCHED_WORDS],
         word_starts(asked)[:SEARCHED_WORDS],
@@ -126,7 +129,9 @@ def _nowhere(db: Connection, assistant: Row) -> Explanation:
     for file in store.list_unread_files(db, assistant["id"], CHOICES):
         problem = file["error"] or "Its latest text is not processed yet."
         fixes.insert(0, Fix(f"{file['name']}: {problem}", "Open file", f"/documents/{file['id']}"))
-    return Explanation(MISSING, "No passage in any knowledge base contains this answer.", fixes)
+    return Explanation(
+        MISSING, "No passage in the knowledge bases you can open contains this answer.", fixes
+    )
 
 
 def _follow(

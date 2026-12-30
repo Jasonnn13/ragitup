@@ -121,7 +121,13 @@ def _page(
     if subject.search is not None and expected is not None:
         try:
             context["explanation"] = service.explain(
-                db, assistant, subject.search, expected, subject.document_name, passage
+                db,
+                request.state.account,
+                assistant,
+                subject.search,
+                expected,
+                subject.document_name,
+                passage,
             )
         except FormError as error:
             context["error"] = str(error)

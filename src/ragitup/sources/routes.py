@@ -4,7 +4,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 
-from ragitup.accounts.routes import require_account
+from ragitup.accounts.routes import SignedIn, require_account
 from ragitup.db import Connection, Row
 from ragitup.files import FilesUnavailable
 from ragitup.forms import FormError
@@ -12,6 +12,7 @@ from ragitup.knowledge import service as knowledge
 from ragitup.knowledge import store as documents
 from ragitup.knowledge.routes import Base, ToolsDep
 from ragitup.retrieval.index import IndexUnavailable
+from ragitup.sharing import opened
 from ragitup.sources import service, store
 from ragitup.sources.kinds import KINDS, SourceForm
 from ragitup.sources.origin import SourceError
@@ -28,11 +29,8 @@ def get_kind(kind: str) -> str:
     return kind
 
 
-def get_source(db: Db, source_id: int) -> Row:
-    source = store.get_source(db, source_id)
-    if source is None:
-        raise HTTPException(404)
-    return source
+def get_source(db: Db, account: SignedIn, source_id: int) -> Row:
+    return opened(store.get_source(db, source_id), account)
 
 
 Kind = Annotated[str, Depends(get_kind)]

@@ -144,7 +144,9 @@ def create_app(
 
     @app.exception_handler(403)
     async def not_allowed(request: Request, exc: HTTPException) -> Response:
-        return templates.TemplateResponse(request, "not_allowed.html", status_code=403)
+        return templates.TemplateResponse(
+            request, "not_allowed.html", {"reason": exc.detail}, status_code=403
+        )
 
     @app.exception_handler(404)
     async def not_found(request: Request, exc: HTTPException) -> Response:

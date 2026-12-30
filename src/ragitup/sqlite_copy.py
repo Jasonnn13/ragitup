@@ -40,6 +40,7 @@ TABLES = (
     "test_run",
     "test_result",
 )
+_OWNED = {"knowledge_base", "assistant"}
 
 
 def copy_from_sqlite(db: Connection, path: Path) -> None:
@@ -65,7 +66,9 @@ def copy_from_sqlite(db: Connection, path: Path) -> None:
 
 
 def _copy(old: sqlite3.Connection, db: Connection, table: str) -> None:
-    rows = old.execute(f"SELECT * FROM {table}")  # noqa: S608
+    # There was only one account, so everything belongs to it.
+    owner = ", (SELECT id FROM account) AS owner_id" if table in _OWNED else ""
+    rows = old.execute(f"SELECT *{owner} FROM {table}")  # noqa: S608
     columns = [column[0] for column in rows.description]
     query = SQL("COPY {} ({}) FROM STDIN").format(
         Identifier(table), SQL(", ").join(map(Identifier, columns))

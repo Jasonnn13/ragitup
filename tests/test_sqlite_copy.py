@@ -91,6 +91,9 @@ def test_every_value_is_copied(old_file: Path, db: Connection) -> None:
                     row |= {"tables_apart": False, "table_context": 50}
                     row |= {"name_weight": 0, "priority": 0, "part_size": 0}
                     row |= {"write_keywords": 0, "write_questions": 0, "write_summary": False}
+                    row |= {"avatar": "", "description": "", "language": ""}
+                if table in {"knowledge_base", "assistant"}:
+                    row |= {"owner_id": 1, "is_public": False}
                 if table == "document":
                     row["pages"] = ""
                 if table == "source":
@@ -107,7 +110,10 @@ def test_every_value_is_copied(old_file: Path, db: Connection) -> None:
 def test_ids_of_deleted_rows_stay_used(old_file: Path, db: Connection) -> None:
     migrate(db)
     copy_from_sqlite(db, old_file)
-    query = "INSERT INTO knowledge_base (name, embedding_model) VALUES ('New', '') RETURNING id"
+    query = (
+        "INSERT INTO knowledge_base (owner_id, name, embedding_model) VALUES (1, 'New', '')"
+        " RETURNING id"
+    )
     assert single(db, query)["id"] == 8
     query = "INSERT INTO job (document_id) VALUES (5) RETURNING id"
     assert single(db, query)["id"] == 9

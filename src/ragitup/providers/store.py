@@ -1,4 +1,5 @@
 from ragitup.db import Connection, Row
+from ragitup.sharing import VISIBLE
 
 
 def list_connections(db: Connection) -> list[Row]:
@@ -42,21 +43,28 @@ def delete_connection(db: Connection, connection_id: int) -> None:
         db.execute("DELETE FROM provider WHERE id = %s", (connection_id,))
 
 
-def list_uses(db: Connection, connection_id: int) -> list[str]:
-    """Return what uses a model of this connection, as text for the page."""
-    prefix = f"{connection_id}:%"
+def list_uses(db: Connection, connection_id: int, account_id: int) -> list[str]:
+    """Return what uses a model of this connection, as text for the page.
+
+    What this person cannot open is counted, but not named.
+    """
+    values = {"prefix": f"{connection_id}:%", "account": account_id}
     uses = []
-    if db.execute("SELECT 1 FROM default_model WHERE model LIKE %s", (prefix,)).fetchone():
+    if db.execute("SELECT 1 FROM default_model WHERE model LIKE %(prefix)s", values).fetchone():
         uses.append("the default models")
-    bases = db.execute(
-        "SELECT name FROM knowledge_base WHERE embedding_model LIKE %s ORDER BY name", (prefix,)
-    )
-    uses += [f"the knowledge base “{row['name']}”" for row in bases]
-    assistants = db.execute(
-        "SELECT name FROM assistant WHERE llm LIKE %s OR rerank_model LIKE %s ORDER BY name",
-        (prefix, prefix),
-    )
-    return uses + [f"the assistant “{row['name']}”" for row in assistants]
+    for table, what, condition in (
+        ("knowledge_base", "knowledge base", "embedding_model LIKE %(prefix)s"),
+        ("assistant", "assistant", "llm LIKE %(prefix)s OR rerank_model LIKE %(prefix)s"),
+    ):
+        rows = db.execute(
+            f"SELECT name, {VISIBLE.format(table)} AS visible FROM {table}"  # noqa: S608
+            f" WHERE {condition} ORDER BY name",
+            values,
+        ).fetchall()
+        uses += [f"the {what} “{row['name']}”" for row in rows if row["visible"]]
+        if hidden := sum(not row["visible"] for row in rows):
+            uses.append(f"{hidden} private {what}{'s' if hidden > 1 else ''} of other people")
+    return uses
 
 
 def list_added_models(db: Connection) -> list[Row]:

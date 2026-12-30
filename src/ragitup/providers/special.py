@@ -2,9 +2,9 @@
 
 import re
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, ClassVar
 
-from ragitup.providers.client import Client, Messages, Model, ProviderError
+from ragitup.providers.client import Client, Messages, Model, ProviderError, Tokens
 
 _NOT_FOR_CHAT = re.compile(
     "live|omni|banana|lyria|genie|robotics|antigravity|deep-research|computer-use|decision|^aqa$"
@@ -13,6 +13,8 @@ _MODALITIES = {"llm": "text", "embedding": "embeddings", "rerank": "rerank"}
 
 
 class OpenRouter(Client):
+    asks_tokens: ClassVar[dict[str, Any]] = {}
+
     def check(self) -> None:
         # The list of models can be read without a key.
         self._get("/key")
@@ -52,7 +54,13 @@ class Anthropic(Client):
             raise self._unreadable("a model list") from error
         return {"llm": models, "embedding": [], "rerank": []}
 
-    def chat(self, model: str, messages: Messages, options: dict[str, float]) -> Iterator[str]:
+    def chat(
+        self,
+        model: str,
+        messages: Messages,
+        options: dict[str, float],
+        tokens: Tokens | None = None,
+    ) -> Iterator[str]:
         # This version of the API has no temperature or similar options, so they are left out.
         body = {
             "model": model,
@@ -61,7 +69,7 @@ class Anthropic(Client):
             "messages": [m for m in messages if m["role"] != "system"],
             "stream": True,
         }
-        yield from self._stream("/messages", body)
+        yield from self._stream("/messages", body, tokens)
 
     def _picture(self, data: str) -> dict[str, Any]:
         source = {"type": "base64", "media_type": "image/jpeg", "data": data}
@@ -79,6 +87,11 @@ class Anthropic(Client):
             return str(event["delta"]["text"])
         return ""
 
+    def _usage(self, event: Any) -> dict[str, Any]:
+        # The first event has it inside the message, and the last one next to it.
+        usage = event.get("message", event).get("usage") or {}
+        return {"read": usage.get("input_tokens"), "written": usage.get("output_tokens")}
+
 
 class Gemini(Client):
     def list_models(self) -> dict[str, list[Model]]:
@@ -94,6 +107,7 @@ class Gemini(Client):
 class Mistral(Client):
     # Its limit is in tokens per request and is not documented, so requests stay small.
     batch = 16
+    asks_tokens: ClassVar[dict[str, Any]] = {}
 
 
 class Local(Client):
@@ -119,11 +133,17 @@ class Cohere(Client):
             raise self._unreadable("a model list") from error
         return found
 
-    def chat(self, model: str, messages: Messages, options: dict[str, float]) -> Iterator[str]:
+    def chat(
+        self,
+        model: str,
+        messages: Messages,
+        options: dict[str, float],
+        tokens: Tokens | None = None,
+    ) -> Iterator[str]:
         # Cohere's name for the system role in this format.
         roles = {"system": "developer"}
         renamed = [m | {"role": roles.get(m["role"], m["role"])} for m in messages]
-        yield from super().chat(model, renamed, options)
+        yield from super().chat(model, renamed, options, tokens)
 
     def _url(self, path: str) -> str:
         own = {"/models": "/v1/models", "/rerank": "/v2/rerank"}

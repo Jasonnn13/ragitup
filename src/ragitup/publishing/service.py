@@ -66,16 +66,17 @@ class RequestLimit:
         self._asked: dict[int, deque[float]] = {}
         self._lock = threading.Lock()
 
-    def take(self, assistant_id: int, limit: int) -> bool:
-        """Count a question, or return False if the limit is reached."""
+    def take(self, assistant_id: int, limit: int, count: int = 1) -> bool:
+        """Count a question as this many, or return False if that goes over the limit."""
         now = time.monotonic()
         with self._lock:
             asked = self._asked.setdefault(assistant_id, deque())
             while asked and asked[0] <= now - 3600:
                 asked.popleft()
-            if len(asked) >= limit:
+            # With a very low limit, an answer that counts more is still possible once an hour.
+            if asked and len(asked) + count > limit:
                 return False
-            asked.append(now)
+            asked.extend([now] * count)
             return True
 
 
@@ -158,7 +159,9 @@ def ask(
 ) -> Iterator[str | Searching | Row]:
     """Answer a question from outside the dashboard, if the assistant is published."""
     publication, assistant = _published(db, assistant_id)
-    if not limit.take(assistant_id, publication["hourly_limit"]):
+    # At most that many searches, each with requests to the models.
+    count = assistant["max_searches"] if thorough else 1
+    if not limit.take(assistant_id, publication["hourly_limit"], count):
         raise FormError("Too many questions were asked. Try again later.")
     yield from assistants.ask(
         db,

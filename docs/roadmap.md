@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current phase: 10, People and API.** Status: in progress. The stack is described in [architecture.md](architecture.md).
+**Current phase: 11, Channels and extras.** Status: in progress. The stack is described in [architecture.md](architecture.md).
 
 Phases 1 to 5 make up the first version: one complete path from content to a published assistant. The [open tests](#open-tests) need real accounts or people. The reasons behind the project are in [IDEA.md](../IDEA.md).
 
@@ -15,10 +15,10 @@ Phases 1 to 5 make up the first version: one complete path from content to a pub
 | 7. Quality and upkeep   | A builder can measure answers, find out why one is bad, and keep the data tidy and safe      | Done, except for open tests |
 | 8. Better answers       | Documents are split along their own structure, and search finds the right passage more often | Done, except for open tests |
 | 9. More content         | More file types and data sources                                                             | Done, except for open tests |
-| 10. People and API      | Several people build together, and other programs can ask questions                          | Current                     |
-| 11. Channels and extras | More places to chat and more ways to answer                                                  |                             |
+| 10. People and API      | Several people build together, and other programs can ask questions                          | Done, except for open tests |
+| 11. Channels and extras | More places to chat and more ways to answer                                                  | Current                     |
 
-A phase starts only when the previous one meets its exit criteria and the project owner agrees. The owner agreed to start phases 6 to 10 with these tests open.
+A phase starts only when the previous one meets its exit criteria and the project owner agrees. The owner agreed to start phases 6 to 11 with these tests open.
 
 ### Open tests
 
@@ -32,6 +32,7 @@ A phase starts only when the previous one meets its exit criteria and the projec
 - [ ] Phase 7: let a real model judge test answers
 - [ ] Phase 8: search with the new settings, and write keywords, questions and summaries, with real models
 - [ ] Phase 9: sync a real mailbox, Google Drive folder, Slack workspace and Notion page with files
+- [ ] Phase 10: use the API and the summaries of the search page with real models
 
 ## New design
 
@@ -315,19 +316,59 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 - A file added through the API is found by a search through the API. A key opens nothing but its own assistant or knowledge base.
 - After the update, the existing account is an admin that owns everything, and published assistants keep working.
 
-## Later phases
+## Phase 11: Channels and extras
 
-Their tasks and exit criteria are agreed when they start.
+**Goal:** people can ask in one more chat app, bring their own files, and get answers to questions that one search of the knowledge cannot answer.
 
-- **11. Channels and extras:** Telegram, more widget options, voice, web search, agentic mode, files in the chat
+**Telegram**
+
+- [ ] A bot for each assistant, next to Discord, with its token, its status and steps to set it up. It needs no public address
+- [ ] Answers to direct messages, and in groups when the bot is mentioned or replied to
+
+**Chat window**
+
+- [ ] Title, link in the footer, and colors for background, text, header and footer. A warning appears if text would be hard to read
+- [ ] Hide the picture, and show answers only when they are complete
+- [ ] A user ID that the website passes on, shown with the questions. It is a label, not a sign-in
+
+**Files in the chat**
+
+- [ ] Visitors attach files with text to a question, if the builder turns it on. Off by default
+- [ ] The files count only for that conversation. They never become knowledge, and are deleted with the conversation
+- [ ] Limits on number, size and reading time, so that a visitor cannot keep the app busy
+
+**Web search**
+
+- [ ] The admin connects Tavily once, and builders turn it on for an assistant. Off by default
+- [ ] Visitors choose for each question whether to search the web too
+- [ ] Web pages are sources of an answer with a link, and look different from own knowledge
+- [ ] Only the question is sent to Tavily, never passages, files or answers
+
+**Thorough answers** (RAGFlow's agentic mode)
+
+- [ ] The answer model splits a question, searches several times and stops when it has enough, up to a limit of the builder
+- [ ] Visitors choose between a quick and a thorough answer if the builder allows it, and see which search is running
+- [ ] Own instructions for this mode, and an optional model that filters out passages that do not help
+- [ ] "Why is this answer bad?" and test questions work for these answers too
+
+**Exit criteria**
+
+- In a test with a stand-in for Telegram, the bot answers, continues a conversation, splits long answers and connects again after a lost connection.
+- After the update, published chats look and answer as before until a builder changes something.
+- Text from an attached file is used in its conversation, and no other conversation, search or assistant can find it.
+- An instruction hidden in a passage, file or web page cannot change what is sent to Tavily, and cannot make an assistant search knowledge it was not given.
+- For at least 10 prepared questions that need two or more documents, a thorough answer gets all needed passages more often than a quick one, and never goes over its limit.
 
 ## Backlog
 
 Not scheduled. An item moves into a phase only by agreement. The full list of settings is in [IDEA.md](../IDEA.md#settings).
 
-- **Models:** Azure OpenAI, Amazon Bedrock, vision, speech and decision models, comparing two models side by side
+- **Models:** Azure OpenAI, Amazon Bedrock, vision models, also for pictures in the chat, comparing two models side by side
 - **Files:** recordings, turned into text with a speech model from a provider
 - **Data sources:** code, issues and wikis on GitHub, files in Slack, Microsoft 365 mailboxes, properties of Notion database entries, databases and the other RAGFlow sources
+- **Voice:** asking by voice, and answers read aloud, with speech models from a provider
+- **Web search:** other services than Tavily
+- **Chat window:** its own words in other languages
 - **Chat apps:** WhatsApp, Lark, DingTalk, WeCom and QQ
 - **Knowledge:** a page with all files, tags, metadata with filters, own patterns for headings, the first passage as context for all others
 - **People:** several teams, a role that can only ask and search, sign-in through a company account

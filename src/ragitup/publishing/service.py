@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 THEMES = {"auto": "Same as the visitor's device", "light": "Light", "dark": "Dark"}
 POSITIONS = {"right": "Bottom right", "left": "Bottom left"}
+MAX_VISITOR = 255
 # What the WCAG guidelines ask for normal text.
 READABLE_CONTRAST = 4.5
 _LINK = re.compile(r"https?://[^\s/][^\s]*")
@@ -148,12 +149,22 @@ def ask(
     channel: str,
     conversation_id: int | None,
     question: str,
+    visitor: str = "",
 ) -> Iterator[str | Row]:
     """Answer a question from outside the dashboard, if the assistant is published."""
     publication, assistant = _published(db, assistant_id)
     if not limit.take(assistant_id, publication["hourly_limit"]):
         raise FormError("Too many questions were asked. Try again later.")
-    yield from assistants.ask(db, tools, started, assistant, channel, conversation_id, question)
+    yield from assistants.ask(
+        db,
+        tools,
+        started,
+        assistant,
+        channel,
+        conversation_id,
+        question,
+        visitor=visitor.strip()[:MAX_VISITOR],
+    )
 
 
 def _published(db: Connection, assistant_id: int) -> tuple[Row, Row]:

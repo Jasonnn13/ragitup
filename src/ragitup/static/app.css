@@ -182,7 +182,7 @@ button.small, .margin button { padding: .3rem .75rem; }
 details { overflow-wrap: anywhere; }
 summary { width: fit-content; color: var(--accent); font-weight: 600; cursor: pointer; }
 details > :not(summary) { margin-top: 1rem; }
-form + details, p + details, details + details { margin-top: 1rem; }
+form + details, p + details, details + details, details + p { margin-top: 1rem; }
 
 /* A round mark and a word, for example "Ready". */
 .state { display: inline-flex; align-items: center; gap: .45rem; font-size: .92rem; white-space: nowrap; }

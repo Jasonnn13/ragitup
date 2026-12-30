@@ -1,6 +1,7 @@
 // Adds a chat button to a website. The server fills in the settings of each assistant.
 (() => {
   const config = WIDGET_CONFIG;
+  const { user } = document.currentScript.dataset;
   const host = document.createElement("div");
   // Keeps the styles of the website and the button apart.
   const root = host.attachShadow({ mode: "open" });
@@ -31,7 +32,7 @@
   button.type = "button";
   button.hidden = true;
   const frame = document.createElement("iframe");
-  frame.src = config.url;
+  frame.src = config.url + (user ? `#${new URLSearchParams({ user })}` : "");
   frame.title = config.name;
   frame.hidden = true;
 

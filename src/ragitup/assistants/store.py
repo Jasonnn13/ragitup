@@ -103,7 +103,7 @@ def list_questions(
     filters = (assistant_id, only_unanswered, -1 if only_disliked else 1)
     total = single(db, "SELECT count(*) AS total" + source, filters)["total"]
     rows = db.execute(
-        "SELECT message.question, message.unanswered, rating, channel, token,"
+        "SELECT message.question, message.unanswered, rating, channel, token, visitor,"
         f" {as_text('message.created_at')} AS asked"
         + source
         + " ORDER BY message.id DESC LIMIT %s OFFSET %s",
@@ -185,6 +185,7 @@ def add_message(
     conversation_id: int | None,
     question: str,
     answer: Answer,
+    visitor: str = "",
 ) -> int:
     """Save a question with its answer, in a new conversation if none is given.
 
@@ -197,9 +198,9 @@ def add_message(
         if conversation_id is None:
             conversation_id = single(
                 db,
-                "INSERT INTO conversation (assistant_id, channel, token) VALUES (%s, %s, %s)"
-                " RETURNING id",
-                (assistant_id, channel, secrets.token_urlsafe(16)),
+                "INSERT INTO conversation (assistant_id, channel, token, visitor)"
+                " VALUES (%s, %s, %s, %s) RETURNING id",
+                (assistant_id, channel, secrets.token_urlsafe(16), visitor),
             )["id"]
         message_id: int = single(
             db,

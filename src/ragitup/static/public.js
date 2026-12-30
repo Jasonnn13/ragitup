@@ -8,6 +8,9 @@ for (const [name, property] of Object.entries(colors)) {
   if (page.dataset[name]) page.style.setProperty(property, page.dataset[name]);
 }
 
+// After the # so that the name does not end up in the logs of the server.
+document.querySelector("#ask input[name=user]").value = new URLSearchParams(location.hash.slice(1)).get("user") ?? "";
+
 if (document.body.classList.contains("embedded")) {
   // The messages contain nothing private, so any website may receive them.
   const tell = (event) => parent.postMessage({ ragitup: event }, "*");

@@ -69,6 +69,7 @@ def answer(
     publication: Published,
     question: Annotated[str, Form()] = "",
     conversation: Annotated[str, Form()] = "",
+    user: Annotated[str, Form()] = "",
 ) -> Response:
     assistant_id = publication["assistant_id"]
     started = generation(db)
@@ -88,6 +89,7 @@ def answer(
             "web",
             conversation_id,
             question,
+            user,
         ),
         public=True,
     )

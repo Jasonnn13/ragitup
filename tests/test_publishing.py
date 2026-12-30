@@ -43,8 +43,11 @@ def public_id(client: TestClient) -> str:
     return match[1]
 
 
-def ask(client: TestClient, address: str, question: str = QUESTION, token: str = "") -> Any:
-    response = client.post(f"/chat/{address}", data={"question": question, "conversation": token})
+def ask(
+    client: TestClient, address: str, question: str = QUESTION, token: str = "", user: str = ""
+) -> Any:
+    form = {"question": question, "conversation": token, "user": user}
+    response = client.post(f"/chat/{address}", data=form)
     if response.status_code != 200:
         return response.status_code
     return json.loads(response.text.splitlines()[-1])
@@ -125,6 +128,17 @@ def test_conversation_continues_only_with_its_token(
     form = {"question": QUESTION, "conversation": token}
     assert published.post("/assistants/1/chat", data=form).status_code == 404
     assert "Web page" in published.get("/assistants/1/questions").text
+
+
+def test_user_id_of_the_website_is_shown_with_the_questions(published: TestClient) -> None:
+    address = public_id(published)
+    first = ask(published, address, user=" <b>user-001</b> ")
+    ask(published, address, "And managers?", token=first["conversation"], user="someone else")
+    ask(published, address, "Long?", user="x" * 300)
+    page = published.get("/assistants/1/questions").text
+    assert page.count("user “&lt;b&gt;user-001&lt;/b&gt;”") == 2
+    assert "someone else" not in page
+    assert f"user “{'x' * 255}”" in page
 
 
 def test_visitor_can_rate_only_in_their_conversation(published: TestClient) -> None:

@@ -14,6 +14,7 @@
   <form id="ask" method="post" action="{{ action }}" class="ask"{% if look and look.whole_answers %} data-whole{% endif %}>
     <input type="hidden" name="conversation" value="{{ conversation }}">
     {% if preview %}<input type="hidden" name="preview" value="1">{% endif %}
+    {% if look %}<input type="hidden" name="user">{% endif %}
     <label class="hidden" for="question">Question</label>
     <input id="question" name="question" maxlength="{{ max_question }}" placeholder="Ask {{ look and look.title or assistant.name }}" autocomplete="off" {% if not embedded %}autofocus{% endif %} required>
     <button>Ask</button>

@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current phase: 12, Organized knowledge.** Status: in progress. Phases 1 to 11 are done, except for the [open tests](#open-tests). The stack is described in [architecture.md](architecture.md).
+**Current phase: none.** Phases 1 to 12 are done, except for the [open tests](#open-tests). The stack is described in [architecture.md](architecture.md).
 
 Phases 1 to 5 make up the first version: one complete path from content to a published assistant. The open tests need real accounts or people. The reasons behind the project are in [IDEA.md](../IDEA.md).
 
@@ -17,7 +17,7 @@ Phases 1 to 5 make up the first version: one complete path from content to a pub
 | 9. More content         | More file types and data sources                                                             | Done, except for open tests |
 | 10. People and API      | Several people build together, and other programs can ask questions                          | Done, except for open tests |
 | 11. Channels and extras | More places to chat and more ways to answer                                                  | Done, except for open tests |
-| 12. Organized knowledge | Builders keep many files in order, and assistants understand pictures                        | Current                     |
+| 12. Organized knowledge | Builders keep many files in order, and assistants understand pictures                        | Done, except for open tests |
 
 A phase starts only when the previous one meets its exit criteria and the project owner agrees. The owner agreed to start phases 6 to 12 with these tests open.
 

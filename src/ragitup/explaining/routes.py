@@ -33,6 +33,8 @@ class Subject:
     document_name: str = ""
     # The names of files that were attached to the question.
     files: Sequence[str] = ()
+    # What was sent to the web search.
+    web_question: str = ""
 
 
 def get_message(db: Db, assistant: Assistant, message_id: int) -> Subject:
@@ -46,6 +48,7 @@ def get_message(db: Db, assistant: Assistant, message_id: int) -> Subject:
         "Questions",
         (f"/assistants/{assistant['id']}?conversation={message['token']}", "The conversation"),
         files=message["files"],
+        web_question=message["web_question"],
     )
 
 

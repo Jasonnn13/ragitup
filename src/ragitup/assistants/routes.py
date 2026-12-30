@@ -21,6 +21,8 @@ from ragitup.providers.client import ProviderError
 from ragitup.providers.store import get_default_models, model_label
 from ragitup.sharing import opened, owned_by
 from ragitup.web import MAX_BODY_BYTES, Db, templates
+from ragitup.websearch.store import get_key
+from ragitup.websearch.tavily import site
 
 PAGE_SIZE = 50
 CHANNELS = {
@@ -32,6 +34,7 @@ CHANNELS = {
 }
 
 templates.env.filters["split_citations"] = prompts.split_citations
+templates.env.filters["site"] = site
 templates.env.globals["attachments"] = attachments
 
 router = APIRouter(prefix="/assistants", dependencies=[Depends(require_account)])
@@ -48,6 +51,7 @@ class Question:
     user: str
     preview: bool
     uploads: list[attachments.Upload]
+    web: bool
 
 
 @asynccontextmanager
@@ -72,6 +76,7 @@ async def read_question(request: Request, assistant: Row) -> AsyncIterator[Quest
                 # Without a chosen file, browsers send an empty one without a name.
                 if isinstance(item, UploadFile) and item.filename
             ],
+            fields.get("web") == "1",
         )
 
 
@@ -151,6 +156,7 @@ def chat(
             conversation_id,
             question.text,
             uploads=question.uploads,
+            search_web=question.web,
         ),
         public=question.preview,
     )
@@ -305,6 +311,7 @@ def _settings_page(
         "defaults": {name: model_label(db, model) for name, model in defaults.items()},
         "chosen": {name: model_label(db, getattr(form, name)) for name in ("llm", "rerank_model")},
         "models": {"llm": [], "rerank": []},
+        "web_connected": get_key(db) is not None,
     }
     # Everything except the choice of model still works after a problem.
     try:

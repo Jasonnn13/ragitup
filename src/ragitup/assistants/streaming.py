@@ -10,10 +10,12 @@ from ragitup.forms import FormError
 from ragitup.providers.client import ProviderError
 from ragitup.retrieval.index import IndexUnavailable
 from ragitup.web import templates
+from ragitup.websearch.tavily import WebSearchError
 
 logger = logging.getLogger(__name__)
 
 NOT_AVAILABLE = "The assistant is not available right now. Try again later."
+NO_WEB = "The web could not be searched. Turn web search off and ask again."
 
 
 def answer_lines(
@@ -40,6 +42,9 @@ def answer_lines(
         # Not the provider's own words, which could repeat the question.
         logger.warning("A question could not be answered: %s", error.args[0])
         yield _line(error=NOT_AVAILABLE if public else str(error))
+    except WebSearchError as error:
+        logger.warning("The web could not be searched: %s", error)
+        yield _line(error=NO_WEB if public else f"{NO_WEB} The reason: {error}")
     except Exception:
         logger.exception("A question could not be answered")
         yield _line(

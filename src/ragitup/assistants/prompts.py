@@ -1,6 +1,7 @@
 """Builds the text sent to the answer model, and reads the marks it puts in its answers."""
 
 import re
+from collections.abc import Sequence
 
 NO_ANSWER = "NO_ANSWER"
 # Follows the name of a file, so that the model understands questions about "this file".
@@ -26,6 +27,8 @@ These rules always apply:
 - Write plain text without Markdown."""
 _CITATION_RULE = """
 - After each fact, give the number of the passage it comes from in square brackets, like [1]."""
+_WEB_RULE = """
+- Web pages can be wrong. If they contradict other passages, follow the other passages."""
 _REWRITE = """\
 Rewrite the last question so that it can be understood without the conversation. Keep its language
 and meaning. If it is already clear, repeat it unchanged. Reply with the question only."""
@@ -50,10 +53,10 @@ def placeholders(template: str) -> set[str]:
     return set(_PLACEHOLDER.findall(template))
 
 
-def system_prompt(template: str, values: dict[str, str], cite: bool) -> str:
+def system_prompt(template: str, values: dict[str, str], cite: bool, web: bool = False) -> str:
     # One pass over the template, so braces inside a passage are never filled in.
     text = _PLACEHOLDER.sub(lambda match: values.get(match[1], match[0]), template)
-    return text + _RULES + (_CITATION_RULE if cite else "")
+    return text + _RULES + (_CITATION_RULE if cite else "") + (_WEB_RULE if web else "")
 
 
 def numbered(passages: list[tuple[str, str]]) -> str:
@@ -71,6 +74,16 @@ def answer_messages(system: str, history: list[Turn], question: str) -> list[Mes
 
 def rewrite_messages(history: list[Turn], question: str) -> list[Message]:
     talk = "\n".join(f"Person: {asked}\nAssistant: {answer}" for asked, answer in history)
+    request = f"Conversation:\n{talk}\n\nLast question: {question}"
+    return [{"role": "system", "content": _REWRITE}, _user(request)]
+
+
+def web_messages(earlier: Sequence[str], question: str) -> list[Message]:
+    """Ask for a question to search the web with, from nothing but what the person wrote.
+
+    Answers are left out. They can repeat passages, which must not be sent to a search service.
+    """
+    talk = "\n".join(f"Person: {asked}" for asked in earlier)
     request = f"Conversation:\n{talk}\n\nLast question: {question}"
     return [{"role": "system", "content": _REWRITE}, _user(request)]
 

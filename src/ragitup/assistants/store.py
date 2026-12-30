@@ -40,9 +40,10 @@ def list_assistants(db: Connection, account_id: int) -> list[Row]:
 
 
 def get_assistant(db: Connection, assistant_id: int) -> Row | None:
-    """Return an assistant with the name of its owner, and whether it is published."""
+    """Return an assistant with its owner's name, and whether it is published and has the web."""
     row: Row | None = db.execute(
-        "SELECT assistant.*, username AS owner, coalesce(published, false) AS published"
+        "SELECT assistant.*, username AS owner, coalesce(published, false) AS published,"
+        " allow_web AND EXISTS (SELECT 1 FROM tavily) AS searches_web"
         " FROM assistant JOIN account ON account.id = owner_id"
         " LEFT JOIN publication ON assistant_id = assistant.id WHERE assistant.id = %s",
         (assistant_id,),
@@ -221,9 +222,9 @@ def add_message(
             )["id"]
         message_id: int = single(
             db,
-            "INSERT INTO message (conversation_id, question, answer, unanswered)"
-            " VALUES (%s, %s, %s, %s) RETURNING id",
-            (conversation_id, question, answer.text, answer.unanswered),
+            "INSERT INTO message (conversation_id, question, answer, unanswered, web_question)"
+            " VALUES (%s, %s, %s, %s, %s) RETURNING id",
+            (conversation_id, question, answer.text, answer.unanswered, answer.web_question),
         )["id"]
         db.cursor().executemany(
             "INSERT INTO attached_file (message_id, name, passages) VALUES (%s, %s, %s)",
@@ -231,14 +232,16 @@ def add_message(
         )
         # The passage may have been deleted while the answer was written.
         db.cursor().executemany(
-            "INSERT INTO citation (message_id, number, chunk_id, attached, document_name, text)"
-            " VALUES (%s, %s, (SELECT id FROM chunk WHERE id = %s), %s, %s, %s)",
+            "INSERT INTO citation"
+            " (message_id, number, chunk_id, attached, url, document_name, text)"
+            " VALUES (%s, %s, (SELECT id FROM chunk WHERE id = %s), %s, %s, %s, %s)",
             [
                 (
                     message_id,
                     number,
                     source.chunk_id,
-                    source.chunk_id is None,
+                    source.chunk_id is None and not source.url,
+                    source.url,
                     source.document_name,
                     source.text,
                 )

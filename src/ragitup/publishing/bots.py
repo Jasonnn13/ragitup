@@ -133,7 +133,7 @@ class Bots:
                 await bot.start(token)
             except TokenRejected:
                 self._problems[key] = (
-                    f"{app.name} did not accept the token. Copy it again from {app.portal}."
+                    f"{app.name} did not accept the token. Copy it again from {app.portal}"
                 )
                 return
             except Exception:

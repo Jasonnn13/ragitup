@@ -164,7 +164,7 @@ def test_name_of_a_file_helps_to_find_its_passages(builder: TestClient) -> None:
     assert "Nothing found" in ask(builder, question, keyword_weight="0")
     builder.post("/knowledge/1/settings", data={**SETTINGS, "name_weight": "40"})
     builder.post("/knowledge/1/process")
-    wait_for_files(builder, 2)
+    wait_for_files(builder)
     page = ask(builder, question, keyword_weight="0")
     assert passages(page) == ["Get a card at reception."]
     # An edited passage still belongs to its file.

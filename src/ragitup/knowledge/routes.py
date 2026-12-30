@@ -1,5 +1,5 @@
 from collections.abc import AsyncIterator
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import Annotated, Any
 from urllib.parse import urlencode
 
@@ -11,8 +11,9 @@ from ragitup.accounts.routes import SignedIn, require_account
 from ragitup.db import Connection, Row
 from ragitup.files import FilesUnavailable
 from ragitup.forms import FormError
-from ragitup.knowledge import parsing, service, store
+from ragitup.knowledge import listing, parsing, service, store
 from ragitup.knowledge.enriching import writes_extras
+from ragitup.knowledge.listing import SORTS, STATUSES, Filter, list_files
 from ragitup.knowledge.service import Tools
 from ragitup.knowledge.store import Extras
 from ragitup.providers import service as providers
@@ -24,7 +25,6 @@ from ragitup.sharing import opened, owned_by
 from ragitup.web import MAX_UPLOAD_BYTES, Db, templates
 
 PAGE_SIZE = 25
-FILES_PER_PAGE = 100
 PROBLEMS = (FormError, ProviderError, IndexUnavailable)
 TEST_DEFAULTS = {"threshold": "20", "keyword_weight": "30", "candidates": "64", "top_n": "8"}
 
@@ -48,6 +48,20 @@ def get_tools(request: Request) -> Tools:
     return tools
 
 
+def get_filter(q: str = "", status: str = "", sort: str = "", base: str = "") -> Filter:
+    """Read the choices above a list of files. An address may have been changed by hand."""
+    return Filter(
+        q=q.strip()[:255],
+        status=status if status in STATUSES else "",
+        sort=sort if sort in SORTS else "new",
+        base=int(base) if base.isascii() and base.isdigit() and len(base) < 19 else 0,
+    )
+
+
+def get_page(page: int = 1) -> int:
+    return min(max(page, 1), 1_000_000)
+
+
 async def get_uploads(
     request: Request, signed_in: Annotated[None, Depends(require_account)]
 ) -> AsyncIterator[list[UploadFile]]:
@@ -59,6 +73,8 @@ async def get_uploads(
 Base = Annotated[Row, Depends(get_base)]
 Document = Annotated[Row, Depends(get_document)]
 Chunk = Annotated[Row, Depends(get_chunk)]
+Wanted = Annotated[Filter, Depends(get_filter)]
+PageNumber = Annotated[int, Depends(get_page)]
 ToolsDep = Annotated[Tools, Depends(get_tools)]
 Uploads = Annotated[list[UploadFile], Depends(get_uploads)]
 Text = Annotated[str, Form()]
@@ -87,13 +103,31 @@ def create_base(
 
 
 @router.get("/knowledge/{base_id}")
-def show_files(request: Request, db: Db, base: Base, page: int = 1) -> Response:
-    return _files_page(request, db, base, page=page)
+def show_files(request: Request, db: Db, base: Base, wanted: Wanted, page: PageNumber) -> Response:
+    return _files_page(request, db, base, wanted, page)
 
 
 @router.get("/knowledge/{base_id}/files")
-def show_file_list(request: Request, db: Db, base: Base, page: int = 1) -> Response:
-    context = {"base": base, **_file_list(db, base, page)}
+def show_file_list(
+    request: Request, db: Db, base: Base, wanted: Wanted, page: PageNumber
+) -> Response:
+    context = _file_list(request, db, wanted, page, base)
+    return templates.TemplateResponse(request, "file_list.html", context)
+
+
+@router.get("/files")
+def show_all_files(request: Request, db: Db, wanted: Wanted, page: PageNumber) -> Response:
+    context = {
+        **_file_list(request, db, wanted, page),
+        "bases": store.list_knowledge_bases(db, request.state.account["id"]),
+        "section": "/knowledge",
+    }
+    return templates.TemplateResponse(request, "all_files.html", context)
+
+
+@router.get("/files/list")
+def show_all_files_list(request: Request, db: Db, wanted: Wanted, page: PageNumber) -> Response:
+    context = _file_list(request, db, wanted, page)
     return templates.TemplateResponse(request, "file_list.html", context)
 
 
@@ -372,15 +406,23 @@ def _bases_page(request: Request, db: Connection, **context: Any) -> Response:
     return templates.TemplateResponse(request, "knowledge.html", context, status_code=status)
 
 
-def _file_list(db: Connection, base: Row, page: int) -> dict[str, Any]:
-    page = min(max(page, 1), 1_000_000)
-    total = len(store.list_document_ids(db, base["id"]))
+def _file_list(
+    request: Request, db: Connection, wanted: Filter, page: int, base: Row | None = None
+) -> dict[str, Any]:
+    """Return what the list of files shows, for one knowledge base or for all of them."""
+    if base:
+        wanted = replace(wanted, base=base["id"])
+    documents, total = list_files(db, request.state.account["id"], wanted, page)
     return {
-        "documents": store.list_documents(
-            db, base["id"], FILES_PER_PAGE, (page - 1) * FILES_PER_PAGE
-        ),
+        "base": base,
+        "documents": documents,
+        "total": total,
+        # The address of one knowledge base already names it.
+        "wanted": replace(wanted, base=0) if base else wanted,
+        "statuses": STATUSES,
+        "sorts": SORTS,
         "page": page,
-        "pages": max(1, -(-total // FILES_PER_PAGE)),
+        "pages": max(1, -(-total // listing.FILES_PER_PAGE)),
     }
 
 
@@ -388,12 +430,12 @@ def _files_page(
     request: Request,
     db: Connection,
     base: Row,
+    wanted: Filter = Filter(),  # noqa: B008
     page: int = 1,
     problems: list[str] | None = None,
 ) -> Response:
     context = {
-        "base": base,
-        **_file_list(db, base, page),
+        **_file_list(request, db, wanted, page, base),
         "problems": problems or [],
         "assistants": store.list_users(db, base, request.state.account["id"]),
         "parsers": service.PARSERS,

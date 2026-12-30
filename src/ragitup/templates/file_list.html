@@ -1,11 +1,16 @@
 {% set working = documents | rejectattr("outdated") | selectattr("status", "in", ["waiting", "processing"]) | list %}
-<div id="files" class="list" {% if working %}hx-get="/knowledge/{{ base.id }}/files?page={{ page }}" hx-trigger="load delay:2s" hx-swap="outerHTML"{% endif %}>
+{% set root = "/knowledge/%s" % base.id if base else "/files" %}
+{% set query = wanted.query %}
+{% macro at(path, number) %}{{ path }}?page={{ number }}{% if query %}&amp;{{ query }}{% endif %}{% endmacro %}
+<div id="files" class="list" {% if working %}hx-get="{{ at(root ~ ("/files" if base else "/list"), page) }}" hx-trigger="load delay:2s" hx-swap="outerHTML"{% endif %}>
+  {% if wanted.narrows %}<p class="soft">{{ "{:,}".format(total) }} {{ "file" if total == 1 else "files" }} found. <a href="{{ root }}">Show all</a></p>{% endif %}
   {% if documents %}
   <ul class="entries">
     {% for document in documents %}
     <li>
       <div class="what">
         <h3><a href="/documents/{{ document.id }}">{{ document.name }}</a></h3>
+        {% if not base %}<p class="soft">In <a href="/knowledge/{{ document.knowledge_base_id }}">{{ document.knowledge_base_name }}</a></p>{% endif %}
         {% if document.error %}<p class="{{ 'problem' if document.status == 'failed' else 'soft' }}">{{ document.error }}</p>
         {% elif document.chunks %}<p class="soft">{{ document.chunks }} {{ "passage" if document.chunks == 1 else "passages" }}</p>{% endif %}
       </div>
@@ -20,12 +25,12 @@
   </ul>
   {% if pages > 1 %}
   <nav class="pages" aria-label="Pages">
-    {% if page > 1 %}<a href="/knowledge/{{ base.id }}?page={{ page - 1 }}">Previous</a>{% endif %}
+    {% if page > 1 %}<a href="{{ at(root, page - 1) }}">Previous</a>{% endif %}
     <span>Page {{ page }} of {{ pages }}</span>
-    {% if page < pages %}<a href="/knowledge/{{ base.id }}?page={{ page + 1 }}">Next</a>{% endif %}
+    {% if page < pages %}<a href="{{ at(root, page + 1) }}">Next</a>{% endif %}
   </nav>
   {% endif %}
-  {% else %}
-  <p class="soft">No files yet. Add the first ones above.</p>
+  {% elif not wanted.narrows %}
+  <p class="soft">No files yet. {% if base %}Add the first ones above.{% else %}Open a knowledge base to add some.{% endif %}</p>
   {% endif %}
 </div>

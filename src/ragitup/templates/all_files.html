@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Knowledge{% endblock %}
+{% block head %}<script src="/static/htmx.min.js" defer></script>{% endblock %}
+{% block below %}{% set tab = "All files" %}{% include "knowledge_tabs.html" %}{% endblock %}
+{% block content %}
+{% include "file_filter.html" %}
+{% include "file_list.html" %}
+{% endblock %}

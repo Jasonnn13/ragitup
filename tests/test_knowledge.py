@@ -458,7 +458,7 @@ def test_file_waits_while_openrouter_is_down(builder: TestClient, outside: Outsi
 def test_long_file_list_is_split_into_pages(
     builder: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("ragitup.knowledge.routes.FILES_PER_PAGE", 2)
+    monkeypatch.setattr("ragitup.knowledge.listing.FILES_PER_PAGE", 2)
     for name in ("first.txt", "second.txt", "third.txt"):
         upload(builder, name, RULES)
     page = builder.get("/knowledge/1").text

@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from ragitup.db import Connection, Row
 from ragitup.explaining import store
 from ragitup.forms import FormError
+from ragitup.retrieval.filters import Condition, failing, read_filter
 from ragitup.retrieval.keywords import important_words, keyword_score, word_starts
 from ragitup.testing.service import MAX_EXPECTED
 
@@ -91,7 +92,13 @@ def explain(
     if not passages:
         return _nowhere(db, assistant)
     passage = next((item for item in passages if item["id"] == chosen), passages[0])
-    failed, reason, fixes = _follow(assistant, searches, passage, places.get(passage["point_id"]))
+    place = places.get(passage["point_id"])
+    blocked = _blocked(db, searches[-1], passage)
+    if place is None and blocked and passage["assigned"] and passage["file_enabled"]:
+        allowed = not _blocked(db, assistant, passage)
+        failed, reason, fixes = _outside_filter(assistant, passage, blocked[0], allowed)
+    else:
+        failed, reason, fixes = _follow(assistant, searches, passage, place)
     others = [item for item in passages if item is not passage]
     return Explanation(failed, reason, fixes, passage, others)
 
@@ -158,11 +165,41 @@ def _nowhere(db: Connection, assistant: Row) -> Explanation:
     )
 
 
+def _blocked(db: Connection, settings: Row, passage: Row) -> list[Condition]:
+    """Return the conditions of a search or an assistant that the file does not meet."""
+    wanted = read_filter(settings["file_filter"], settings["filter_missing"])
+    return failing(db, passage["document_id"], wanted)
+
+
+def _outside_filter(
+    assistant: Row, passage: Row, condition: Condition, allowed: bool
+) -> tuple[int, str, list[Fix]]:
+    reason = (
+        f"The assistant used only files where “{condition.shown}”."
+        f" The file “{passage['document_name']}” is not one of them."
+    )
+    if allowed:
+        return MISSING, reason, [_changed()]
+    fixes = [
+        Fix(
+            f"Check the label “{condition.label}” of the file.",
+            "Open file",
+            f"/documents/{passage['document_id']}",
+        ),
+        Fix("Change which files it may use.", "Open Settings", _settings(assistant)),
+    ]
+    return MISSING, reason, fixes
+
+
+def _settings(assistant: Row) -> str:
+    return f"/assistants/{assistant['id']}/settings"
+
+
 def _follow(
     assistant: Row, searches: list[Row], passage: Row, place: Place | None
 ) -> tuple[int, str, list[Fix]]:
     """Return the step at which a passage got lost, the reason and what to do."""
-    settings = f"/assistants/{assistant['id']}/settings"
+    settings = _settings(assistant)
     edit = Fix("Write the text closer to the way people ask.", "Open passage", _url(passage))
     if place is None:
         if not passage["assigned"]:
@@ -236,7 +273,11 @@ def _why_not_found(
     if compared < limit:
         # With room left, the search returns everything it has.
         again = "The search index does not have it. Process the file again."
-        return reason, [Fix(again, "Open file", f"/documents/{passage['document_id']}")]
+        fixes = [Fix(again, "Open file", f"/documents/{passage['document_id']}")]
+        if searches[0]["file_filter"]:
+            text = "If the labels of the file were changed after this answer, ask again."
+            fixes.insert(0, Fix(text))
+        return reason, fixes
     if len(searches) > 1:
         text = "Say in the instructions for thorough answers what to search for."
         return reason, [Fix(text, "Open Settings", settings), edit]

@@ -15,6 +15,7 @@ from tests.conftest import Outside, passages, upload
 from tests.conftest import ask as try_search
 from tests.test_api import Program, new_key
 from tests.test_assistants import change, chat, chat_requests
+from tests.test_explaining import explain, failed_step, why
 from tests.test_labels import add, give
 from tests.test_publishing import public_id
 from tests.test_searching import look
@@ -195,6 +196,25 @@ def test_search_page_and_api_use_conditions(two: TestClient) -> None:
     assert files("Author != Mira Holm", filter_missing=True) == ["old.txt"]
     assert "Write each condition like" in str(files("Department"))
     assert "No chosen knowledge base has the label" in str(files("Country = DE"))
+
+
+def test_filter_is_the_reason_for_a_bad_answer(two: TestClient) -> None:
+    change(two, **HR)
+    link = why(two, chat(two, QUESTION)[-1])
+    page = explain(two, link, "19 vacation days a year")
+    assert failed_step(page) == 1
+    assert "The assistant used only files where “Department is HR”." in page
+    assert "The file “old.txt” is not one of them." in page
+    assert "Check the label “Department” of the file." in page
+    give(two, 2, _1="HR")
+    assert "If the labels of the file were changed after this answer" in explain(
+        two, link, "19 vacation days a year"
+    )
+    give(two, 2, _1="Finance")
+    change(two)
+    assert "The settings have changed since this answer." in explain(
+        two, link, "19 vacation days a year"
+    )
 
 
 def test_a_thousand_files_are_filtered_in_time(two: TestClient, db: Connection) -> None:

@@ -53,6 +53,46 @@ def list_bots(db: Connection, channel: str) -> list[Row]:
     return db.execute(query.format(_bots(channel))).fetchall()
 
 
+def get_bot(db: Connection, channel: str, assistant_id: int) -> Row | None:
+    query = SQL("SELECT * FROM {} WHERE assistant_id = %s").format(_bots(channel))
+    row: Row | None = db.execute(query, (assistant_id,)).fetchone()
+    return row
+
+
+def save_choices(
+    db: Connection, channel: str, assistant_id: int, choices: Mapping[str, bool]
+) -> None:
+    fields = SQL(", ").join(SQL("{} = %s").format(Identifier(name)) for name in choices)
+    query = SQL("UPDATE {} SET {} WHERE assistant_id = %s").format(_bots(channel), fields)
+    with db.transaction():
+        db.execute(query, (*choices.values(), assistant_id))
+
+
+def list_chats(db: Connection, assistant_id: int) -> list[Row]:
+    """Return the people and groups that were chosen for a Telegram bot."""
+    return db.execute(
+        "SELECT * FROM telegram_chat WHERE assistant_id = %s ORDER BY lower(name), chat_id",
+        (assistant_id,),
+    ).fetchall()
+
+
+def add_chat(db: Connection, assistant_id: int, chat_id: int, name: str) -> None:
+    with db.transaction():
+        db.execute(
+            "INSERT INTO telegram_chat (assistant_id, chat_id, name) VALUES (%s, %s, %s)"
+            " ON CONFLICT (assistant_id, chat_id) DO UPDATE SET name = excluded.name",
+            (assistant_id, chat_id, name),
+        )
+
+
+def delete_chat(db: Connection, assistant_id: int, chat_id: int) -> None:
+    with db.transaction():
+        db.execute(
+            "DELETE FROM telegram_chat WHERE assistant_id = %s AND chat_id = %s",
+            (assistant_id, chat_id),
+        )
+
+
 def save_bot(db: Connection, channel: str, assistant_id: int, token_encrypted: bytes) -> None:
     with db.transaction():
         _set_up(db, assistant_id)

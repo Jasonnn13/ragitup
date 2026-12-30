@@ -157,11 +157,20 @@ def change_bot(
     channel: str,
     action: Annotated[str, Form()] = "",
     token: Annotated[str, Form()] = "",
+    thorough: Annotated[bool, Form()] = False,
+    web: Annotated[bool, Form()] = False,
+    only_chosen: Annotated[bool, Form()] = False,
 ) -> Response:
     if channel not in CHAT_APPS:
         raise HTTPException(404)
-    if action not in {"connect", "remove"}:
+    if action not in {"connect", "remove", "save"}:
         raise HTTPException(400)
+    if action == "save":
+        choices = {"thorough": thorough, "search_web": web}
+        if channel == "telegram":
+            choices["only_chosen"] = only_chosen
+        store.save_choices(db, channel, assistant["id"], choices)
+        return _go(assistant, f"?saved=1#{channel}")
     try:
         if action == "remove":
             store.delete_bot(db, channel, assistant["id"])
@@ -171,6 +180,28 @@ def change_bot(
         return _publish_page(request, db, assistant, bot_errors={channel: str(error)})
     request.app.state.bots.refresh()
     return _go(assistant, f"#{channel}")
+
+
+@private.post("/publish/telegram/chats")
+def change_chats(
+    request: Request,
+    db: Db,
+    assistant: Assistant,
+    chat: Annotated[int, Form()],
+    action: Annotated[str, Form()] = "",
+) -> Response:
+    """Choose who may ask the Telegram bot, from those who tried, or remove someone."""
+    if action not in {"add", "remove"}:
+        raise HTTPException(400)
+    if action == "remove":
+        store.delete_chat(db, assistant["id"], chat)
+        return _go(assistant, "#telegram")
+    bot = request.app.state.bots.running("telegram", assistant["id"])
+    if bot is None or chat not in bot.refused:
+        problem = "RagItUp was restarted and no longer knows who that is. Let them write again."
+        return _publish_page(request, db, assistant, bot_errors={"telegram": problem})
+    store.add_chat(db, assistant["id"], chat, bot.refused[chat])
+    return _go(assistant, "#telegram")
 
 
 @private.get("/preview")
@@ -238,6 +269,11 @@ def _publish_page(request: Request, db: Connection, assistant: Row, **context: A
     address = str(request.base_url)
     failed = "look_error" in context or "bot_errors" in context
     context.setdefault("look", publication)
+    bots = request.app.state.bots
+    saved_bots = {channel: store.get_bot(db, channel, assistant["id"]) for channel in CHAT_APPS}
+    chats = store.list_chats(db, assistant["id"])
+    telegram = bots.running("telegram", assistant["id"])
+    known = {chat["chat_id"] for chat in chats}
     context |= {
         "assistant": assistant,
         "publication": publication,
@@ -250,12 +286,20 @@ def _publish_page(request: Request, db: Connection, assistant: Row, **context: A
         < service.READABLE_CONTRAST,
         "only_here": request.url.hostname in {"localhost", "127.0.0.1"},
         "chat_apps": CHAT_APPS,
-        # The status of each bot that the assistant has.
+        # The settings and the status of each bot that the assistant has.
         "bots": {
-            channel: request.app.state.bots.status(channel, assistant["id"])
-            for channel in CHAT_APPS
-            if any(bot["assistant_id"] == assistant["id"] for bot in store.list_bots(db, channel))
+            channel: bot | {"status": bots.status(channel, assistant["id"])}
+            for channel, bot in saved_bots.items()
+            if bot
         },
+        "discord": bots.running("discord", assistant["id"]),
+        "chats": chats,
+        # Newest first.
+        "refused": [
+            (chat, name)
+            for chat, name in reversed((dict(telegram.refused) if telegram else {}).items())
+            if chat not in known
+        ],
     }
     status = 400 if failed else 200
     return templates.TemplateResponse(request, "publish.html", context, status_code=status)

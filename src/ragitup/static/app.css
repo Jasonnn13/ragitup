@@ -117,6 +117,7 @@ header + main > .band { margin-top: -1px; }
 .stack { display: grid; gap: 1.2rem; max-width: 38rem; }
 .stack > h2 { margin: 0 0 -.6rem; }
 .stack > * + h2 { margin-top: 1.8rem; }
+.stack + .stack, .stack + h3 { margin-top: 2.25rem; }
 .stack.narrow { max-width: 24rem; }
 .stack.wide { max-width: none; margin-bottom: 2.25rem; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; align-items: start; }

@@ -112,7 +112,9 @@ def test_every_value_is_copied(old_file: Path, db: Connection) -> None:
                 if table == "message":
                     row["web_question"] = ""
                 if table == "test_run":
-                    row["thorough"] = False
+                    row |= {"thorough": False, "search_web": False}
+                if table == "discord_bot":
+                    row |= {"thorough": False, "search_web": False}
                 if table == "conversation":
                     row["visitor"] = ""
                 if table == "publication":

@@ -119,7 +119,8 @@ PostgreSQL is the source of truth:
 | `test_run`, `test_result` | The last 10 test runs of each assistant, with a copy of each test, the answer and the verdict |
 | `answer_search` | What each search for an answer or test result compared: the question as searched, the settings and conditions for labels used, the scores of all compared passages, and which ones a filter model left out |
 | `publication` | Whether an assistant is published, its public ID, look, allowed websites and question limit |
-| `discord_bot`, `telegram_bot` | The encrypted bot token of an assistant |
+| `discord_bot`, `telegram_bot` | The encrypted bot token of an assistant, and what the bot does for every question |
+| `telegram_chat` | The people and groups that may ask a Telegram bot, if its builder limits it |
 | `api_key` | The hash of a key, the assistant or knowledge base it opens, who created it, its end and when it was last used |
 | `source`, `sync_run` | Data source settings with encrypted credentials, the time of the next sync, and the last 50 syncs of each source |
 | `langfuse` | Address and keys of Langfuse, with the secret key encrypted. Empty while it is not connected |
@@ -195,7 +196,7 @@ The defaults are a threshold of 20%, a keyword weight of 30%, 64 candidates and 
 
 ## How a thorough answer is found
 
-If a builder allows it, people choose a thorough answer for a question in the web chat or the test chat ([0051](decisions/0051-thorough-answers-as-repeated-searches.md)). Steps 2 to 6 above then repeat:
+If a builder allows it, people choose a thorough answer for a question in the web chat or the test chat ([0051](decisions/0051-thorough-answers-as-repeated-searches.md)). The builder can turn it on for all questions to a bot or in a test run, and a program for each request ([0055](decisions/0055-builders-choose-for-chat-apps.md)). Steps 2 to 6 above then repeat:
 
 1. The knowledge is searched for the question. Files and web pages are read before that.
 2. If a filter model is set, it is asked which of the new passages help. The others are not used. If its reply is unclear, all are kept.
@@ -206,7 +207,7 @@ The page shows which search is running. The LLM chooses only the words of a sear
 
 ## How the web is searched
 
-An admin connects Tavily once, and a builder turns it on for an assistant ([0050](decisions/0050-web-search-with-tavily.md)). People then choose for each question of the web chat or the test chat whether to search the web too. Other channels never do.
+An admin connects Tavily once, and a builder turns it on for an assistant ([0050](decisions/0050-web-search-with-tavily.md)). People then choose for each question of the web chat or the test chat whether to search the web too. For bots, programs and test runs, see [0055](decisions/0055-builders-choose-for-chat-apps.md).
 
 Tavily gets the question as it was written. A follow-up question is first completed by the LLM in a call of its own. This call sees only the question and earlier questions that were sent to the web too, never answers, passages or files. An instruction hidden in one of those therefore cannot change what is sent. What was sent is saved and shown below the question.
 
@@ -224,7 +225,7 @@ Pictures can be attached too if the assistant has a picture model. The same prog
 
 A run asks all test questions of an assistant with its current settings, using the same answer function as every channel. Tests are not saved as conversations and not sent to Langfuse.
 
-1. Starting a run copies all tests into it. If the assistant allows thorough answers, the builder chooses between quick and thorough ones for the run. One thread checks one test at a time, so a run continues after a restart where it stopped.
+1. Starting a run copies all tests into it. If the assistant allows thorough answers or web search, the builder chooses them for the run. One thread checks one test at a time, so a run continues after a restart where it stopped.
 2. The right file was found if one of its passages was given to the answer model, whether or not the answer mentions it. The file is compared by name.
 3. The answer model compares the answer with the expected one ([0022](decisions/0022-answer-model-judges-tests.md)).
 4. After a temporary problem, the test is tried again after 5, 20 and 60 seconds. After three tests in a row that could not be checked, the run stops.
@@ -276,9 +277,9 @@ An assistant answers outside the dashboard only while it is published. Every que
 - **Look:** the theme decides the colors, unless the builder chooses own ones. The text in header and footer is then black or white, whichever is easier to read. The Publish page warns if the chosen text and background have a contrast below 4.5 to 1.
 - **User ID:** a website can add one to the snippet, or after the `#` of the full-page address. It is saved with a new conversation and shown with the questions ([0048](decisions/0048-user-id-as-a-label.md)).
 - **Preview:** the same script and pages, under `/assistants/<ID>/preview`, for signed-in builders only.
-- **Chat apps:** each assistant can have its own bot in Discord and in Telegram. The bots run in the web app's event loop and only open outgoing connections, so they need no public address. After a lost connection or a restart they connect again. A person's conversation in a chat ends after an hour without a message. A bot that is opened or mentioned without a question replies with the greeting.
-  - **Discord:** the bot answers when it is mentioned or messaged directly, which needs no special permission from Discord.
-  - **Telegram:** the bot answers direct messages, and in groups when it is mentioned or someone replies to it. It asks Telegram for new messages and waits up to 50 seconds for one ([0047](decisions/0047-telegram-by-asking-for-messages.md)). Messages from while it was off are skipped.
+- **Chat apps:** each assistant can have its own bot in Discord and in Telegram. The bots run in the web app's event loop and only open outgoing connections, so they need no public address. After a lost connection or a restart they connect again. A person's conversation in a chat ends after an hour without a message. A bot that is opened or mentioned without a question replies with the greeting. The builder chooses for each bot whether it gives thorough answers and searches the web.
+  - **Discord:** the bot answers when it is mentioned or messaged directly, which needs no special permission from Discord. Once connected, the Publish page has a link that adds it to a server, and says if it is in none.
+  - **Telegram:** the bot answers direct messages, and in groups when it is mentioned or someone replies to it. It asks Telegram for new messages and waits up to 50 seconds for one ([0047](decisions/0047-telegram-by-asking-for-messages.md)). Messages from while it was off are skipped. If the builder wants that, only chosen people and groups get answers ([0056](decisions/0056-chosen-telegram-chats.md)).
 
 ## API
 
@@ -286,7 +287,7 @@ Programs use `/api/v1` with a key ([0046](decisions/0046-api-for-programs.md)). 
 
 | Address | Does | Key for |
 | --- | --- | --- |
-| `POST /chat/completions` | Answers a question, at once or streamed, with its sources | an assistant |
+| `POST /chat/completions` | Answers a question, at once or streamed, with its sources. `thorough` and `web` can be chosen | an assistant |
 | `GET /models` | Names the assistant, because some programs ask for this list first | an assistant |
 | `POST /search` | Returns passages with their scores | a knowledge base |
 | `GET /files`, `POST /files` | Lists files with their status, and adds some | a knowledge base |
@@ -298,13 +299,13 @@ A streamed answer starts with the first piece of text. A problem before it gets 
 
 - **Sign-in:** passwords are hashed with Argon2. Sessions use `HttpOnly`, `SameSite` cookies, and the server stores only a hash of each session token. Sign-in checks one password at a time and pauses an account for 30 seconds after five failures. People choose their password with a link that works once ([0044](decisions/0044-links-to-choose-a-password.md)).
 - **Requests from other websites:** refused for anything that changes data ([0010](decisions/0010-csrf-by-request-headers.md)). Only known host names are accepted.
-- **Published assistants:** have no sign-in and rely on the private network ([0014](decisions/0014-private-network-for-embedded-users.md)). Visitors see the text of cited passages, but no links to the dashboard and no technical errors. An hourly limit per assistant caps the cost. A visitor can rate only answers in a conversation whose token they have. The user ID from a website is not checked and gives no access. Files from visitors are read in a separate program with limits, and their text counts as content, not as instructions, like every passage.
+- **Published assistants:** have no sign-in and rely on the private network ([0014](decisions/0014-private-network-for-embedded-users.md)). Visitors see the text of cited passages, but no links to the dashboard and no technical errors. An hourly limit per assistant caps the cost, and a thorough answer counts as many questions as it may search. A visitor can rate only answers in a conversation whose token they have. The user ID from a website is not checked and gives no access. Files from visitors are read in a separate program with limits, and their text counts as content, not as instructions, like every passage.
 - **Authorization:** checked on the server for every dashboard route, not only hidden in the page. Public are only sign-in, first-time setup, the page to choose a password, `/chat/…` and `/embed/…`. `/api/v1` needs a key for every address. A knowledge base or assistant opens only for its owner, or for everyone with an account if it is public ([0045](decisions/0045-private-or-public.md)). Accounts, models, web search, Langfuse and backups are for admins ([0043](decisions/0043-admins-and-builders.md)). Turning an account off ends its sessions and API keys at once.
 - **API keys:** only a hash is stored. A key opens one thing, and works only while its creator can open that too. A request with a key never uses the cookie of a browser, and the other way round.
 - **Credentials:** encrypted with `RAGITUP_SECRET_KEY` from `.env`, or with a key created on first start if none is set ([0009](decisions/0009-docker-compose.md)). If the key is lost, saved credentials have to be entered again. The dashboard shows only the first and last four characters of an API key.
 - **Network:** the app listens only on the same machine by default. The ports of PostgreSQL, Qdrant and SeaweedFS are not published. SeaweedFS opens only its S3 service to the app, with a password.
 - **Model servers:** admins may enter any address, also in the private network, because local models are there. Link-local and cloud metadata addresses are refused when it is saved. Redirects are not followed, and a saved key is not sent to a changed address.
-- **Telegram:** anyone on Telegram can find a bot by its username, so a connected assistant is open to people outside the private network. The Publish page warns about this. The token is part of every address of Telegram, so requests are not logged.
+- **Telegram:** anyone on Telegram can find a bot by its username, so a connected assistant is open to people outside the private network, unless only chosen people and groups get answers. The Publish page warns about this. The messages of others are not answered, saved or sent to a model. The token is part of every address of Telegram, so requests are not logged.
 - **Shared content:** everyone who can use an assistant can get answers from all of its knowledge. The pages for email and Slack warn about this, because the people who wrote there may not expect it.
 - **Uploads:** type and size are checked on the server, and the request size before anything is read. Reading a file has limits on pages, lines, columns, cells, text and unpacked size, also for text that splitting repeats. Files are never executed or served as web pages. Docling runs as a separate program with a time limit, and gets no password or key.
 - **Untrusted text:** document text could contain instructions aimed at the model. The most that a model can do is choose the words of more searches in the assistant's own knowledge, up to a limit. It never sees or changes the conditions for labels, so the worst result is a wrong answer, or a wrong label on the file itself. The rule to ignore requests in passages is always added to the system prompt. Answers are shown as plain text, never as HTML.

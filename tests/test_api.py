@@ -62,7 +62,7 @@ def test_answer_with_sources(program: Program, assistant: TestClient) -> None:
     [choice] = answer["choices"]
     assert choice["message"] == {"role": "assistant", "content": "Yes [1]."}
     assert choice["finish_reason"] == "stop"
-    source = {"number": 1, "document": "leave.txt", "text": LEAVE.decode()}
+    source = {"number": 1, "document": "leave.txt", "text": LEAVE.decode(), "url": ""}
     assert answer["sources"] == [source]
     page = assistant.get("/assistants/1/questions").text
     assert "How many vacation days?" in page

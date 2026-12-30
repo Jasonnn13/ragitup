@@ -31,11 +31,13 @@ from ragitup.retrieval.filters import check_filter, read_filter
 from ragitup.retrieval.index import IndexUnavailable
 from ragitup.retrieval.search import search, search_settings
 from ragitup.web import Db
+from ragitup.websearch.tavily import WebSearchError
 
 logger = logging.getLogger(__name__)
 
 FILES_PER_PAGE = 100
 NOT_NOW = "This is not possible right now. Try again later."
+NO_WEB = "The web could not be searched. Try again later, or ask without it."
 
 router = APIRouter()
 
@@ -115,11 +117,21 @@ def chat(
     request: Request, db: Db, tools: ToolsDep, assistant: Assistant, body: ChatRequest
 ) -> Response:
     started = generation(db)
+    service.check_choices(assistant, body)
     question, history = service.read_messages(body.messages)
 
     def ask(own_db: Connection) -> Iterator[str | Row]:
         for item in assistants.ask(
-            own_db, tools, started, assistant, "api", None, question, history=history
+            own_db,
+            tools,
+            started,
+            assistant,
+            "api",
+            None,
+            question,
+            history=history,
+            search_web=bool(body.web),
+            thorough=bool(body.thorough),
         ):
             if not isinstance(item, Searching):
                 yield item
@@ -251,6 +263,11 @@ def create_api(state: State) -> FastAPI:
         # Not the provider's own words, which could repeat the question.
         logger.warning("A request to the API failed: %s", exc.args[0] if exc.args else exc)
         return JSONResponse(_error(503, NOT_NOW), 503)
+
+    @api.exception_handler(WebSearchError)
+    async def no_web(request: Request, exc: WebSearchError) -> Response:
+        logger.warning("The web could not be searched: %s", exc)
+        return JSONResponse(_error(503, NO_WEB), 503)
 
     for problem in (ProviderError, IndexUnavailable, FilesUnavailable, psycopg.OperationalError):
         api.add_exception_handler(problem, unavailable)

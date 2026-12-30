@@ -69,11 +69,15 @@ def show_runs(request: Request, db: Db, assistant: Assistant) -> Response:
 
 @router.post("/runs")
 def start(
-    request: Request, db: Db, assistant: Assistant, thorough: Annotated[bool, Form()] = False
+    request: Request,
+    db: Db,
+    assistant: Assistant,
+    thorough: Annotated[bool, Form()] = False,
+    web: Annotated[bool, Form()] = False,
 ) -> Response:
-    if thorough and not assistant["allow_thorough"]:
+    if (thorough and not assistant["allow_thorough"]) or (web and not assistant["searches_web"]):
         raise HTTPException(400)
-    store.start_run(db, assistant["id"], thorough)
+    store.start_run(db, assistant["id"], thorough, web)
     request.app.state.tester.wake()
     return _go(assistant)
 

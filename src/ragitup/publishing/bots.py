@@ -26,6 +26,8 @@ Conversation = tuple[int, int]
 Reply = tuple[str, Conversation | None]
 # Gets the assistant's ID, the conversation and the question. None means: do not reply.
 AnswerFunction = Callable[[int, Conversation | None, str], Reply | None]
+# Gets the assistant's ID. Returns the IDs of the chats that get answers, or None for all.
+ChosenFunction = Callable[[int], set[int] | None]
 
 
 class TokenRejected(Exception):
@@ -38,7 +40,7 @@ class ChatApp:
     # Where people get the token.
     portal: str
     token: re.Pattern[str]
-    create: Callable[[int, AnswerFunction], Any]
+    create: Callable[[int, AnswerFunction, ChosenFunction], Any]
 
 
 class Memory:
@@ -67,10 +69,12 @@ class Bots:
         apps: Mapping[str, ChatApp],
         wanted: Callable[[], dict[Key, str]],
         answer: Callable[[str, int, Conversation | None, str], Reply | None],
+        chosen: ChosenFunction,
     ) -> None:
         self._apps = apps
         self._wanted = wanted
         self._answer = answer
+        self._chosen = chosen
         self._tasks: dict[Key, tuple[str, asyncio.Task[None]]] = {}
         self._bots: dict[Key, Any] = {}
         self._problems: dict[Key, str] = {}
@@ -103,6 +107,10 @@ class Bots:
         bot = self._bots.get(key)
         return str(bot.state_text) if bot else "Not connected"
 
+    def running(self, channel: str, assistant_id: int) -> Any | None:
+        """Return the bot itself, for what only one chat app has."""
+        return self._bots.get((channel, assistant_id))
+
     def _change(self, wanted: dict[Key, str]) -> None:
         change = self._match(wanted)
         asyncio.run_coroutine_threadsafe(change, self._loop).result(timeout=15)
@@ -127,7 +135,9 @@ class Bots:
         app = self._apps[channel]
         delay = FIRST_RETRY
         while True:
-            bot = self._bots[key] = app.create(assistant_id, partial(self._answer, channel))
+            bot = self._bots[key] = app.create(
+                assistant_id, partial(self._answer, channel), self._chosen
+            )
             try:
                 # Reconnects by itself, except when the first sign-in fails.
                 await bot.start(token)

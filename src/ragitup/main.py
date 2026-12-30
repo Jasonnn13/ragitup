@@ -35,7 +35,7 @@ from ragitup.providers import routes as providers
 from ragitup.publishing import routes as publishing
 from ragitup.publishing.bots import Bots, ChatApp
 from ragitup.publishing.chat_apps import CHAT_APPS
-from ragitup.publishing.service import RequestLimit, answer_in_chat_app, wanted_bots
+from ragitup.publishing.service import RequestLimit, answer_in_chat_app, chosen_chats, wanted_bots
 from ragitup.retrieval.index import Index
 from ragitup.searching import routes as searching
 from ragitup.sources import routes as sources
@@ -103,6 +103,7 @@ def create_app(
                 answer=lambda *question: answer_in_chat_app(
                     database, tools, app.state.request_limit, *question
                 ),
+                chosen=lambda assistant_id: chosen_chats(database, assistant_id),
             )
             app.state.syncer = Syncer(database, tools)
             app.state.tester = Tester(database, tools)

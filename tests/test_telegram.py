@@ -71,7 +71,8 @@ class Telegram:
                 await asyncio.sleep(0.01)
         elif method == "sendMessage":
             self.sent.append(values)
-        return httpx.Response(200, json={"ok": True, "result": result})
+        # Not json=…, which cannot send half a character.
+        return httpx.Response(200, text=json.dumps({"ok": True, "result": result}))
 
     def texts(self) -> list[str]:
         return [message["text"] for message in self.sent]
@@ -99,6 +100,7 @@ def run(
     telegram: Telegram,
     steps: Callable[[Bot], Awaitable[None]],
     reply: Callable[[str], str] = lambda question: "Yes",
+    chosen: set[int] | None = None,
 ) -> None:
     """Run a bot while the steps happen."""
 
@@ -109,7 +111,7 @@ def run(
         return reply(question), (5, 42)
 
     async def both() -> None:
-        bot = Bot(1, answer, httpx.MockTransport(telegram))
+        bot = Bot(1, answer, lambda assistant_id: chosen, httpx.MockTransport(telegram))
         running = asyncio.create_task(bot.start(TOKEN))
         try:
             await until(lambda: "Connected" in bot.state_text)
@@ -270,8 +272,8 @@ def client(
 ) -> Iterator[TestClient]:
     """A published assistant whose bot connects to the stand-in."""
 
-    def create(assistant_id: int, answer: bots.AnswerFunction) -> Bot:
-        return Bot(assistant_id, answer, httpx.MockTransport(telegram))
+    def create(assistant_id: int, answer: bots.AnswerFunction, chosen: bots.ChosenFunction) -> Bot:
+        return Bot(assistant_id, answer, chosen, httpx.MockTransport(telegram))
 
     apps = {"telegram": replace(CHAT_APPS["telegram"], create=create)}
     app = create_app(config, httpx.MockTransport(outside), index, apps)
@@ -335,3 +337,72 @@ def test_malformed_token_is_explained(client: TestClient, telegram: Telegram, to
 def test_unknown_chat_app_is_not_found(client: TestClient) -> None:
     form = {"action": "connect", "token": TOKEN}
     assert client.post("/assistants/1/publish/bots/other", data=form).status_code == 404
+
+
+STRANGER = {"id": 66, "is_bot": False}
+
+
+def test_only_chosen_people_and_groups_get_answers(telegram: Telegram) -> None:
+    async def steps(bot: Bot) -> None:
+        stranger = {"id": 66, "type": "private", "first_name": "Eve\ud800", "username": "eve"}
+        telegram.write("Let me in", STRANGER, chat=stranger)
+        telegram.write("/start", STRANGER, chat=stranger)
+        # A chosen person cannot open a group that was not chosen.
+        other = {"id": -6, "type": "group", "title": "Other group"}
+        telegram.write("@helper_bot And here?", chat=other)
+        telegram.write("Not for the bot", chat=GROUP | {"id": -7, "title": "Quiet group"})
+        # In a chosen group everyone can ask.
+        telegram.write("@helper_bot In the group?", STRANGER, chat=GROUP)
+        telegram.write(QUESTION)
+        await until(lambda: len(telegram.sent) == 2 and len(bot.refused) == 2)
+        assert bot.refused == {66: "Eve? (@eve)", -6: "Other group"}
+
+    run(telegram, steps, chosen={1, -5})
+    assert sorted(question for _, question in telegram.heard) == [QUESTION, "In the group?"]
+    assert {message["chat_id"] for message in telegram.sent} == {1, -5}
+    assert telegram.calls.count("sendChatAction") == 2
+
+
+def test_only_the_latest_refused_chats_are_remembered(telegram: Telegram) -> None:
+    async def steps(bot: Bot) -> None:
+        for number in range(1, 26):
+            telegram.write("Hello?", chat={"id": number, "type": "private", "first_name": "Eve"})
+        await until(lambda: len(telegram.updates) == 25 and 25 in bot.refused)
+        assert len(bot.refused) == 20
+
+    run(telegram, steps, chosen=set())
+    assert (telegram.heard, telegram.sent) == ([], [])
+
+
+def test_builder_chooses_who_may_ask(
+    client: TestClient, telegram: Telegram, outside: Outside
+) -> None:
+    def choose(chat: int, action: str) -> int:
+        form = {"chat": str(chat), "action": action}
+        return client.post("/assistants/1/publish/telegram/chats", data=form).status_code
+
+    save_token(client)
+    eventually(lambda: "Connected as @helper_bot" in page(client))
+    assert "Asked, but got no answer" not in page(client)
+    form = {"action": "save", "only_chosen": "1"}
+    assert client.post("/assistants/1/publish/bots/telegram", data=form).status_code == 303
+    assert "so the bot answers nobody" in page(client)
+    before = len(outside.requests)
+    ada = {"id": 1, "type": "private", "first_name": "<b>Ada", "username": "ada"}
+    telegram.write(QUESTION, chat=ada)
+    eventually(lambda: "&lt;b&gt;Ada (@ada)" in page(client))
+    assert telegram.sent == []
+    assert len(outside.requests) == before
+    assert QUESTION not in client.get("/assistants/1/questions").text
+
+    assert choose(2, "add") == 400  # Never wrote to the bot.
+    assert choose(1, "add") == 303
+    telegram.write(QUESTION, chat=ada)
+    eventually(lambda: len(telegram.sent) == 1)
+    # Another token keeps the choice.
+    save_token(client)
+    assert "&lt;b&gt;Ada (@ada)" in page(client)
+    assert choose(1, "remove") == 303
+    telegram.write(QUESTION, chat=ada)
+    eventually(lambda: "Allow &lt;b&gt;Ada" in page(client))
+    assert len(telegram.sent) == 1

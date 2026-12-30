@@ -8,6 +8,7 @@ from ragitup.retrieval.index import IndexUnavailable
 from ragitup.testing import store
 from ragitup.testing.service import check
 from ragitup.testing.store import Verdict
+from ragitup.websearch.tavily import WebSearchError
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +38,7 @@ class Tester(Loop):
         except Exception as error:
             if self._stopping.is_set():
                 return True
-            if isinstance(error, (ProviderError, IndexUnavailable)):
+            if isinstance(error, (ProviderError, IndexUnavailable, WebSearchError)):
                 reason = str(error)
             else:
                 logger.exception("Test %s could not be checked", test["test_id"])

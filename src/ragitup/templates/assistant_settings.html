@@ -76,7 +76,7 @@
         <small id="picture-help">With one, people can attach pictures too, if you let them attach files. It describes each picture once. The answer model reads the description, and the picture itself is not kept.</small>
       </label>
       <label class="check"><input type="checkbox" name="allow_web" aria-describedby="web-help" {% if form.allow_web %}checked{% endif %}> Let people search the web too</label>
-      <small id="web-help">Adds a globe to the web chat and the test chat, with which people choose the web for a question. Only their question is sent to the search service Tavily, for one credit each. Web pages can be wrong, so their sources are marked.{% if not web_connected %} <strong>An admin has to connect Tavily on the Models page first.</strong>{% endif %}</small>
+      <small id="web-help">Adds a globe to the web chat and the test chat, with which people choose the web for a question. Only their question is sent to the search service Tavily, for one credit each. Programs that use the API can choose it too, and for bots you turn it on in the Publish tab. Web pages can be wrong, so their sources are marked.{% if not web_connected %} <strong>An admin has to connect Tavily on the Models page first.</strong>{% endif %}</small>
 
       <h2>Answer model</h2>
       {% for problem in models_problems %}<p class="message problem">{{ problem }}</p>{% endfor %}
@@ -112,7 +112,7 @@
 
       <h2>Thorough answers</h2>
       <label class="check"><input type="checkbox" name="allow_thorough" aria-describedby="thorough-help" {% if form.allow_thorough %}checked{% endif %}> Let people choose a thorough answer</label>
-      <small id="thorough-help">For questions that need several files. Adds a button to the web chat and the test chat. The answer model then looks at what was found, searches for what is missing and stops when it has enough. This takes longer, and sends all passages found so far to the answer model after each search.</small>
+      <small id="thorough-help">For questions that need several files. Adds a button to the web chat and the test chat. The answer model then looks at what was found, searches for what is missing and stops when it has enough. This takes longer, and sends all passages found so far to the answer model after each search. Programs that use the API can choose it too, and for bots you turn it on in the Publish tab.</small>
       {{ number("max_searches", "Most searches", searches[0], searches[1], 1, "For one question, with the search for the question itself.") }}
       <label>Instructions for thorough answers
         <textarea name="thorough_prompt" rows="3" maxlength="5000" placeholder="For a price, always look for discounts too." aria-describedby="thorough-prompt-help">{{ form.thorough_prompt }}</textarea>

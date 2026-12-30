@@ -15,6 +15,10 @@
       <label class="check"><input type="checkbox" name="thorough" value="1" autocomplete="off" aria-describedby="thorough-help"> Give thorough answers</label>
       <p id="thorough-help" class="soft">Then a run sends up to {{ thorough_cost.answer }} requests to the answer model{% if thorough_cost.filter %}, up to {{ thorough_cost.filter }} to the filter model{% endif %}{% if thorough_cost.search %} and up to {{ thorough_cost.search }} to the models for searching{% endif %}.</p>
       {% endif %}
+      {% if assistant.searches_web %}
+      <label class="check"><input type="checkbox" name="web" value="1" autocomplete="off" aria-describedby="web-help"> Search the web too</label>
+      <p id="web-help" class="soft">Sends each question to Tavily, for one credit each. What the web says can change between two runs.</p>
+      {% endif %}
       <button>Run {{ "the test" if tests | length == 1 else "all " ~ (tests | length) ~ " tests" }}</button>
     </form>
     {% endif %}
@@ -31,7 +35,7 @@
     <thead>
       <tr>
         <th scope="col">Question</th>
-        {% for run in columns %}<th scope="col"><a href="{{ root }}/runs/{{ run.id }}" title="{{ run.started }} UTC">{{ run.started_at | day }}<br>{{ run.started_at | time }}</a>{% if run.thorough %}<br><small class="soft">Thorough</small>{% endif %}</th>{% endfor %}
+        {% for run in columns %}<th scope="col"><a href="{{ root }}/runs/{{ run.id }}" title="{{ run.started }} UTC">{{ run.started_at | day }}<br>{{ run.started_at | time }}</a>{% if run.thorough %}<br><small class="soft">Thorough</small>{% endif %}{% if run.search_web %}<br><small class="soft">Web</small>{% endif %}</th>{% endfor %}
       </tr>
     </thead>
     <tbody>

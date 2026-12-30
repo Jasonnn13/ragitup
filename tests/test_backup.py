@@ -23,7 +23,7 @@ from ragitup.backup.database import save_tables
 from ragitup.config import Config
 from ragitup.db import Connection, Database, migrate, newest_version, open_database, single
 from ragitup.main import create_app
-from ragitup.publishing.bots import AnswerFunction
+from ragitup.publishing.bots import AnswerFunction, ChosenFunction
 from ragitup.publishing.chat_apps import CHAT_APPS
 from ragitup.retrieval.index import Index
 from tests.conftest import (
@@ -57,7 +57,7 @@ class QuietBot:
 
     made = 0
 
-    def __init__(self, assistant_id: int, answer: AnswerFunction) -> None:
+    def __init__(self, assistant_id: int, answer: AnswerFunction, chosen: ChosenFunction) -> None:
         self.state_text = ""
         self.answer = answer
         QuietBot.made += 1

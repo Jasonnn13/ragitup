@@ -39,6 +39,8 @@ A phase starts only when the previous one meets its exit criteria and the projec
 - [ ] Phase 11: give thorough answers with a real answer model and a real filter model
 - [ ] Phase 12: let a real answer model fill in labels
 - [ ] Phase 12: describe pictures in files and questions with a real picture model
+- [ ] Phase 12: allow a person and a group for a real Telegram bot
+- [ ] Phase 12: add a real Discord bot to a server with the link on the Publish page
 
 ## New design
 
@@ -391,10 +393,10 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **The same answers everywhere**
 
-- [ ] Web search and thorough answers in Discord, Telegram and the API, and web search in test questions, each turned on by the builder
-- [ ] A thorough answer counts more than a quick one towards the hourly limit
-- [ ] Only chosen people and groups may ask a Telegram bot, if the builder wants that
-- [ ] A ready invite link for the Discord bot after its token is saved, and a hint while the bot is in no server
+- [X] Web search and thorough answers in Discord, Telegram and the API, and web search in test questions, each turned on by the builder
+- [X] A thorough answer counts more than a quick one towards the hourly limit
+- [X] Only chosen people and groups may ask a Telegram bot, if the builder wants that
+- [X] A ready invite link for the Discord bot after its token is saved, and a hint while the bot is in no server
 
 **Exit criteria**
 

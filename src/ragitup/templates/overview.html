@@ -30,6 +30,9 @@
 {% if not search_ready %}
 <p class="message problem" role="alert">The search service (Qdrant) is not responding, so knowledge cannot be added or searched. Check that its container is running, then reload this page.</p>
 {% endif %}
+{% if space_left and admin %}
+<p class="message problem" role="alert">The disk of the server is almost full: {{ space_left }} are left. New files will soon be refused, and the databases can stop. Make room on the disk, or delete files that nobody needs.</p>
+{% endif %}
 <div class="with-margin">
   {% if ready %}
   <section>

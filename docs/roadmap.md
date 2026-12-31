@@ -439,6 +439,10 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 - [ ] A license, chosen by the project owner. The licenses of the models and programs in the image are [listed](licenses.md)
 - [x] The file storage works on a small disk, and the app warns before the disk is full ([0060](decisions/0060-small-volumes-and-a-disk-warning.md), [problem 0007](problems/0007-file-storage-stops-on-a-small-disk.md))
 
+**Improvements** (requested by the project owner while the parts above wait for a decision)
+
+- [x] The headings of every page have an order that a screen reader can follow, and a test keeps it so
+
 **Exit criteria**
 
 - With stand-ins for three models, one question gives three answers from the same passages. A model that fails or is slow does not hold up the others, and the assistant stays unchanged until "Use this model".

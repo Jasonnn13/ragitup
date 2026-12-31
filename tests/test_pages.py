@@ -39,3 +39,23 @@ def test_headings_have_no_gaps(filled: bool, request: pytest.FixtureRequest) -> 
         if gaps or levels.count(1) != 1:
             wrong[path] = levels
     assert wrong == {}
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "status"),
+    [
+        # The address after a refused form. Browsers open it again when they restore their tabs.
+        ("GET", "/models/defaults", 405),
+        ("GET", "/knowledge/abc", 404),
+        ("GET", "/files?page=abc", 404),
+        ("POST", "/assistants/1/publish/state", 400),
+        ("GET", "/nothing-here", 404),
+    ],
+)
+def test_wrong_addresses_lead_back(
+    assistant: TestClient, method: str, path: str, status: int
+) -> None:
+    response = assistant.request(method, path)
+    assert response.status_code == status
+    assert 'href="/"' in response.text
+    assert response.headers["content-type"].startswith("text/html")

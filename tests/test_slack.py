@@ -181,8 +181,19 @@ def test_channel_without_the_app_is_removed(slack: TestClient, workspace: Worksp
     assert "secret of another" in found(slack, "secret")
 
 
+def test_the_oldest_day_stays_whole(slack: TestClient, workspace: Workspace) -> None:
+    early = said(3, "U1", "The lift is repaired at night.", second=1 - DAY // 2)
+    workspace.channels["C1"].insert(3, early)
+    # The day with the question began four days ago at midnight, so it is the oldest one.
+    assert slack.post("/sources/1", data=FORM | {"page_limit": "4"}).status_code == 303
+    assert "1 changed" in wait_for_sync(slack)
+    wait_for_files(slack)
+    everything = found(slack, "lift repaired at night, vacation days")
+    assert "The lift is repaired" in everything and "25 vacation days" in everything
+
+
 def test_only_the_chosen_days_are_kept(slack: TestClient) -> None:
-    # The messages are 1.5 to 2.5 and 3.5 to 4.5 days old, depending on the time of day.
+    # The messages are from two and four days before today.
     assert slack.post("/sources/1", data=FORM | {"page_limit": "3"}).status_code == 303
     assert "1 removed" in wait_for_sync(slack)
 

@@ -4,7 +4,13 @@ import asyncio
 
 import discord
 
-from ragitup.publishing.bots import AnswerFunction, Memory, TokenRejected, split_message
+from ragitup.publishing.bots import (
+    AnswerFunction,
+    Memory,
+    TokenRejected,
+    sent_file,
+    split_message,
+)
 
 # What the bot needs in a server: to see a question, and to reply to it.
 PERMISSIONS = discord.Permissions(view_channel=True, send_messages=True, read_message_history=True)
@@ -59,10 +65,11 @@ class Bot(discord.Client):
         question = message.content
         for mention in (f"<@{self.user.id}>", f"<@!{self.user.id}>"):
             question = question.replace(mention, "")
+        files = [sent_file(item.filename, item.size, item.read) for item in message.attachments]
         conversation = self._memory.recall(message.channel.id, message.author.id)
         async with message.channel.typing():
             reply = await asyncio.to_thread(
-                self._answer, self._assistant_id, conversation, question.strip()
+                self._answer, self._assistant_id, conversation, question.strip(), files
             )
         if reply is None:
             return

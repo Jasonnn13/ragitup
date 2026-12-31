@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePath
 from typing import Any, BinaryIO
@@ -23,13 +23,10 @@ from ragitup.knowledge.layout import safe_variables
 
 logger = logging.getLogger(__name__)
 
-# The name and content of a file.
-Upload = tuple[str, BinaryIO]
-
 MAX_FILES = 3
 MAX_FILE_BYTES = 10 * 1024 * 1024
-# For all files of a conversation together, because each question sends them to the answer model.
-MAX_CHARACTERS = 50_000
+# For all files of a conversation together. That is about 400 pages.
+MAX_CHARACTERS = 1_000_000
 # Recognizing the text of scans takes too much time and memory to offer it to everyone.
 KINDS = {suffix: kind for suffix, kind in parsing.KINDS.items() if kind != "picture"}
 # Only for assistants with a picture model. TIFF files can have many pages.
@@ -44,11 +41,27 @@ _places = threading.BoundedSemaphore(2)
 
 
 @dataclass(frozen=True)
+class Upload:
+    """A file that someone sent, in whichever place they ask."""
+
+    name: str
+    # As its sender states it.
+    size: int
+    # Only called if the name and size are fine. Raises FormError if there is no content.
+    read: Callable[[], BinaryIO]
+
+
+@dataclass(frozen=True)
 class AttachedFile:
     name: str
     passages: list[str]
     # A JPEG file that still has to be described.
     picture: bytes = b""
+    # None until it is saved.
+    id: int | None = None
+    # Only for long files: a vector for each passage, and the search model that made them.
+    embedding_model: str = ""
+    vectors: bytes = b""
 
 
 def kinds(with_pictures: bool) -> tuple[str, ...]:
@@ -62,21 +75,23 @@ def read_files(uploads: Sequence[Upload], with_pictures: bool = False) -> list[A
         return []
     if len(uploads) > MAX_FILES:
         raise FormError(f"Attach at most {MAX_FILES} files to a question.")
-    names = [PurePath(name.replace("\\", "/")).name[-255:] for name, _ in uploads]
+    names = [PurePath(upload.name.replace("\\", "/")).name[-255:] for upload in uploads]
     known = kinds(with_pictures)
-    for name, (_, content) in zip(names, uploads, strict=True):
+    for name, upload in zip(names, uploads, strict=True):
         if PurePath(name).suffix.lower() not in known:
             raise FormError(
                 f"{name}: this type of file cannot be read. These can: {', '.join(known)}."
             )
-        if content.seek(0, 2) > MAX_FILE_BYTES:
-            raise FormError(f"{name}: the file is larger than {MAX_FILE_BYTES // 1024**2} MB.")
+        _check_size(name, upload.size)
+    contents = [upload.read() for upload in uploads]
+    for name, content in zip(names, contents, strict=True):
+        _check_size(name, content.seek(0, 2))
         content.seek(0)
     if not _places.acquire(timeout=WAIT_SECONDS):
         raise FormError("Other files are being read right now. Try again in a minute.")
     try:
         with tempfile.TemporaryDirectory() as folder:
-            for number, (_, content) in enumerate(uploads):
+            for number, content in enumerate(contents):
                 with (Path(folder) / str(number)).open("wb") as file:
                     shutil.copyfileobj(content, file)
             result = _run(Path(folder), names)
@@ -90,6 +105,11 @@ def read_files(uploads: Sequence[Upload], with_pictures: bool = False) -> list[A
         AttachedFile(name, passages, picture)
         for name, passages, picture in zip(names, result["files"], shown, strict=True)
     ]
+
+
+def _check_size(name: str, size: int) -> None:
+    if size > MAX_FILE_BYTES:
+        raise FormError(f"{name}: the file is larger than {MAX_FILE_BYTES // 1024**2} MB.")
 
 
 def check_length(files: Sequence[AttachedFile]) -> None:

@@ -35,6 +35,8 @@ class Subject:
     files: Sequence[str] = ()
     # What was sent to the web search.
     web_question: str = ""
+    # Whether attached files were too long to be used as a whole.
+    files_in_part: bool = False
 
 
 def get_message(db: Db, assistant: Assistant, message_id: int) -> Subject:
@@ -49,6 +51,7 @@ def get_message(db: Db, assistant: Assistant, message_id: int) -> Subject:
         (f"/assistants/{assistant['id']}?conversation={message['token']}", "The conversation"),
         files=message["files"],
         web_question=message["web_question"],
+        files_in_part=message["files_in_part"],
     )
 
 

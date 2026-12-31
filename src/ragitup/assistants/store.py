@@ -6,6 +6,8 @@ from ragitup.assistants.attachments import AttachedFile
 from ragitup.db import Connection, Row, as_text, generation, single
 from ragitup.explaining.store import save_searches
 from ragitup.forms import FormError
+from ragitup.providers.client import ProviderError
+from ragitup.providers.store import get_default_models
 from ragitup.sharing import VISIBLE
 
 Value = str | int | float | None
@@ -189,11 +191,32 @@ def list_citations(db: Connection, message_id: int) -> list[Row]:
 
 def list_attached_files(db: Connection, conversation_id: int) -> list[AttachedFile]:
     rows = db.execute(
-        "SELECT name, passages FROM attached_file JOIN message ON message.id = message_id"
+        "SELECT attached_file.* FROM attached_file JOIN message ON message.id = message_id"
         " WHERE conversation_id = %s ORDER BY attached_file.id",
         (conversation_id,),
     )
-    return [AttachedFile(row["name"], row["passages"]) for row in rows]
+    return [
+        AttachedFile(
+            row["name"],
+            row["passages"],
+            id=row["id"],
+            embedding_model=row["embedding_model"],
+            vectors=row["vectors"],
+        )
+        for row in rows
+    ]
+
+
+def search_model(db: Connection, knowledge_base_ids: list[int]) -> str:
+    """Return the search model for attached files: that of the knowledge, or the default."""
+    row = db.execute(
+        "SELECT embedding_model FROM knowledge_base WHERE id = ANY(%s) ORDER BY id LIMIT 1",
+        (knowledge_base_ids,),
+    ).fetchone()
+    model: str = row["embedding_model"] if row else get_default_models(db).get("embedding", "")
+    if not model:
+        raise ProviderError("Choose the default models first, on the Models page.")
+    return model
 
 
 def check_generation(db: Connection, started: int) -> None:
@@ -211,10 +234,12 @@ def add_message(
     answer: Answer,
     visitor: str = "",
     files: Sequence[AttachedFile] = (),
+    newly_long: Sequence[AttachedFile] = (),
 ) -> int:
     """Save a question with its files and answer, in a new conversation if none is given.
 
-    Started is the generation of the data when the question was asked.
+    Started is the generation of the data when the question was asked. Newly long are earlier
+    files of the conversation that got vectors for this question.
     """
     with db.transaction():
         # A restore needs this table for itself, so none can happen after the check.
@@ -229,13 +254,29 @@ def add_message(
             )["id"]
         message_id: int = single(
             db,
-            "INSERT INTO message (conversation_id, question, answer, unanswered, web_question)"
-            " VALUES (%s, %s, %s, %s, %s) RETURNING id",
-            (conversation_id, question, answer.text, answer.unanswered, answer.web_question),
+            "INSERT INTO message"
+            " (conversation_id, question, answer, unanswered, web_question, files_in_part)"
+            " VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+            (
+                conversation_id,
+                question,
+                answer.text,
+                answer.unanswered,
+                answer.web_question,
+                answer.files_in_part,
+            ),
         )["id"]
         db.cursor().executemany(
-            "INSERT INTO attached_file (message_id, name, passages) VALUES (%s, %s, %s)",
-            [(message_id, file.name, file.passages) for file in files],
+            "INSERT INTO attached_file (message_id, name, passages, embedding_model, vectors)"
+            " VALUES (%s, %s, %s, %s, %s)",
+            [
+                (message_id, file.name, file.passages, file.embedding_model, file.vectors)
+                for file in files
+            ],
+        )
+        db.cursor().executemany(
+            "UPDATE attached_file SET embedding_model = %s, vectors = %s WHERE id = %s",
+            [(file.embedding_model, file.vectors, file.id) for file in newly_long],
         )
         # The passage may have been deleted while the answer was written.
         db.cursor().executemany(

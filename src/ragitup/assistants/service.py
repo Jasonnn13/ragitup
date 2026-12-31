@@ -5,7 +5,8 @@ from pydantic import BaseModel
 
 from ragitup.assistants import prompts, store
 from ragitup.assistants.answering import Answer, Web, answer, parse_variables
-from ragitup.assistants.attachments import Upload, check_length, read_files
+from ragitup.assistants.attachments import AttachedFile, Upload, check_length, read_files
+from ragitup.assistants.excerpts import are_long, with_vectors
 from ragitup.assistants.looking import look_at, picture_model
 from ragitup.assistants.thorough import Searching
 from ragitup.db import Connection, Row
@@ -34,6 +35,7 @@ MAX_QUESTION = 2000
 # Older questions are left out, so a long conversation does not get more and more expensive.
 MAX_HISTORY = 6
 MAX_LANGUAGES = 5
+NO_FILES = "This assistant does not accept files."
 # How many searches a builder can allow for a thorough answer. One would be a quick answer.
 SEARCHES = (2, 10)
 TEXT_LIMITS = {
@@ -225,7 +227,7 @@ def ask(
     if not earlier:  # A bot does not notice when a conversation was deleted.
         conversation_id = None
     if uploads and not assistant["allow_files"]:
-        raise FormError("This assistant does not accept files.")
+        raise FormError(NO_FILES)
     if thorough and not assistant["allow_thorough"]:
         raise FormError("This assistant gives only quick answers. Reload the page.")
     looks_with = picture_model(db, assistant)
@@ -264,13 +266,21 @@ def ask(
                 if file.picture
             }
             new_files = [seen.get(number, file) for number, file in enumerate(new_files)]
+            base_ids = store.assigned_knowledge(db, assistant["id"])
+            newly_long: list[AttachedFile] = []
+            if are_long(files + new_files):
+                model = store.search_model(db, base_ids)
+                new_files = with_vectors(models, model, new_files)
+                known = with_vectors(models, model, files)
+                newly_long = [file for file in known if file not in files]
+                files = known
             pieces = answer(
                 db,
                 tools.index,
                 models,
                 trace,
                 assistant,
-                store.assigned_knowledge(db, assistant["id"]),
+                base_ids,
                 history[-MAX_HISTORY:],
                 question,
                 files + new_files,
@@ -294,6 +304,7 @@ def ask(
                         piece,
                         visitor,
                         new_files,
+                        newly_long,
                     )
                     message = store.get_message(db, message_id)
                     whole.output = piece.text

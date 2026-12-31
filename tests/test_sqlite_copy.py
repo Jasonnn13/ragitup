@@ -111,6 +111,7 @@ def test_every_value_is_copied(old_file: Path, db: Connection) -> None:
                     row |= {"attached": False, "url": ""}
                 if table == "message":
                     row["web_question"] = ""
+                    row["files_in_part"] = False
                 if table == "test_run":
                     row |= {"llm": "", "thorough": False, "search_web": False}
                 if table == "discord_bot":

@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from ragitup.assistants import service as assistants
 from ragitup.assistants import store as conversations
 from ragitup.assistants.attachments import Upload
+from ragitup.assistants.service import NO_FILES
 from ragitup.assistants.streaming import NOT_AVAILABLE
 from ragitup.assistants.thorough import Searching
 from ragitup.crypto import DecryptError, Vault
@@ -30,6 +31,8 @@ THEMES = {"auto": "Same as the visitor's device", "light": "Light", "dark": "Dar
 POSITIONS = {"right": "Bottom right", "left": "Bottom left"}
 MAX_VISITOR = 255
 NO_WEB = "The web could not be searched. Try again later."
+NO_QUESTION = "Write your question in the same message as the files."
+FILES_IN_PART = "Only the passages of the long files that fit the question were used."
 # What the WCAG guidelines ask for normal text.
 READABLE_CONTRAST = 4.5
 _LINK = re.compile(r"https?://[^\s/][^\s]*")
@@ -196,6 +199,7 @@ def answer_in_chat_app(
     assistant_id: int,
     conversation: Conversation | None,
     question: str,
+    uploads: Sequence[Upload] = (),
 ) -> Reply | None:
     """Return the reply and its conversation, or None if the bot must stay silent."""
     try:
@@ -204,6 +208,8 @@ def answer_in_chat_app(
             bot = store.get_bot(db, channel, assistant_id)
             if bot is None:  # It was removed just now.
                 return None
+            if not question and uploads:
+                return NO_QUESTION if assistant["allow_files"] else NO_FILES, conversation
             if not question:
                 return assistant["greeting"] or "Ask me a question.", conversation
             started = generation(db)
@@ -219,6 +225,7 @@ def answer_in_chat_app(
                 channel,
                 conversation_id,
                 question,
+                uploads=uploads,
                 search_web=bot["search_web"] and assistant["searches_web"],
                 thorough=bot["thorough"] and assistant["allow_thorough"],
             ):
@@ -246,7 +253,12 @@ def _with_sources(db: Connection, message: Row) -> str:
         f"[{source['number']}] {source['document_name']}{links[source['number']]}"
         for source in sources
     )
-    return f"{message['answer']}\n\nSources: {names}" if names else str(message["answer"])
+    text = str(message["answer"])
+    if names:
+        text += f"\n\nSources: {names}"
+    if message["files_in_part"]:
+        text += f"\n\n{FILES_IN_PART}"
+    return text
 
 
 def save_bot(db: Connection, vault: Vault, channel: str, assistant_id: int, token: str) -> None:

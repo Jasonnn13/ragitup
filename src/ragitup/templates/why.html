@@ -71,7 +71,7 @@
     {% for search in subject.searches if search.question != subject.question or subject.searches | length > 1 %}
     <p class="soft lines">Searched for: {{ search.question }}</p>
     {% endfor %}
-    {% if subject.files %}<p class="soft">Attached: {{ subject.files | join(", ") }}. The answer model was given all of their text. This page looks only at the knowledge.</p>{% endif %}
+    {% if subject.files or subject.files_in_part %}<p class="soft">{% if subject.files %}Attached: {{ subject.files | join(", ") }}. {% endif %}{% if subject.files_in_part %}The attached files are long, so the answer model was given only the passages that fit the question.{% else %}The answer model was given all of their text.{% endif %} This page looks only at the knowledge.</p>{% endif %}
     {% if subject.web_question %}<p class="soft">Searched the web for: {{ subject.web_question }}. This page looks only at the knowledge.</p>{% endif %}
     <h2>Answer</h2>
     <p class="passage">{{ subject.answer }}</p>

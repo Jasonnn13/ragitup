@@ -1,0 +1,28 @@
+# 0059: Long attached files are used in part, and files are accepted in every channel
+
+- **Status:** accepted. Supersedes [0049](0049-attached-files-as-text.md)
+- **Context:** Attached files with more than 50,000 characters, about 20 pages, were refused. People want to ask about a manual or a contract. Discord, Telegram and the API ignored or refused files, although people who write to a bot expect to be able to send one.
+- **Decision:**
+  - What 0049 decided about reading, keeping and deleting files stays: a separate program with limits, no entry in Qdrant, off by default for each assistant.
+  - Up to 50,000 characters in a conversation, all of the text goes to the answer model with each question, as before.
+  - Above that, only the passages that fit the question do, up to 20,000 characters. The page and the bots say so. The answer model is told that each is one passage of a long file.
+  - The passages get vectors when a conversation becomes too long. They are stored in PostgreSQL in the row of the file, and compared in the app. The score is the same as in the knowledge search. The first passage of the three newest files is always used.
+  - The limit is 1,000,000 characters in a conversation, about 400 pages. A question can still have 3 files of 10 MB.
+  - Discord, Telegram and the API use the same function and limits as the web chat. The one setting of the assistant counts for all of them. Programs send files as OpenAI's API expects them, as Base64 in the request.
+- **Why:**
+  - In the row of the file, no other search can find a vector, and it is deleted with the conversation without another step.
+  - The passages of 1,000,000 characters are compared in about a quarter of a second, so this needs no index.
+  - Short files stay whole, because "sum this up" needs all of the text.
+  - One function for all channels means that no limit can be forgotten in one of them. Name, type and size are checked before a bot downloads anything.
+- **Rejected alternatives:**
+  - **Entries in Qdrant with a filter for the conversation:** one forgotten filter would show the file to everyone, and entries would have to be cleaned up.
+  - **Only keywords, without vectors:** costs nothing, but misses passages that use other words than the question.
+  - **All text of long files to models with a large context window:** 400 pages with every question cost far more, and smaller models refuse them.
+  - **A setting for each bot:** one more choice, and nobody asked for files in one place but not in another.
+  - **Open the address of a picture from an API request:** a program could make the app read servers in the private network.
+- **Consequences:**
+  - Questions about a whole long file, such as "sum this up" or "how often is X mentioned", are answered from a part of it. The page says so, but the answer can still miss something.
+  - A thorough answer searches only the knowledge several times. The passages of a long file are chosen once.
+  - The first question with a long file takes some seconds longer and costs one call of the search model. If the search model of the knowledge changes, the next question does this again.
+  - Programs send long files with every request, and the vectors are made each time.
+  - A bot that ignored files before now refuses them with a reason if its assistant does not accept any.

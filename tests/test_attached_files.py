@@ -8,11 +8,12 @@ import pytest
 from fastapi.testclient import TestClient
 from pypdf import PdfWriter
 
-from ragitup.assistants import attachments
+from ragitup.assistants import attachments, excerpts
 from ragitup.db import Connection
 from ragitup.web import MAX_BODY_BYTES
 from tests.conftest import DEFAULTS, FORM, Outside, chat_events, openrouter
 from tests.test_assistants import change, chat, chat_requests, says
+from tests.test_parsing import pdf
 from tests.test_pictures import picture
 from tests.test_publishing import LOOK, public_id, set_state
 
@@ -132,8 +133,8 @@ def without_text() -> bytes:
         ([("a.txt", b"")], "a.txt: This file is empty."),
         ([("a.txt", b"A"), ("b.pdf", b"broken")], "b.pdf: "),
         ([("scan.pdf", without_text())], "scanned pages cannot be read here"),
-        ([("a.txt", b"word " * 10_001)], "a.txt: The file has more than 50,000 characters"),
-        ([("a.txt", b"word " * 6_000)] * 2, "of this conversation have more than 50,000"),
+        ([("a.txt", b"word " * 200_001)], "a.txt: The file has more than 1,000,000 characters"),
+        ([("a.txt", b"word " * 120_000)] * 2, "of this conversation have more than 1,000,000"),
     ],
 )
 def test_unsuitable_files_are_refused_with_the_reason(
@@ -149,11 +150,110 @@ def test_large_file_is_refused(open_to_files: TestClient) -> None:
 
 
 def test_files_of_a_conversation_have_a_limit_together(open_to_files: TestClient) -> None:
-    long = ("a.txt", b"word " * 6_000)
+    long = ("a.txt", b"word " * 120_000)
     token = attach(open_to_files, long)["conversation"]
     assert "start a new conversation" in attach(open_to_files, long, conversation=token)["error"]
     # Without another file, the conversation goes on.
     assert "html" in chat(open_to_files, "And now?", token)[-1]
+
+
+LAST_PAGE = "The spare key of the boiler room hangs behind the red cabinet."
+KEY_QUESTION = "Where is the spare key of the boiler room?"
+
+
+def long_pdf() -> bytes:
+    """A file of 200 pages. Only the last one mentions the key."""
+    pages = [
+        " ".join(
+            f"BT /F1 9 Tf 40 {750 - line * 14} Td (Part {page}.{line}: check machine {line} each"
+            " week and write the result into the list of the month.) Tj ET"
+            for line in range(20)
+        )
+        for page in range(1, 200)
+    ]
+    return pdf(*pages, f"BT /F1 9 Tf 40 700 Td ({LAST_PAGE}) Tj ET")
+
+
+def embedded(outside: Outside) -> list[list[str]]:
+    """Return the texts of each request to the search model."""
+    paths = [item for item in outside.requests if item.url.path.endswith("/embeddings")]
+    return [json.loads(item.content)["input"] for item in paths]
+
+
+def test_question_about_the_last_page_of_a_long_file(
+    open_to_files: TestClient, outside: Outside, db: Connection
+) -> None:
+    outside.reply = says("Behind the red cabinet [1].")
+    change(open_to_files, allow_files="on", threshold="100")
+    last = attach(open_to_files, ("manual.pdf", long_pdf()), question=KEY_QUESTION)
+    told = prompt(outside)
+    assert LAST_PAGE in told
+    assert "one passage of a long file" in told
+    # What the file is about is there too, but most of it is not.
+    assert "Part 1.0" in told
+    assert len(told) < excerpts.CHOSEN_CHARACTERS + 5_000
+    assert "Only the passages that fit the question were used." in last["html"]
+    why = open_to_files.get("/assistants/1/messages/1/why").text
+    assert "only the passages that fit the question" in why
+
+    # The next question needs no new vectors for the file.
+    outside.requests.clear()
+    [answered] = chat(open_to_files, "Who checks the machine?", last["conversation"])[-1:]
+    assert "Only the passages that fit the question were used." in answered["html"]
+    assert all(len(texts) == 1 for texts in embedded(outside))
+
+    # Nothing else can find the file, and it is gone after its conversation is deleted.
+    outside.requests.clear()
+    change(open_to_files, allow_files="on", threshold="0")
+    chat(open_to_files, KEY_QUESTION)
+    assert LAST_PAGE not in prompt(outside)
+    found = open_to_files.get("/search", params={"question": KEY_QUESTION, "threshold": "0"}).text
+    assert "red cabinet" not in found
+    open_to_files.post("/assistants/1/chat/delete", data={"conversation": last["conversation"]})
+    assert count(db, "attached_file") == 0
+
+
+def test_short_files_become_long_together(
+    open_to_files: TestClient, outside: Outside, db: Connection
+) -> None:
+    short = b"Nothing of interest is written here. " * 800
+    first = attach(open_to_files, ("a.txt", LAST_PAGE.encode() + b"\n" + short))
+    assert "Only the passages" not in first["html"]
+    assert "one passage of a long file" not in prompt(outside)
+    token = first["conversation"]
+    second = attach(open_to_files, ("b.txt", short), question=KEY_QUESTION, conversation=token)
+    assert "Only the passages" in second["html"]
+    assert LAST_PAGE in prompt(outside)
+    saved = db.execute("SELECT embedding_model, length(vectors) AS size FROM attached_file")
+    assert all(row["embedding_model"] and row["size"] for row in saved)
+    # The first answer was given with the whole file, and its page still says nothing else.
+    page = open_to_files.get(f"/assistants/1?conversation={token}").text
+    assert page.count("Only the passages that fit the question were used.") == 1
+
+
+def test_changed_search_model_reads_long_files_again(
+    open_to_files: TestClient, outside: Outside, db: Connection
+) -> None:
+    token = attach(open_to_files, ("manual.pdf", long_pdf()))["conversation"]
+    with db.transaction():
+        db.execute("UPDATE attached_file SET embedding_model = '1:acme/old', vectors = 'ab'")
+    chat(open_to_files, KEY_QUESTION, token)
+    assert LAST_PAGE in prompt(outside)
+    [row] = db.execute("SELECT embedding_model FROM attached_file").fetchall()
+    assert row["embedding_model"] != "1:acme/old"
+
+
+def test_failed_search_model_saves_no_long_file(
+    open_to_files: TestClient, outside: Outside, db: Connection
+) -> None:
+    def reply(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/embeddings"):
+            return httpx.Response(402, json={"error": {"message": "Pay"}})
+        return openrouter(request)
+
+    outside.reply = reply
+    assert "error" in attach(open_to_files, ("manual.pdf", long_pdf()))
+    assert count(db, "message") == count(db, "attached_file") == 0
 
 
 def test_reading_has_a_time_limit(

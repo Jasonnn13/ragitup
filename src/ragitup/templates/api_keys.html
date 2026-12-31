@@ -68,6 +68,7 @@ for source in answer.sources:
   -H "Authorization: Bearer YOUR_KEY" -H "Content-Type: application/json" \\
   -d \'{"messages": [{"role": "user", "content": "How many vacation days do I have?"}]}\'') }}
   <p>Two choices can be added, if the <a href="/assistants/{{ assistant.id }}/settings">settings</a> let people make them: <code>"thorough": true</code> for a thorough answer, and <code>"web": true</code> to search the web too. In OpenAI's library they go into <code>extra_body</code>. The web search gets only the last message, so write it as a complete question. Sources from the web have a <code>url</code>.</p>
+  {% if assistant.allow_files %}<p>Up to {{ attachments.MAX_FILES }} files can be sent in the format of OpenAI: <code>{"type": "file", "file": {"filename": "invoice.pdf", "file_data": "data:application/pdf;base64,…"}}</code>{% if assistant.reads_pictures %}, or for a picture <code>{"type": "image_url", "image_url": {"url": "data:image/png;base64,…"}}</code>{% endif %}. Send them again with each follow-up question. If they are too long to be used as a whole, <code>files_in_part</code> is <code>true</code>.</p>{% endif %}
   <p>Add <code>"stream": true</code> to get the answer while it is written. The last piece then has the <code>sources</code>. For a follow-up question, send the earlier messages too. Instructions and settings such as the temperature come from this assistant, so those in a request are ignored.</p>
   {% else %}
   {{ example("search", "Search", 'curl ' ~ address ~ '/search \\

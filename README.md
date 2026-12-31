@@ -22,7 +22,7 @@ With many files, define labels such as “Department” or “Valid until” in 
 
 In a knowledge base that is split as **Table**, a label can take its value from a column. Search and assistants can then be limited to matching rows, such as “Price is at most 100”.
 
-To let people ask about their own files, open the **Settings** of an assistant and turn on **Let people attach files to a question** under **Advanced**. The files count only for that conversation.
+To let people ask about their own files, open the **Settings** of an assistant and turn on **Let people attach files to a question** under **Advanced**. The files count only for that conversation. People can attach them in the chats, in Discord and Telegram, and programs can send them through the API. Of files with more than about 20 pages, only the passages that fit the question are used.
 
 To make diagrams, charts and photos count too, choose a **Picture model** on the **Models** page. Then set how many pictures of each file are described, in the **Settings** of a knowledge base. The descriptions are found like any other passage. People can then also attach pictures to a question, if the assistant accepts files.
 

@@ -18,6 +18,8 @@ templates = Jinja2Templates(directory=PACKAGE / "templates")
 MAX_BODY_BYTES = 1024 * 1024
 # Three attached files, and the question.
 MAX_QUESTION_BYTES = 31 * 1024 * 1024
+# The same through the API, where files are Base64 and a third longer.
+MAX_API_QUESTION_BYTES = 42 * 1024 * 1024
 MAX_UPLOAD_BYTES = 500 * 1024 * 1024
 MAX_BACKUP_BYTES = 50 * 1024 * 1024 * 1024
 
@@ -57,6 +59,8 @@ def body_problem(request: Request) -> tuple[int, str] | None:
     limit = MAX_UPLOAD_BYTES if is_upload else MAX_BODY_BYTES
     if re.fullmatch(r"/chat/[\w-]+|/assistants/\d+/chat", request.url.path):
         limit = MAX_QUESTION_BYTES
+    if request.url.path == "/api/v1/chat/completions":
+        limit = MAX_API_QUESTION_BYTES
     if request.url.path == "/backup/restore":
         limit = MAX_BACKUP_BYTES
     # The server has already checked that this is a number and that the body is not longer.

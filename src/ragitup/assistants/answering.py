@@ -3,7 +3,7 @@
 from collections.abc import Generator, Sequence
 from dataclasses import dataclass, field
 
-from ragitup.assistants import prompts
+from ragitup.assistants import excerpts, prompts
 from ragitup.assistants.attachments import AttachedFile
 from ragitup.assistants.thorough import Searching, search_thoroughly
 from ragitup.db import Connection, Row
@@ -30,13 +30,17 @@ class Source:
     chunk_id: int | None = None
     # Only for a web page.
     url: str = ""
+    # Whether it is from an attached file of which the model is given only some passages.
+    excerpt: bool = False
 
     @property
     def label(self) -> str:
         """Tell the model where the passage is from."""
         if self.url:
             return f"{self.document_name} (web page on {site(self.url)})"
-        return self.document_name + ("" if self.chunk_id else prompts.ATTACHED)
+        if self.chunk_id:
+            return self.document_name
+        return self.document_name + (prompts.EXCERPT if self.excerpt else prompts.ATTACHED)
 
 
 @dataclass(frozen=True)
@@ -57,6 +61,8 @@ class Found:
     passages: list[Source]
     # What was sent to the web search.
     web_question: str
+    # Whether the attached files were too long to be used as a whole.
+    files_in_part: bool = False
 
 
 @dataclass(frozen=True)
@@ -69,6 +75,8 @@ class Answer:
     sources: dict[int, Source] = field(default_factory=dict)
     # What was sent to the web search.
     web_question: str = ""
+    # Whether the attached files were too long to be used as a whole.
+    files_in_part: bool = False
 
 
 def answer(
@@ -87,7 +95,8 @@ def answer(
 ) -> Generator[str | Searching | Answer]:
     """Yield pieces of the answer as they are written, then the finished answer.
 
-    Files are attached to this conversation. The model is given all of their text.
+    Files are attached to this conversation. The model is given all of their text, or the
+    passages that fit the question if they are long. Long files need vectors.
     A thorough answer searches the knowledge several times, and first yields each search.
     Described is the text about the pictures that came with this question.
     """
@@ -138,7 +147,13 @@ def find_passages(
             db, index, models, trace, assistant, knowledge_base_ids, model, wanted
         )
 
-    others = [Source(file.name, text) for file in files for text in file.passages]
+    long = excerpts.are_long(files)
+    if long:
+        weight = assistant["keyword_weight"] / 100
+        chosen = excerpts.choose_passages(models, files, search_question, weight)
+        others = [Source(name, text, excerpt=True) for name, text in chosen]
+    else:
+        others = [Source(file.name, text) for file in files for text in file.passages]
     web_question = ""
     if web is not None:
         # Before the model reads any passage, so that none can change what is sent to the web.
@@ -154,7 +169,7 @@ def find_passages(
     # Several searches can find the same passage.
     found = {item.chunk_id: item for one in searches for item in one.passages}
     passages = [Source(item.document_name, item.text, item.chunk_id) for item in found.values()]
-    return Found(searches, passages + others, web_question)
+    return Found(searches, passages + others, web_question, long)
 
 
 def write_answer(
@@ -170,7 +185,11 @@ def write_answer(
     """Yield pieces of the answer as this model writes them, then the finished answer."""
     passages = found.passages
     nothing_found = Answer(
-        assistant["empty_reply"], found.searches, unanswered=True, web_question=found.web_question
+        assistant["empty_reply"],
+        found.searches,
+        unanswered=True,
+        web_question=found.web_question,
+        files_in_part=found.files_in_part,
     )
     if not passages:
         yield nothing_found
@@ -198,7 +217,13 @@ def write_answer(
         return
     text = prompts.keep_citations(text, len(passages) if assistant["show_citations"] else 0)
     sources = {number: passages[number - 1] for number in prompts.cited_numbers(text)}
-    yield Answer(text, found.searches, sources=sources, web_question=found.web_question)
+    yield Answer(
+        text,
+        found.searches,
+        sources=sources,
+        web_question=found.web_question,
+        files_in_part=found.files_in_part,
+    )
 
 
 def _search_knowledge(

@@ -1,0 +1,46 @@
+# Licenses of what the image contains
+
+RagItUp itself has no license yet, so nobody else may copy or change it. The project owner chooses one before the project becomes public. None of the parts below prevents that choice, because the app uses them without changing them.
+
+## Models
+
+| Model | Used for | License |
+| --- | --- | --- |
+| [Docling layout model "heron"](https://huggingface.co/docling-project/docling-layout-heron) | Finding headings, tables and columns on a page | Apache 2.0 |
+| [Docling TableFormer](https://huggingface.co/docling-project/docling-models) | Reading tables | CDLA Permissive 2.0 |
+| [PP-OCR of PaddlePaddle](https://github.com/PaddlePaddle/PaddleOCR), converted by [RapidOCR](https://github.com/RapidAI/RapidOCR) | Reading scans and pictures | Apache 2.0 |
+
+## Python packages
+
+Almost all have the MIT, BSD, Apache 2.0 or a similar license, which only asks to keep the license text. It is in the image, in the folder of each package. These ask for more:
+
+| Package | License | What it means here |
+| --- | --- | --- |
+| psycopg, psycopg-binary, psycopg-pool | LGPL 3.0 | People must be able to replace the package with their own version. In the image it is a separate folder, so they can |
+| certifi, tqdm | MPL 2.0 | Changes to their own files must be published. There are none |
+
+This prints the license of every package:
+
+```bash
+docker compose run --rm --no-deps app python -c "
+from importlib.metadata import distributions
+for item in distributions():
+    data = item.metadata
+    known = [text for text in data.get_all('Classifier') or [] if text.startswith('License')]
+    print(data['Name'], '|', data.get('License-Expression') or known or data.get('License'))"
+```
+
+## Pages of the dashboard
+
+- **htmx:** Zero-Clause BSD
+- **Fonts Inter and Source Serif 4:** SIL Open Font License 1.1. The texts are beside the fonts in `src/ragitup/static/fonts`
+
+## Other containers
+
+Docker downloads these from their makers. They are not part of the image.
+
+| Container | License |
+| --- | --- |
+| Qdrant | Apache 2.0 |
+| SeaweedFS | Apache 2.0 |
+| PostgreSQL | PostgreSQL License |

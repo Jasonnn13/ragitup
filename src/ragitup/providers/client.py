@@ -1,6 +1,7 @@
 """Talks to one model provider in the OpenAI API format, which most providers follow."""
 
 import json
+import math
 import re
 from base64 import b64encode
 from collections.abc import Iterator
@@ -126,6 +127,8 @@ class Client:
             # Voyage calls the list "data", all others "results".
             items = answer["results"] if "results" in answer else answer["data"]
             found = {item["index"]: float(item["relevance_score"]) for item in items}
+            if not all(map(math.isfinite, found.values())):
+                raise ValueError("a score is not a number")
         except (KeyError, TypeError, ValueError) as error:
             raise self._unreadable("a ranking") from error
         return [found.get(index, 0.0) for index in range(len(texts))]
@@ -203,8 +206,12 @@ class Client:
             if len(found) == 1 and len(texts) > 1:
                 # Some models that also read pictures join all texts into one vector.
                 return [self._embed_batch(model, [text], input_type)[0] for text in texts]
-            return [found[index] for index in range(len(texts))]
-        except (KeyError, TypeError, AttributeError) as error:
+            vectors = [found[index] for index in range(len(texts))]
+            # The sum shows whether there are only numbers. Some servers send null or NaN.
+            if not all(vector and math.isfinite(sum(vector)) for vector in vectors):
+                raise ValueError("a vector is empty or not made of numbers")
+            return vectors
+        except (KeyError, TypeError, ValueError, AttributeError) as error:
             raise self._unreadable("vectors") from error
 
     def _stream(

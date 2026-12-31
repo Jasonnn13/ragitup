@@ -464,18 +464,19 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Models**
 
-- [ ] The model providers of RAGFlow that offer answer, search or ranking models
-- [ ] Providers come first on the Models page, because everything else needs them
-- [ ] Adding and changing a provider, Tavily or Langfuse happens in a pop-up. A wrong key is explained there
-- [ ] A search field for long lists of providers and models
+- [x] The model providers of RAGFlow that offer answer, search or ranking models
+- [x] Providers come first on the Models page, because everything else needs them
+- [x] Adding and changing a provider, Tavily or Langfuse happens in a pop-up. A wrong key is explained there
+- [x] A search field for long lists of providers and models
 
 **Other pages**
 
-- [ ] Files are uploaded as soon as they are chosen or dropped
-- [ ] The Publish tab shows one place to publish at a time
-- [ ] On a phone, the header is short, no menu item is cut off, and everything is large enough to tap
-- [ ] The mark of RagItUp beside its name. "Private" and "Public" stand in the same place everywhere
-- [ ] Buttons show that they are working, and a page with unsaved settings asks before it is left
+- [x] Files are uploaded as soon as they are chosen or dropped
+- [x] The Publish tab shows one place to publish at a time
+- [x] On a phone, the header is short, no menu item is cut off, and everything is large enough to tap
+- [x] The mark of RagItUp beside its name. "Private" and "Public" stand in the same place everywhere
+- [x] Buttons show that they are working, and a page with unsaved settings asks before it is left
+- [x] The text stays in place when another page opens
 
 **Security**
 

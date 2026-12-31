@@ -78,4 +78,4 @@ function addSearch(root) {
 }
 
 addSearch(document);
-document.addEventListener("htmx:load", (event) => addSearch(event.target));
+document.addEventListener("htmx:after:process", (event) => addSearch(event.target));

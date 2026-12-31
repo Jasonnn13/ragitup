@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 
+from ragitup.web import PACKAGE
 from tests.test_sharing import content
 
 __all__ = ["content"]
@@ -59,3 +60,16 @@ def test_wrong_addresses_lead_back(
     assert response.status_code == status
     assert 'href="/"' in response.text
     assert response.headers["content-type"].startswith("text/html")
+
+
+def test_scripts_wait_for_events_that_htmx_sends() -> None:
+    static = PACKAGE / "static"
+    sent = (static / "htmx.min.js").read_text(encoding="utf-8")
+    names = {
+        name
+        for script in static.glob("*.js")
+        if script.name != "htmx.min.js"
+        for name in re.findall(r"\"(htmx:[a-z:]+)\"", script.read_text(encoding="utf-8"))
+    }
+    assert names
+    assert [name for name in names if f'"{name}"' not in sent] == []

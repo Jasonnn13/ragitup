@@ -1,5 +1,7 @@
 services:
   app:
+    # Downloaded if it is published, and otherwise built from the source code in this folder.
+    image: ghcr.io/jasonnn13/ragitup:latest
     build: .
     restart: unless-stopped
     depends_on:

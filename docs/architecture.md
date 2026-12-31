@@ -45,7 +45,7 @@ flowchart LR
 | Files | SeaweedFS with boto3 | [0025](decisions/0025-seaweedfs-for-files.md) |
 | API for programs | OpenAI's format for questions, with a key for one assistant or knowledge base | [0046](decisions/0046-api-for-programs.md) |
 | Background work | A job table, and one thread each for files, syncs, tests and deleting old conversations inside the app | [0008](decisions/0008-single-app-process.md) |
-| Running it | Docker Compose | [0009](decisions/0009-docker-compose.md) |
+| Running it | Docker Compose, with an image that GitHub can publish | [0009](decisions/0009-docker-compose.md), [0061](decisions/0061-publish-the-image-on-github.md) |
 | Models | The providers' HTTP APIs, using httpx | [0018](decisions/0018-model-providers-over-http.md) |
 | File reading | Docling and pypdf for PDFs, RapidOCR for scans and pictures, python-docx, openpyxl, python-pptx | [0029](decisions/0029-docling-for-pdfs.md), [0035](decisions/0035-own-readers-for-office-files.md), [0036](decisions/0036-rapidocr-for-scans.md) |
 | Discord | discord.py | [0008](decisions/0008-single-app-process.md) |

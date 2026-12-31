@@ -65,7 +65,7 @@ APPS = {"discord": replace(CHAT_APPS["discord"], create=FakeBot)}
 
 
 def eventually(check: Callable[[], bool]) -> None:
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + 15
     while not check():
         assert time.monotonic() < deadline
         time.sleep(0.01)

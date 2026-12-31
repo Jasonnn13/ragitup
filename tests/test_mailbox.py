@@ -4,6 +4,7 @@ import re
 import socket
 import threading
 from collections.abc import Iterator
+from contextlib import suppress
 from email.message import EmailMessage
 
 import pytest
@@ -54,6 +55,9 @@ class Server:
 
     def close(self) -> None:
         self.open = False
+        # Linux keeps accepting one more connection after close(), and Windows refuses shutdown().
+        with suppress(OSError):
+            self._listener.shutdown(socket.SHUT_RDWR)
         self._listener.close()
 
     def _accept(self) -> None:

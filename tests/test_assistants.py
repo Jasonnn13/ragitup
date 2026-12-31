@@ -415,10 +415,34 @@ def test_only_citations_of_given_passages_are_kept(answer: str, expected: str) -
     assert prompts.keep_citations(answer, 2) == expected
 
 
+@pytest.mark.parametrize(
+    ("answer", "expected", "given"),
+    [
+        ("A [3]. B [4][3], C [1].", "A [1]. B [2] [1], C [3].", {3: 1, 4: 2, 1: 3}),
+        ("A[4, 2]\n\n- B [2,4] [9]", "A [1][2]\n\n- B [2][1]", {4: 1, 2: 2}),
+        ("No source [7] in [] [a] [0", "No source in [] [a] [0", {}),
+        ("Ends with a space [2 ] [ 2] ", "Ends with a space [2 ] [ 2]", {}),
+    ],
+)
+def test_sources_are_numbered_in_the_order_of_the_answer(
+    answer: str, expected: str, given: dict[int, int]
+) -> None:
+    whole = prompts.Numbering(4)
+    assert whole.renumber(answer).strip() == expected
+    assert whole.given == given
+    # However the model cuts its answer, the pieces have the same numbers.
+    for size in range(1, len(answer) + 1):
+        numbering = prompts.Numbering(4)
+        cut = [answer[start : start + size] for start in range(0, len(answer), size)]
+        assert "".join(map(numbering.add, cut)) + numbering.finish() == expected
+        assert numbering.given == given
+
+
 def test_strange_text_does_not_slow_down_citations() -> None:
     started = time.monotonic()
     assert prompts.keep_citations("a" + " " * 100_000 + "b", 2)
     assert prompts.keep_citations("a [" + "1" * 5000 + "]", 2) == "a"
+    assert prompts.Numbering(2).add("a" + " " * 100_000 + "b")
     assert time.monotonic() - started < 1
 
 

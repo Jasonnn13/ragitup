@@ -167,6 +167,11 @@ def create_app(
             request, "not_found.html", status_code=exc.status_code, headers=exc.headers
         )
 
+    @app.exception_handler(psycopg.errors.ForeignKeyViolation)
+    async def deleted(request: Request, exc: psycopg.errors.ForeignKeyViolation) -> Response:
+        # Someone deleted what a new row belongs to, after this request looked it up.
+        return templates.TemplateResponse(request, "not_found.html", status_code=404)
+
     @app.exception_handler(RequestValidationError)
     async def not_understood(request: Request, exc: RequestValidationError) -> Response:
         status = 404 if request.method == "GET" else 400

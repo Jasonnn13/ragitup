@@ -40,6 +40,7 @@ logger = logging.getLogger(__name__)
 FILES_PER_PAGE = 100
 NOT_NOW = "This is not possible right now. Try again later."
 UNEXPECTED = "Something unexpected went wrong. The log of the app has the details."
+DELETED = "What this request needs was deleted just now."
 NO_WEB = "The web could not be searched. Try again later, or ask without it."
 
 router = APIRouter()
@@ -177,6 +178,8 @@ def _to_the_end(first: str, events: Iterator[str]) -> Iterator[str]:
     yield first
     try:
         yield from events
+    except psycopg.errors.ForeignKeyViolation:
+        yield service.data(_error(404, DELETED))
     except Exception:
         logger.exception("An answer for the API stopped halfway")
         yield service.data(_error(503, NOT_NOW))
@@ -294,6 +297,10 @@ def create_api(state: State) -> FastAPI:
     async def no_web(request: Request, exc: WebSearchError) -> Response:
         logger.warning("The web could not be searched: %s", exc)
         return JSONResponse(_error(503, NO_WEB), 503)
+
+    @api.exception_handler(psycopg.errors.ForeignKeyViolation)
+    async def deleted(request: Request, exc: psycopg.errors.ForeignKeyViolation) -> Response:
+        return JSONResponse(_error(404, DELETED), 404)
 
     @api.exception_handler(Exception)
     async def unexpected(request: Request, exc: Exception) -> Response:

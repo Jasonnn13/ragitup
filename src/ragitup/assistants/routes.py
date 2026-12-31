@@ -8,7 +8,7 @@ from fastapi.responses import PlainTextResponse, RedirectResponse, Response, Str
 from starlette.datastructures import UploadFile
 
 from ragitup.accounts.routes import SignedIn, require_account
-from ragitup.assistants import attachments, comparing, prompts, service, store
+from ragitup.assistants import attachments, comparing, excerpts, prompts, service, store
 from ragitup.assistants.answering import answer_model
 from ragitup.assistants.service import AssistantForm
 from ragitup.assistants.streaming import answer_lines, compared_lines
@@ -38,6 +38,7 @@ CHANNELS = {
 templates.env.filters["split_citations"] = prompts.split_citations
 templates.env.filters["site"] = site
 templates.env.globals["attachments"] = attachments
+templates.env.globals["excerpts"] = excerpts
 
 router = APIRouter(prefix="/assistants", dependencies=[Depends(require_account)])
 

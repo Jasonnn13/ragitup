@@ -28,8 +28,8 @@ Upload = tuple[str, BinaryIO]
 
 MAX_FILES = 3
 MAX_FILE_BYTES = 10 * 1024 * 1024
-# For all files of a conversation together, because each question sends them to the answer model.
-MAX_CHARACTERS = 50_000
+# For all files of a conversation together. That is about 400 pages.
+MAX_CHARACTERS = 1_000_000
 # Recognizing the text of scans takes too much time and memory to offer it to everyone.
 KINDS = {suffix: kind for suffix, kind in parsing.KINDS.items() if kind != "picture"}
 # Only for assistants with a picture model. TIFF files can have many pages.
@@ -49,6 +49,11 @@ class AttachedFile:
     passages: list[str]
     # A JPEG file that still has to be described.
     picture: bytes = b""
+    # None until it is saved.
+    id: int | None = None
+    # Only for long files: a vector for each passage, and the search model that made them.
+    embedding_model: str = ""
+    vectors: bytes = b""
 
 
 def kinds(with_pictures: bool) -> tuple[str, ...]:

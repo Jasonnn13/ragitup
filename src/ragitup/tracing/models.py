@@ -18,7 +18,9 @@ class RecordedModels(Models):
         self._trace = trace
 
     def embed(self, ref: str, texts: list[str], input_type: str) -> list[list[float]]:
-        with self._trace.step(LABELS["embedding"], "embedding", texts, _model(ref)):
+        # A long attached file has hundreds of passages. The answer's step has those that count.
+        sent = texts if input_type == "query" else f"{len(texts)} passages of an attached file"
+        with self._trace.step(LABELS["embedding"], "embedding", sent, _model(ref)):
             return super().embed(ref, texts, input_type)
 
     def rerank(self, ref: str, question: str, texts: list[str]) -> list[float]:

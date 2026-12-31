@@ -6,6 +6,7 @@ from collections.abc import Sequence
 NO_ANSWER = "NO_ANSWER"
 # Follows the name of a file, so that the model understands questions about "this file".
 ATTACHED = " (attached by the person who asks)"
+EXCERPT = " (one passage of a long file attached by the person who asks)"
 # Longer lines from the model are cut, because they are sent to other models.
 MAX_HELP = 2000
 BUILT_IN = {"name", "purpose", "tone", "knowledge"}

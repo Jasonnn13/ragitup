@@ -67,7 +67,7 @@
       <label class="check"><input type="checkbox" name="multi_turn" aria-describedby="multi-help" {% if form.multi_turn %}checked{% endif %}> Understand follow-up questions</label>
       <small id="multi-help">Completes questions such as “And for managers?” before searching. Uses the answer model once more per follow-up.</small>
       <label class="check"><input type="checkbox" name="allow_files" aria-describedby="files-help" {% if form.allow_files %}checked{% endif %}> Let people attach files to a question</label>
-      <small id="files-help">In the web chat and the test chat. Up to {{ attachments.MAX_FILES }} files of {{ attachments.MAX_FILE_BYTES // 1024**2 }} MB at once, and {{ "{:,}".format(attachments.MAX_CHARACTERS) }} characters in a conversation. Their text is sent to the answer model with every question of the conversation, so long files cost more. They never become knowledge, and are deleted with the conversation.</small>
+      <small id="files-help">In the web chat and the test chat. Up to {{ attachments.MAX_FILES }} files of {{ attachments.MAX_FILE_BYTES // 1024**2 }} MB at once, and {{ "{:,}".format(attachments.MAX_CHARACTERS) }} characters in a conversation, which is about 400 pages. Up to {{ "{:,}".format(excerpts.WHOLE_CHARACTERS) }} characters are sent to the answer model as a whole with every question of the conversation. Of longer files, only the passages that fit the question are sent. They never become knowledge, and are deleted with the conversation.</small>
       <label>Picture model
         <select name="picture_model" aria-describedby="picture-help">
           <option value="">Default: {{ defaults.picture or "none, so no pictures" }}</option>

@@ -5,7 +5,8 @@ from pydantic import BaseModel
 
 from ragitup.assistants import prompts, store
 from ragitup.assistants.answering import Answer, Web, answer, parse_variables
-from ragitup.assistants.attachments import Upload, check_length, read_files
+from ragitup.assistants.attachments import AttachedFile, Upload, check_length, read_files
+from ragitup.assistants.excerpts import are_long, with_vectors
 from ragitup.assistants.looking import look_at, picture_model
 from ragitup.assistants.thorough import Searching
 from ragitup.db import Connection, Row
@@ -264,13 +265,21 @@ def ask(
                 if file.picture
             }
             new_files = [seen.get(number, file) for number, file in enumerate(new_files)]
+            base_ids = store.assigned_knowledge(db, assistant["id"])
+            newly_long: list[AttachedFile] = []
+            if are_long(files + new_files):
+                model = store.search_model(db, base_ids)
+                new_files = with_vectors(models, model, new_files)
+                known = with_vectors(models, model, files)
+                newly_long = [file for file in known if file not in files]
+                files = known
             pieces = answer(
                 db,
                 tools.index,
                 models,
                 trace,
                 assistant,
-                store.assigned_knowledge(db, assistant["id"]),
+                base_ids,
                 history[-MAX_HISTORY:],
                 question,
                 files + new_files,
@@ -294,6 +303,7 @@ def ask(
                         piece,
                         visitor,
                         new_files,
+                        newly_long,
                     )
                     message = store.get_message(db, message_id)
                     whole.output = piece.text

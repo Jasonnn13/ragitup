@@ -285,7 +285,7 @@ def save_page(
 
 def process_again(db: Connection, document_ids: list[int]) -> None:
     with db.transaction():
-        for document_id in document_ids:
+        for document_id in store.lock_documents(db, document_ids):
             jobs.enqueue(db, document_id)
 
 

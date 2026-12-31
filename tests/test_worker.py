@@ -1,4 +1,5 @@
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -6,6 +7,7 @@ from ragitup.accounts.store import add_first_account
 from ragitup.db import Connection, Database, migrate, single
 from ragitup.jobs import store
 from ragitup.jobs.worker import RETRY_DELAYS, JobFailed, Worker
+from ragitup.knowledge.service import process_again
 from ragitup.knowledge.store import add_document, add_knowledge_base, get_document, set_status
 
 
@@ -93,3 +95,20 @@ def test_document_changed_during_processing_is_queued_again(db: Connection) -> N
     with db.transaction():
         store.enqueue(db, 1)
     assert jobs(db) == 2
+
+
+def test_file_can_be_deleted_while_it_is_processed_again(
+    db: Connection, database: Database
+) -> None:
+    def again() -> None:
+        with database.connection() as other:
+            process_again(other, [1])
+
+    with ThreadPoolExecutor() as pool:
+        with db.transaction():
+            db.execute("SELECT id FROM document WHERE id = 1 FOR UPDATE")
+            waiting = pool.submit(again)
+            time.sleep(0.3)  # So that the other one has reached this file.
+            db.execute("DELETE FROM document WHERE id = 1")
+        waiting.result(timeout=10)
+    assert jobs(db) == 0

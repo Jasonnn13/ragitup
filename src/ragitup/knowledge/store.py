@@ -99,6 +99,7 @@ def change_model(db: Connection, knowledge_base_id: int, embedding_model: str) -
 
 def delete_knowledge_base(db: Connection, knowledge_base_id: int) -> None:
     with db.transaction():
+        lock_documents(db, list_document_ids(db, knowledge_base_id))
         db.execute("DELETE FROM knowledge_base WHERE id = %s", (knowledge_base_id,))
 
 
@@ -226,13 +227,26 @@ def rename_document(db: Connection, document_id: int, name: str) -> None:
         db.execute("UPDATE document SET name = %s WHERE id = %s", (name, document_id))
 
 
+def lock_documents(db: Connection, document_ids: list[int]) -> list[int]:
+    """Keep others from changing these documents until the end of the caller's transaction.
+
+    Return those that still exist. The order is fixed, so two of these cannot wait for each other.
+    """
+    rows = db.execute(
+        "SELECT id FROM document WHERE id = ANY(%s) ORDER BY id FOR UPDATE", (document_ids,)
+    )
+    return [row["id"] for row in rows]
+
+
 def set_documents_enabled(db: Connection, document_ids: list[int], enabled: bool) -> None:
     with db.transaction():
+        lock_documents(db, document_ids)
         db.execute("UPDATE document SET enabled = %s WHERE id = ANY(%s)", (enabled, document_ids))
 
 
 def delete_documents(db: Connection, document_ids: list[int]) -> None:
     with db.transaction():
+        lock_documents(db, document_ids)
         db.execute("DELETE FROM document WHERE id = ANY(%s)", (document_ids,))
 
 

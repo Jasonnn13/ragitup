@@ -3,6 +3,13 @@ from ragitup.db import Connection, Row
 
 def enqueue(db: Connection, document_id: int) -> None:
     """Ask for a document to be processed. Runs in the caller's transaction."""
+    # The document comes before its job, as when it is deleted. Else both can wait for each other.
+    known = db.execute(
+        "UPDATE document SET status = 'waiting', error = NULL, outdated = false WHERE id = %s",
+        (document_id,),
+    )
+    if known.rowcount == 0:
+        return  # It was deleted in the meantime.
     # A job that has not started will pick up the newest settings, so a second is not needed.
     # The update keeps the worker from starting that job before the caller's changes are saved.
     waiting = db.execute(
@@ -10,10 +17,6 @@ def enqueue(db: Connection, document_id: int) -> None:
     )
     if waiting.rowcount == 0:
         db.execute("INSERT INTO job (document_id) VALUES (%s)", (document_id,))
-    db.execute(
-        "UPDATE document SET status = 'waiting', error = NULL, outdated = false WHERE id = %s",
-        (document_id,),
-    )
 
 
 def start_next(db: Connection, now: int) -> Row | None:

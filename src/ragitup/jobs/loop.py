@@ -3,8 +3,6 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-import psycopg
-
 from ragitup.db import Connection, Database
 
 logger = logging.getLogger(__name__)
@@ -64,8 +62,9 @@ class Loop:
             try:
                 with self._turn, self._database.connection() as db:
                     worked = not self._paused and self.run_next(db)
-            except psycopg.Error:
-                logger.exception("The database could not be used")
+            except Exception:
+                # Usually the database. Nothing starts the thread again if it ends.
+                logger.exception("%s could not do its work", type(self).__name__)
                 worked = False
             if not worked:
                 self._wake.wait(timeout=self._idle_seconds)

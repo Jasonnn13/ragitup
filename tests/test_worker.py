@@ -1,3 +1,4 @@
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -6,6 +7,7 @@ import pytest
 from ragitup.accounts.store import add_first_account
 from ragitup.db import Connection, Database, migrate, single
 from ragitup.jobs import store
+from ragitup.jobs.loop import Loop
 from ragitup.jobs.worker import RETRY_DELAYS, JobFailed, Worker
 from ragitup.knowledge.service import process_again
 from ragitup.knowledge.store import add_document, add_knowledge_base, get_document, set_status
@@ -112,3 +114,27 @@ def test_file_can_be_deleted_while_it_is_processed_again(
             db.execute("DELETE FROM document WHERE id = 1")
         waiting.result(timeout=10)
     assert jobs(db) == 0
+
+
+def test_background_work_goes_on_after_an_unexpected_error(
+    database: Database, caplog: pytest.LogCaptureFixture
+) -> None:
+    done = threading.Event()
+
+    class Unlucky(Loop):
+        failed = False
+
+        def run_next(self, db: Connection) -> bool:
+            if not self.failed:
+                self.failed = True
+                raise ValueError("bad luck")
+            done.set()
+            return False
+
+    loop = Unlucky(database, idle_seconds=0.01)
+    loop.start()
+    try:
+        assert done.wait(5)
+    finally:
+        loop.stop()
+    assert "bad luck" in caplog.text

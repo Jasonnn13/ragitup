@@ -1,5 +1,5 @@
 {% set busy = running or waiting %}
-<div id="syncs" {% if busy %}hx-get="/sources/{{ source.id }}/syncs" hx-trigger="load delay:2s" hx-swap="outerHTML"{% endif %}>
+<div id="syncs" {% if busy %}hx-get="/sources/{{ source.id }}/syncs" hx-trigger="load delay:2s, every 10s" hx-swap="outerHTML"{% endif %}>
   <p>{{ pages }} {{ "page" if pages == 1 else "pages" }} in <a href="/knowledge/{{ source.knowledge_base_id }}">{{ source.knowledge_base_name }}</a>.
     {% if running %}<strong>Looking for changes now.</strong>{% elif waiting %}<strong>The sync starts in a moment.</strong>{% endif %}</p>
   {% if outdated %}

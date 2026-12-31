@@ -149,6 +149,9 @@ def create_app(
 
     @app.exception_handler(RedirectTo)
     async def redirect(request: Request, exc: RedirectTo) -> Response:
+        if "hx-request" in request.headers:
+            # Loads the whole page again. Else the other page would open inside a part of this one.
+            return Response(headers={"HX-Refresh": "true"})
         return RedirectResponse(exc.url, status_code=303)
 
     @app.exception_handler(403)

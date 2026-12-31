@@ -1,6 +1,6 @@
 {% from "test_score.html" import score %}
 {% set root = "/assistants/" ~ assistant.id ~ "/tests" %}
-<div id="runs" {% if running %}hx-get="{{ root }}/runs" hx-trigger="load delay:2s" hx-swap="outerHTML"{% endif %}>
+<div id="runs" {% if running %}hx-get="{{ root }}/runs" hx-trigger="load delay:2s, every 10s" hx-swap="outerHTML"{% endif %}>
   <div class="with-margin">
     {% if running %}
     <form method="post" action="{{ root }}/runs/{{ running.id }}/stop">

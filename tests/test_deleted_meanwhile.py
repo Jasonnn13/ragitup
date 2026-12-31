@@ -1,5 +1,6 @@
 """Things that someone deletes while another request still uses them."""
 
+import time
 from typing import Any
 
 import httpx
@@ -76,3 +77,19 @@ def test_file_of_a_program_for_a_deleted_knowledge_base(
     response = program.post("/files", files=FILE)
     assert response.status_code == 404
     assert "was deleted" in response.json()["error"]["message"]
+
+
+def test_run_of_a_deleted_assistant_ends_quietly(
+    deleted_while_answering: TestClient, db: Connection, caplog: pytest.LogCaptureFixture
+) -> None:
+    test = {"question": "How many vacation days?", "expected": "25 days"}
+    deleted_while_answering.post("/assistants/1/tests/new", data=test)
+    deleted_while_answering.post("/assistants/1/tests/runs")
+    deadline = time.monotonic() + 10
+    while db.execute("SELECT 1 FROM assistant").fetchone():
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    # Waits until the result was handled.
+    deleted_while_answering.app.state.tester.stop()  # type: ignore[attr-defined]
+    # An error would also let the tests of other assistants wait.
+    assert not [record for record in caplog.records if record.levelname == "ERROR"]

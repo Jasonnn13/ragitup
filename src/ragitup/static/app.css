@@ -107,6 +107,14 @@ header + main > .band { margin-top: -1px; }
 .opening { padding-block: 1.4rem 2.6rem; }
 .opening h1 { max-width: 18ch; margin-bottom: 1.5rem; font-size: clamp(2.2rem, 5vw, 3.6rem); }
 .opening .ask { max-width: 46rem; }
+.opening { position: relative; }
+/* The folder stands on the lower edge of the band. */
+.folder { position: absolute; right: 2.5rem; bottom: 0; width: 17rem; }
+.folder .back { fill: #7f3a21; }
+.folder .front { fill: #ad4f2d; }
+.folder .paper { fill: var(--sheet); stroke: var(--line); }
+.folder .line { fill: none; stroke: var(--soft); stroke-width: 3; stroke-linecap: round; opacity: .55; }
+.folder .mark { fill: none; stroke: var(--tint); stroke-width: 14; stroke-linecap: round; }
 
 /* The work is on the left. The margin holds what explains it. */
 .page { padding-block: 2.5rem 4rem; }
@@ -144,6 +152,8 @@ input[type="color"] { height: 2.95rem; padding: .3rem; }
 /* Browsers let people drop files on this field, so it is made as large as a drop zone. */
 input[type="file"] { padding: 1.7rem 1.5rem; border: 2px dashed var(--field-line); border-radius: 14px; background: none; cursor: pointer; }
 input[type="file"]:hover { background: var(--sheet); }
+/* Files that are added at once need no "No file chosen". The button has its own color. */
+input[type="file"].at-once { color: transparent; }
 .check { display: flex; align-items: center; gap: .6rem; }
 .check input { flex: none; width: 1.1rem; height: 1.1rem; margin: 0; }
 fieldset { display: grid; gap: .3rem; margin: 0; padding: 0; border: 0; }
@@ -153,8 +163,6 @@ fieldset .check { font-weight: 400; }
 button, .button, ::file-selector-button {
   display: inline-block;
   justify-self: start;
-/* Files that are added at once need no "No file chosen". The button has its own color. */
-input[type="file"].at-once { color: transparent; }
   padding: .6rem 1.15rem;
   border: 1px solid var(--button, var(--accent));
   border-radius: 8px;
@@ -195,6 +203,8 @@ button.small, .button.small, .margin button { padding: .3rem .75rem; }
 .tags span { padding: .05rem .6rem; border: 1px solid var(--line); border-radius: 99px; font-size: .85rem; overflow-wrap: anywhere; }
 .new-label:not(:has([value="choice"]:checked)) .options { display: none; }
 .filter { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); align-items: end; gap: .9rem; margin-bottom: 1.5rem; }
+.find-files { margin-bottom: 1.5rem; }
+.find-files .filter { margin-bottom: 0; }
 .condition { display: flex; flex-wrap: wrap; gap: .4rem; }
 .condition > * { flex: 1 1 8rem; width: 8rem; }
 .filter input, .filter select { height: 2.95rem; }
@@ -204,11 +214,16 @@ button.small, .button.small, .margin button { padding: .3rem .75rem; }
 .message.good { background: var(--good-tint); }
 .message.problem { border: 1px solid; background: var(--sheet); }
 
-.find-files { margin-bottom: 1.5rem; }
-.find-files .filter { margin-bottom: 0; }
 details { overflow-wrap: anywhere; }
 summary { width: fit-content; color: var(--accent); font-weight: 600; cursor: pointer; }
 details > :not(summary) { margin-top: 1rem; }
+/* The rest of a help text belongs to the field above it. */
+.more { max-width: 62ch; color: var(--soft); font-size: .9rem; }
+.more summary { font-weight: 400; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .18em; }
+.more > p { margin: .35rem 0 0; }
+.stack > .check + small { margin: -.95rem 0 0 1.7rem; }
+.stack > .more { margin-top: -.95rem; }
+.stack > .check + small + .more { margin-left: 1.7rem; }
 form + details, p + details, details + details, details + p { margin-top: 1rem; }
 
 /* A round mark and a word, for example "Ready". */
@@ -222,13 +237,6 @@ form + details, p + details, details + details, details + p { margin-top: 1rem; 
 .entries > li { display: flex; align-items: center; gap: .4rem 1.2rem; padding: 1.2rem 0; border-top: 1px solid var(--line); }
 .entries > li > .what { flex: 1; min-width: 0; }
 .entries h3 a { color: inherit; text-decoration: none; }
-/* The rest of a help text belongs to the field above it. */
-.more { max-width: 62ch; color: var(--soft); font-size: .9rem; }
-.more summary { font-weight: 400; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .18em; }
-.more > p { margin: .35rem 0 0; }
-.stack > .check + small { margin: -.95rem 0 0 1.7rem; }
-.stack > .more { margin-top: -.95rem; }
-.stack > .check + small + .more { margin-left: 1.7rem; }
 .entries h3 a:hover { text-decoration: underline; text-decoration-color: var(--accent); }
 .entries p { margin: .15rem 0 0; }
 .facts { display: grid; justify-items: end; gap: .15rem; font-size: .92rem; }
@@ -419,6 +427,10 @@ form + details, p + details, details + details, details + p { margin-top: 1rem; 
 
 .ask + fieldset, .margin > fieldset + details { margin-top: 1rem; }
 
+/* Narrower, the folder would cover the question. */
+@media (max-width: 72rem) {
+  .folder { display: none; }
+}
 @media (max-width: 58rem) {
   .with-margin, .with-preview, .exchange, .chat-form { grid-template-columns: minmax(0, 1fr); }
   .band > *, .page { padding-inline: 1.25rem; }
@@ -453,6 +465,7 @@ form + details, p + details, details + details, details + p { margin-top: 1rem; 
   .rating button { min-width: 2.75rem; }
   .check { min-height: 2.75rem; }
   summary { padding-block: .7rem; }
+  .stack > .more { margin-top: -1.2rem; }
   .bar form a { padding-block: .6rem; }
 }
 @media (max-width: 34rem) {
@@ -467,4 +480,3 @@ form + details, p + details, details + details, details + p { margin-top: 1rem; 
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: 0s !important; transition: none !important; }
 }
-  .stack > .more { margin-top: -1.2rem; }

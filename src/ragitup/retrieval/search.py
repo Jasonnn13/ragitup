@@ -1,10 +1,11 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import partial
 
 from ragitup.db import Connection, Row, single
 from ragitup.forms import FormError, whole_number
 from ragitup.providers.models import Models
-from ragitup.retrieval.filters import FileFilter
+from ragitup.retrieval.filters import FileFilter, left_out
 from ragitup.retrieval.index import Index
 from ragitup.retrieval.keywords import important_words, keyword_score
 
@@ -93,16 +94,15 @@ def search(
     newest = single(db, "SELECT coalesce(max(revision), 0) AS revision FROM chunk")["revision"]
     vector_scores: dict[str, float] = {}
     with_parts = _with_parts(db, knowledge_base_ids)
-    off = _left_out(db, knowledge_base_ids, settings.files)
+    files, entries = left_out(db, knowledge_base_ids, settings.files)
+    find = partial(index.find, without=files, without_entries=entries)
     for model, ids in _by_embedding_model(db, knowledge_base_ids).items():
         divided = [item for item in ids if item in with_parts]
         for text, vector in zip(questions, models.embed(model, questions, "query"), strict=True):
             wanted = f"{text} {keywords}".strip()
-            near = index.find(model, ids, wanted, vector, settings.candidates, without=off)
+            near = find(model, ids, wanted, vector, settings.candidates)
             if divided:
-                near |= index.find(
-                    model, divided, wanted, vector, settings.candidates, parts=True, without=off
-                )
+                near |= find(model, divided, wanted, vector, settings.candidates, parts=True)
             for point_id, score in near.items():
                 vector_scores[point_id] = max(score, vector_scores.get(point_id, 0.0))
 
@@ -167,16 +167,6 @@ def _with_parts(db: Connection, ids: list[int]) -> set[int]:
     return {row["id"] for row in rows}
 
 
-def _left_out(db: Connection, ids: list[int], files: FileFilter) -> list[int]:
-    """Return the documents that search must ignore, so they do not take the place of others."""
-    wanted, values = files.where()
-    query = (
-        "SELECT id FROM document WHERE knowledge_base_id = ANY(%(bases)s)"  # noqa: S608
-        f" AND NOT (enabled AND {wanted})"
-    )
-    return [row["id"] for row in db.execute(query, values | {"bases": ids})]
-
-
 def _current_chunks(
     db: Connection, knowledge_base_ids: list[int], files: FileFilter, point_ids: list[str]
 ) -> list[Row]:
@@ -185,7 +175,7 @@ def _current_chunks(
     Only those that the database still knows count, so outdated ones are never shown.
     """
     # Checked again, because a file can be added or changed during the search.
-    wanted, values = files.where()
+    wanted, values = files.where(rows=True)
     return db.execute(
         "WITH entry AS (SELECT id AS chunk_id, point_id FROM chunk"  # noqa: S608
         " UNION ALL SELECT chunk_id, point_id FROM chunk_part)"

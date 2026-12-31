@@ -119,11 +119,12 @@ class Index:
         limit: int,
         parts: bool = False,
         without: Sequence[int] = (),
+        without_entries: Sequence[str] = (),
     ) -> dict[str, float]:
         """Return entries found by meaning or by keyword, with their vector similarity.
 
         They are either whole passages or parts, so many parts of one passage leave enough room.
-        Entries of the documents in without are not found.
+        Entries of the documents in without are not found, nor those in without_entries.
         """
         is_part = models.FieldCondition(key="part", match=models.MatchValue(value=True))
         allowed = models.Filter(
@@ -135,6 +136,7 @@ class Index:
             must_not=[
                 *([] if parts else [is_part]),
                 *([_one_of("document_id", without)] if without else []),
+                *([models.HasIdCondition(has_id=list(without_entries))] if without_entries else []),
             ],
         )
         name = self._collection(model)

@@ -1,6 +1,6 @@
 {% if filter_labels or filter_used %}
 <details {% if filter_used %}open{% endif %}>
-  <summary>Only files with certain labels</summary>
+  <summary>Only files and table rows with certain labels</summary>
   <div class="stack">
     {% for label, test, value in filter_rows %}
     <div class="condition" role="group" aria-label="Condition {{ loop.index }}">
@@ -16,8 +16,8 @@
     </div>
     {% endfor %}
     <datalist id="filter-values"><option>today</option>{% for value in filter_values %}<option>{{ value }}</option>{% endfor %}</datalist>
-    <small>A file must meet every condition. With “is” twice for the same label, one of the two is enough. For a date, enter it like 2026-12-31, or “today” for the day of the question.</small>
-    <label class="check"><input type="checkbox" name="filter_missing" {% if filter_missing %}checked{% endif %}> <span>Also use files whose label is empty</span></label>
+    <small>A file must meet every condition. If a label comes from a column, each row of the table must meet it. With “is” twice for the same label, one of the two is enough. For a date, enter it like 2026-12-31, or “today” for the day of the question.</small>
+    <label class="check"><input type="checkbox" name="filter_missing" {% if filter_missing %}checked{% endif %}> <span>Also use files and rows whose label is empty</span></label>
   </div>
 </details>
 {% endif %}

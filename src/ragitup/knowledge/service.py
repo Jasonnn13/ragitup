@@ -4,7 +4,7 @@ import math
 import re
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from itertools import islice
 from pathlib import Path, PurePath
 from typing import BinaryIO
@@ -27,9 +27,11 @@ from ragitup.jobs.worker import JobFailed
 from ragitup.knowledge import (
     chunking,
     cleaning,
+    columns,
     describing,
     enriching,
     headings,
+    label_store,
     labelling,
     parsing,
     store,
@@ -89,6 +91,19 @@ class SyncedPage:
     # The content of a file, which is used instead of the text.
     data: bytes | None = None
     kind: str = "txt"
+
+
+@dataclass(frozen=True)
+class Passages:
+    """What a file is split into."""
+
+    texts: list[str]
+    # What is missing or was done in another way than chosen.
+    note: str | None = None
+    # The labels of the first passages, if each is a row of a table.
+    labels: list[dict[int, str]] = field(default_factory=list)
+    # The names of the columns of all tables, if each row is a passage.
+    columns: list[str] = field(default_factory=list)
 
 
 def create_knowledge_base(
@@ -342,14 +357,16 @@ def process_document(db: Connection, tools: Tools, document_id: int) -> None:
 
     try:
         with tools.files.open(document_id) as path:
-            texts, start, note = _read(db, open_models, document, path)
-        extras, missing = enriching.write_extras(db, open_models, document, texts)
-        chunks, entries = _embedded(db, tools, document, document_id, texts, extras)
+            found, start = _read(db, open_models, document, path)
+        extras, missing = enriching.write_extras(db, open_models, document, found.texts)
+        chunks, entries = _embedded(db, tools, document, document_id, found.texts, extras)
+        for n, values in enumerate(found.labels):
+            chunks[n] = replace(chunks[n], labels=values)
         # Later than the search model, whose problems would repeat this request.
         unlabelled = labelling.write_labels(db, open_models, document, start)
-        note = " ".join(filter(None, (note, missing, unlabelled))) or None
+        note = " ".join(filter(None, (found.note, missing, unlabelled))) or None
         tools.index.add(model, document["knowledge_base_id"], entries)
-        saved = store.replace_chunks(db, document_id, chunks, note)
+        saved = store.replace_chunks(db, document_id, chunks, note, found.columns)
     except parsing.UnreadableFile as error:
         raise JobFailed(str(error), temporary=False) from error
     except ProviderError as error:
@@ -365,8 +382,8 @@ def process_document(db: Connection, tools: Tools, document_id: int) -> None:
 
 def _read(
     db: Connection, open_models: Callable[[], Models], document: Row, path: Path
-) -> tuple[list[str], str, str | None]:
-    """Return the passages of a file, the start of its text, and a note about what is missing."""
+) -> tuple[Passages, str]:
+    """Return the passages of a file, and the start of its text."""
     thorough = document["pdf_reader"] == "thorough"
     places: list[parsing.Place] = []
     nothing = None
@@ -382,13 +399,15 @@ def _read(
         blocks = cleaning.without_page_edges(blocks)
     if document["skip_contents"]:
         blocks = cleaning.without_contents(blocks)
-    texts, note = _split(document, blocks) if blocks else ([], None)
+    labels = label_store.list_labels(db, document["knowledge_base_id"])
+    found = _split(document, blocks, labels) if blocks else Passages([])
     described, missing = describing.describe_pictures(db, open_models, document, path, places)
     if nothing and not described:
         raise parsing.NoText(" ".join(filter(None, (str(nothing), missing))))
     # No block is empty, so these have enough text.
     start = parsing.read_text(blocks[: labelling.MAX_TEXT]) or "\n\n".join(described)
-    return texts + described, start, " ".join(filter(None, (note, missing))) or None
+    note = " ".join(filter(None, (found.note, missing))) or None
+    return replace(found, texts=found.texts + described, note=note), start
 
 
 def add_chunk(db: Connection, tools: Tools, document: Row, text: str) -> None:
@@ -400,14 +419,19 @@ def add_chunk(db: Connection, tools: Tools, document: Row, text: str) -> None:
     store.add_chunk(db, document["id"], new)
 
 
-def edit_chunk(db: Connection, tools: Tools, chunk: Row, text: str, extras: Extras) -> None:
+def edit_chunk(
+    db: Connection, tools: Tools, chunk: Row, text: str, extras: Extras, labels: dict[int, str]
+) -> None:
+    """Save a passage. Only the labels that it has can change."""
     model = chunk["embedding_model"]
     texts, extras = [_valid_chunk(text)], _valid_extras(extras)
     [new], entries = _embedded(db, tools, chunk, chunk["document_id"], texts, [extras])
     tools.index.add(model, chunk["knowledge_base_id"], entries)
     if not chunk["enabled"]:
         tools.index.set_enabled(model, [entry.point_id for entry in entries], False)
-    store.update_chunk_text(db, chunk["id"], new)
+    kept = {int(label_id): value for label_id, value in chunk["labels"].items()}
+    kept |= {label_id: value for label_id, value in labels.items() if label_id in kept}
+    store.update_chunk_text(db, chunk["id"], replace(new, labels=kept))
     _clean_up(lambda: tools.index.remove_points(model, _points(chunk)))
 
 
@@ -425,8 +449,7 @@ def _points(chunk: Row) -> list[str]:
     return [chunk["point_id"], *chunk["parts"]]
 
 
-def _split(document: Row, blocks: list[parsing.Block]) -> tuple[list[str], str | None]:
-    """Return the passages, and a note if the file was split in another way than chosen."""
+def _split(document: Row, blocks: list[parsing.Block], labels: list[Row]) -> Passages:
     parser = document["parser"]
     delimiters = chunking.read_delimiters(document["delimiters"])
     rules = chunking.Rules(
@@ -444,13 +467,13 @@ def _split(document: Row, blocks: list[parsing.Block]) -> tuple[list[str], str |
                 "No questions were found. Write them as “Q: ...” and “A: ...”, or use a table"
                 " with two columns."
             )
-        return chunks, None
+        return Passages(chunks)
     if parser == "slides":
         if not blocks[0].page:
             raise parsing.UnreadableFile(
                 "Only PDF and PowerPoint files have pages. Choose another way to split this file."
             )
-        return _limited(chunking.split_pages(blocks)), None
+        return Passages(_limited(chunking.split_pages(blocks)))
     if parser == "whole":
         text = parsing.read_text(blocks).strip()
         if len(text) > MAX_CHUNK_CHARACTERS:
@@ -458,18 +481,25 @@ def _split(document: Row, blocks: list[parsing.Block]) -> tuple[list[str], str |
                 f"This file has more than {MAX_CHUNK_CHARACTERS:,} characters, which is too long"
                 " for one passage. Choose another way to split it."
             )
-        return [text], None
+        return Passages([text])
     if parser == "table":
-        if rows := chunking.split_rows(blocks, rules):
-            return _limited(rows), None
+        if split := columns.split_table(blocks, rules, labels):
+            rows, note = split
+            parts = [(part, values) for text, values in rows for part in _limited([text])]
+            return Passages(
+                [part for part, _ in parts],
+                note,
+                [values for _, values in parts],
+                columns.column_names(blocks),
+            )
         note = "No table was found, so this file was split like General."
     if parser in headings.KINDS:
         level, combine = document["heading_level"], document["combine_sections"]
         found = headings.split_by_heading(blocks, parser, level, combine, rules)
         if found:
-            return found, None
+            return Passages(found)
         note = "No headings were found, so this file was split like General."
-    return chunking.split_text(blocks, rules), note
+    return Passages(chunking.split_text(blocks, rules), note)
 
 
 def _limited(texts: list[str]) -> list[str]:

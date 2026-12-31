@@ -1,5 +1,8 @@
-from dataclasses import astuple, dataclass
+from collections.abc import Sequence
+from dataclasses import astuple, dataclass, field
 from typing import Any
+
+from psycopg.types.json import Jsonb
 
 from ragitup.db import Connection, Row, single
 from ragitup.sharing import VISIBLE
@@ -251,10 +254,16 @@ class NewChunk:
     text: str
     parts: list[tuple[str, str]]
     extras: Extras = Extras()
+    # The values of a table row by the ID of their label.
+    labels: dict[int, str] = field(default_factory=dict)
 
 
 def replace_chunks(
-    db: Connection, document_id: int, chunks: list[NewChunk], note: str | None = None
+    db: Connection,
+    document_id: int,
+    chunks: list[NewChunk],
+    note: str | None = None,
+    columns: Sequence[str] = (),
 ) -> bool:
     """Swap in new chunks and mark the document ready, with a note for people.
 
@@ -262,17 +271,25 @@ def replace_chunks(
     """
     with db.transaction():
         updated = db.execute(
-            "UPDATE document SET status = 'ready', error = %s WHERE id = %s", (note, document_id)
+            "UPDATE document SET status = 'ready', error = %s, columns = %s WHERE id = %s",
+            (note, "\n".join(columns), document_id),
         )
         if updated.rowcount == 0:
             return False
         db.execute("DELETE FROM chunk WHERE document_id = %s", (document_id,))
         db.cursor().executemany(
             "INSERT INTO chunk"
-            " (document_id, position, point_id, text, keywords, questions, summary)"
-            " VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            " (document_id, position, point_id, text, keywords, questions, summary, labels)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
             [
-                (document_id, n, chunk.point_id, chunk.text, *astuple(chunk.extras))
+                (
+                    document_id,
+                    n,
+                    chunk.point_id,
+                    chunk.text,
+                    *astuple(chunk.extras),
+                    Jsonb(chunk.labels),
+                )
                 for n, chunk in enumerate(chunks, 1)
             ],
         )
@@ -403,8 +420,8 @@ def update_chunk_text(db: Connection, chunk_id: int, chunk: NewChunk) -> None:
         db.execute("DELETE FROM chunk_part WHERE chunk_id = %s", (chunk_id,))
         db.execute(
             "UPDATE chunk SET point_id = %s, text = %s, keywords = %s, questions = %s,"
-            " summary = %s, revision = DEFAULT WHERE id = %s",
-            (chunk.point_id, chunk.text, *astuple(chunk.extras), chunk_id),
+            " summary = %s, labels = %s, revision = DEFAULT WHERE id = %s",
+            (chunk.point_id, chunk.text, *astuple(chunk.extras), Jsonb(chunk.labels), chunk_id),
         )
         _add_parts(db, [chunk])
 

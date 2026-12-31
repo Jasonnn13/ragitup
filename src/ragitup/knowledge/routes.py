@@ -473,6 +473,7 @@ def change_chunk(
     tools: ToolsDep,
     account: SignedIn,
     chunk: Chunk,
+    form: Fields,
     action: Text = "",
     text: Text = "",
     keywords: Text = "",
@@ -485,8 +486,14 @@ def change_chunk(
     try:
         if action == "save":
             extras = Extras(keywords, questions, summary)
-            edited = {chunk["id"]: {"text": text, **asdict(extras)}}
-            service.edit_chunk(db, tools, chunk, text, extras)
+            given = {
+                name.removeprefix("label-"): value
+                for name, value in form.items()
+                if name.startswith("label-")
+            }
+            edited = {chunk["id"]: {"text": text, **asdict(extras), "labels": given}}
+            known = label_store.list_labels(db, chunk["knowledge_base_id"])
+            service.edit_chunk(db, tools, chunk, text, extras, labels.read_values(known, form))
         elif action in {"enable", "disable"}:
             service.set_chunk_enabled(db, tools, chunk, action == "enable")
         elif action == "delete":
@@ -610,10 +617,12 @@ def _document_page(
     chunks, total = store.list_chunks(
         db, document["id"], q.strip(), PAGE_SIZE, (page - 1) * PAGE_SIZE
     )
+    known = label_store.list_labels(db, document["knowledge_base_id"])
     context |= {
         "document": document,
         "writes": writes_extras(document),
-        "labels": label_store.list_labels(db, document["knowledge_base_id"]),
+        # A passage has the labels of its row by their ID as text.
+        "labels": [{**label, "key": str(label["id"])} for label in known],
         "values": label_store.list_values(db, document["id"]),
         "chunks": chunks,
         "total": total,

@@ -79,6 +79,10 @@ def row(*cells: str, table: int = 1) -> Block:
     return Block("\t".join(cells) + "\n", table=table)
 
 
+def texts(rows: list[tuple[str, dict[str, str]]] | None) -> list[str]:
+    return [text for text, _ in rows or []]
+
+
 def test_each_table_row_keeps_the_column_names() -> None:
     blocks = [
         Block("Limits for travel.\n"),
@@ -87,7 +91,7 @@ def test_each_table_row_keeps_the_column_names() -> None:
         row("Oslo", "", ""),
         row("One row only", table=2),
     ]
-    assert split_rows(blocks, Rules(50, 0, ENDS)) == [
+    assert texts(split_rows(blocks, Rules(50, 0, ENDS))) == [
         "Limits for travel.",
         "City: Bonn\nHotel: 120\nby train",
         "City: Oslo",
@@ -99,7 +103,7 @@ def test_each_table_row_keeps_the_column_names() -> None:
 def test_name_of_a_merged_cell_covers_its_columns() -> None:
     names = Block("", table=1, row=((0, "City"), (1, "Limits")))
     values = Block("", table=1, row=((0, "Bonn"), (1, "120"), (2, "30")))
-    assert split_rows([names, values], Rules(50, 0, ENDS)) == [
+    assert texts(split_rows([names, values], Rules(50, 0, ENDS))) == [
         "City: Bonn\nLimits: 120\nLimits: 30"
     ]
 
@@ -110,11 +114,31 @@ def test_name_of_the_sheet_is_on_each_row() -> None:
         Block("City\tHotel\n", table=1, sheet="May"),
         Block("Bonn\t120\n", table=1, sheet="May"),
     ]
-    assert split_rows(blocks, Rules(50, 0, ENDS)) == ["Sheet: May\nCity: Bonn\nHotel: 120"]
+    assert texts(split_rows(blocks, Rules(50, 0, ENDS))) == ["Sheet: May\nCity: Bonn\nHotel: 120"]
+
+
+def test_cells_of_columns_come_with_their_row() -> None:
+    blocks = [
+        Block("Prices\n"),
+        row("City", " Price  per night", "Note"),
+        row("Bonn", "120", "quiet"),
+        row("Oslo"),
+        row("", "90"),
+        row("City", "Code", table=2),
+        row("Rome", "R", table=2),
+    ]
+    rules = Rules(50, 0, ENDS)
+    assert split_rows(blocks, rules, {"price per night", "city"}, {"price per night"}) == [
+        ("Prices", {}),
+        ("City: Bonn\nNote: quiet", {"city": "Bonn", "price per night": "120"}),
+        ("City: Oslo", {"city": "Oslo", "price per night": ""}),
+        ("", {"city": "", "price per night": "90"}),
+        ("City: Rome\nCode: R", {"city": "Rome"}),
+    ]
 
 
 def test_column_names_cannot_multiply_the_text(monkeypatch: pytest.MonkeyPatch) -> None:
-    [named] = split_rows([row("N" * 1000), row("x")], Rules(50, 0, ENDS)) or []
+    [named] = texts(split_rows([row("N" * 1000), row("x")], Rules(50, 0, ENDS)))
     assert len(named) < 150
     monkeypatch.setattr(parsing, "MAX_CHARACTERS", 5_000)
     many_rows = [row("N" * 100)] + [row("x")] * 100

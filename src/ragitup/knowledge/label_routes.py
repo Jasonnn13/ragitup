@@ -8,7 +8,7 @@ from fastapi.responses import RedirectResponse, Response
 from ragitup.accounts.routes import SignedIn, require_account
 from ragitup.db import Connection, Row
 from ragitup.forms import FormError
-from ragitup.knowledge import label_store, labels, store
+from ragitup.knowledge import chunking, label_store, labels, store
 from ragitup.knowledge.routes import Base, Text
 from ragitup.sharing import opened
 from ragitup.web import Db, templates
@@ -24,8 +24,12 @@ Label = Annotated[Row, Depends(get_label)]
 
 
 @router.get("/knowledge/{base_id}/labels")
-def show_labels(request: Request, db: Db, base: Base) -> Response:
-    return _page(request, db, base)
+def show_labels(request: Request, db: Db, base: Base, column: str = "") -> Response:
+    if not column:
+        return _page(request, db, base)
+    column = column[: chunking.MAX_NAME]
+    new = {"name": column.replace("=", " "), "kind": "text", "from_column": column}
+    return _page(request, db, base, new=new | {"searched": "on"})
 
 
 @router.post("/knowledge/{base_id}/labels")
@@ -38,6 +42,8 @@ def add_label(
     options: Text = "",
     description: Text = "",
     written: Text = "",
+    from_column: Text = "",
+    searched: Text = "",
 ) -> Response:
     form = {
         "name": name,
@@ -45,6 +51,8 @@ def add_label(
         "options": options,
         "description": description,
         "written": written,
+        "from_column": from_column,
+        "searched": searched,
     }
     try:
         labels.save_label(db, base["id"], None, **form)
@@ -62,8 +70,17 @@ def change_label(
     options: Text = "",
     description: Text = "",
     written: Text = "",
+    from_column: Text = "",
+    searched: Text = "",
 ) -> Response:
-    form = {"name": name, "options": options, "description": description, "written": written}
+    form = {
+        "name": name,
+        "options": options,
+        "description": description,
+        "written": written,
+        "from_column": from_column,
+        "searched": searched,
+    }
     base_id = label["knowledge_base_id"]
     try:
         labels.save_label(db, base_id, label, kind=label["kind"], **form)
@@ -84,13 +101,20 @@ def _go(base_id: int) -> Response:
 
 
 def _page(request: Request, db: Connection, base: Row, **context: Any) -> Response:
+    known, key = label_store.list_labels(db, base["id"]), chunking.column_key
     context |= {
         "base": base,
-        "labels": label_store.list_labels(db, base["id"]),
+        "labels": known,
+        "rows": label_store.count_rows(db, base["id"]),
+        # Each with the labels that take their value from it.
+        "columns": {
+            name: [item for item in known if key(item["from_column"]) == key(name)]
+            for name in label_store.list_columns(db, base["id"])
+        },
         "kinds": labels.KINDS,
         "section": "/knowledge",
     }
-    context.setdefault("new", {"kind": "choice"})
+    context.setdefault("new", {"kind": "choice", "searched": "on"})
     context.setdefault("edited", {})
     status = 400 if "error" in context else 200
     return templates.TemplateResponse(request, "labels.html", context, status_code=status)

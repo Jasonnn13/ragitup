@@ -14,7 +14,14 @@
       <textarea name="description" rows="2" maxlength="500" placeholder="Which department is responsible for this file">{{ label.description }}</textarea>
       <small>Optional. The answer model reads it too.</small>
     </label>
-    <label class="check"><input type="checkbox" name="written" {% if label.written %}checked{% endif %}> Let the answer model fill it in</label>
+    {% if base.parser == "table" or label.from_column %}
+    <label>Take it from the column
+      <input name="from_column" value="{{ label.from_column }}" maxlength="120" list="columns" placeholder="Price">
+      <small>Then each row of a table has its own value. Leave this empty for a label of whole files.</small>
+    </label>
+    <label class="check"><input type="checkbox" name="searched" {% if label.searched %}checked{% endif %}> Also search in this column</label>
+    {% endif %}
+    <label class="check"><input type="checkbox" name="written" {% if label.written %}checked{% endif %}> Let the answer model fill it in for whole files</label>
 {% endmacro %}
 {% block content %}
 {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
@@ -27,7 +34,12 @@
         <div class="what">
           <h3>{{ label.name }}</h3>
           <p class="soft">{{ kinds[label.kind] }}{% if label.options %}: {{ label.options.splitlines() | join(", ") }}{% endif %}</p>
+          {% if label.from_column %}
+          <p class="soft">From the column “{{ label.from_column }}”{% if not label.searched %}, which is not searched{% endif %}. {{ "{:,}".format(rows.get(label.id, 0)) }} {{ "row has" if rows.get(label.id) == 1 else "rows have" }} it</p>
+          {% endif %}
+          {% if label.files or label.written or not label.from_column %}
           <p class="soft">{{ "{:,}".format(label.files) }} {{ "file has" if label.files == 1 else "files have" }} it{% if label.written %}. The answer model fills it in{% endif %}</p>
+          {% endif %}
           <details {% if label.id in edited %}open{% endif %}>
             <summary>Change</summary>
             <form method="post" action="/labels/{{ label.id }}" class="stack">
@@ -36,7 +48,7 @@
             </form>
             <details>
               <summary>Delete this label</summary>
-              <p>This also removes its value from {{ "{:,}".format(label.files) }} {{ "file" if label.files == 1 else "files" }}. It cannot be undone.</p>
+              <p>This also removes its value from {{ "{:,}".format(label.files) }} {{ "file" if label.files == 1 else "files" }}{% if rows.get(label.id) %} and {{ "{:,}".format(rows[label.id]) }} {{ "row" if rows[label.id] == 1 else "rows" }}{% endif %}. It cannot be undone.</p>
               <form method="post" action="/labels/{{ label.id }}/delete"><button class="danger">Delete label</button></form>
             </details>
           </details>
@@ -45,7 +57,25 @@
       {% endfor %}
     </ul>
     {% endif %}
+    {% if columns %}
+    <datalist id="columns">{% for name in columns %}<option>{{ name }}</option>{% endfor %}</datalist>
     <section>
+      <h2>Columns of your tables</h2>
+      <p>Search reads every column, unless you turn that off. As a label, a column can also limit which rows are used, such as “Price is at most 100”.</p>
+      <ul class="entries">
+        {% for name, used in columns.items() %}
+        <li>
+          <div class="what">
+            <h3>{{ name }}</h3>
+            <p class="soft">{% if used %}{{ "Not searched, only the" if used | rejectattr("searched") | list else "Searched, and the" }} label “{{ used | map(attribute="name") | join("” and “") }}”{% else %}Searched{% endif %}</p>
+          </div>
+          {% if not used %}<a class="button quiet small" href="/knowledge/{{ base.id }}/labels?column={{ name | urlencode }}#new-label">Use as a label</a>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+    <section id="new-label">
       <h2>New label</h2>
       <form method="post" action="/knowledge/{{ base.id }}/labels" class="stack new-label">
         {% call fields(new, True) %}
@@ -62,7 +92,13 @@
   <aside class="margin">
     <p>Labels say something about a whole file, such as its department or how long it is valid. Use them to find files in a long list.</p>
     <p>Give a file its labels on its own page, or choose several in the list of files.</p>
-    <p>In its settings, an assistant can be limited to files with certain labels. If you rename or delete such a label, the assistant finds none of these files until its settings are changed.</p>
+    <p>In its settings, an assistant can be limited to files and rows with certain labels. If you rename or delete such a label, the assistant finds none of them until its settings are changed.</p>
+    {% if base.parser == "table" %}
+    <h2>Labels from a column</h2>
+    <p>Each row of a table can have its own value, such as its price. Rows of a table without this column use the value of their file.</p>
+    <p>A new or changed column counts after the files are processed again. This replaces passages you edited, added or turned off by hand, and the search model is charged again.</p>
+    <form method="post" action="/knowledge/{{ base.id }}/process"><button class="quiet">Process all files again</button></form>
+    {% endif %}
     <h2>Filled in by the answer model</h2>
     <p>The model reads the start of each new file, in one request for all labels. For files that are already here, process them again. It never replaces a value that a person chose.</p>
   </aside>

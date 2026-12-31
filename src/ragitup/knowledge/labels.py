@@ -7,6 +7,7 @@ from datetime import date
 from ragitup.db import Connection, Row
 from ragitup.forms import FormError, is_taken, valid_name, valid_text
 from ragitup.knowledge import label_store as store
+from ragitup.knowledge.chunking import MAX_NAME
 
 KINDS = {
     "choice": "One of a list",
@@ -30,6 +31,8 @@ def save_label(
     options: str,
     description: str,
     written: str,
+    from_column: str = "",
+    searched: str = "",
 ) -> None:
     """Add a label, or change a known one."""
     labels = store.list_labels(db, knowledge_base_id)
@@ -50,6 +53,7 @@ def save_label(
             if value not in chosen:
                 count = "1 file still has" if files == 1 else f"{files:,} files still have"
                 raise FormError(f"{count} the value “{value}”. Give them another one first.")
+    from_column = " ".join(valid_text("Column", from_column, MAX_NAME).split())
     label = {
         "id": known["id"] if known else None,
         "knowledge_base_id": knowledge_base_id,
@@ -58,6 +62,8 @@ def save_label(
         "options": "\n".join(chosen),
         "description": valid_text("Description", description, 500),
         "written": bool(written),
+        "from_column": from_column,
+        "searched": bool(searched) or not from_column,
     }
     store.save_label(db, label)
 
@@ -81,7 +87,7 @@ def change_values(db: Connection, document_id: int, values: dict[int, str]) -> N
 
 def valid_value(label: Row, text: str) -> str:
     """Return a value in the form in which it is saved. An empty text removes the value."""
-    text = " ".join(text.split())
+    text = " ".join(text.replace("\0", "").split())
     if not text:
         return ""
     if label["kind"] == "choice":

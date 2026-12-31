@@ -1,3 +1,4 @@
+import base64
 import json
 import re
 import time
@@ -12,6 +13,8 @@ from ragitup.config import Config
 from ragitup.db import Connection, single
 from tests.conftest import FORM, LEAVE, Outside, join, stored_data, wait_for_files
 from tests.test_assistants import change, says
+from tests.test_attached_files import NETWORK, look_or_answer
+from tests.test_pictures import picture
 from tests.test_sharing import share_base
 
 QUESTION = [{"role": "user", "content": "How many vacation days?"}]
@@ -136,7 +139,7 @@ def test_long_earlier_messages_are_cut(
         ([{"role": "assistant", "content": "Hi"}], "last message"),
         ([{"role": "user", "content": " "}], "Enter a question"),
         ([{"role": "user", "content": "x" * 3000}], "Enter a question"),
-        ([{"role": "user", "content": [{"type": "image_url"}]}], "Only text"),
+        ([{"role": "user", "content": [{"type": "input_audio"}]}], "Only text"),
     ],
 )
 @pytest.mark.parametrize("stream", [True, False])
@@ -146,6 +149,81 @@ def test_bad_requests_are_explained(
     response = program.ask(messages, stream=stream)
     assert response.status_code == 400
     assert problem in response.json()["error"]["message"]
+
+
+def with_part(part: dict[str, Any]) -> list[Any]:
+    return [{"role": "user", "content": [{"type": "text", "text": "Total?"}, part]}]
+
+
+def file_part(name: str, content: bytes, header: str = "data:text/plain;base64,") -> dict[str, Any]:
+    data = header + base64.b64encode(content).decode()
+    return {"type": "file", "file": {"filename": name, "file_data": data}}
+
+
+INVOICE = file_part("invoice.txt", b"The total is 1,250 euros.")
+
+
+@pytest.mark.parametrize("stream", [True, False])
+def test_files_are_used_only_if_the_builder_allows_it(
+    program: Program, assistant: TestClient, outside: Outside, stream: bool
+) -> None:
+    refused = program.ask(with_part(INVOICE), stream=stream)
+    assert refused.status_code == 400
+    assert "does not accept files" in refused.json()["error"]["message"]
+    assert "file_data" not in assistant.get("/assistants/1/api").text
+    change(assistant, allow_files="on", multi_turn="")
+    assert "file_data" in assistant.get("/assistants/1/api").text
+    # Programs send the whole conversation again.
+    follow_up = [*with_part(INVOICE), {"role": "assistant", "content": "1,250"}, *QUESTION]
+    for messages in (with_part(INVOICE), follow_up):
+        answer = program.ask(messages, stream=stream)
+        assert answer.status_code == 200
+        assert "The total is 1,250 euros." in outside.requests[-1].content.decode()
+        last = events(answer.text)[-2] if stream else answer.json()
+        assert last["files_in_part"] is False
+
+
+def test_picture_is_described(program: Program, assistant: TestClient, outside: Outside) -> None:
+    outside.reply = look_or_answer()
+    change(assistant, allow_files="on", picture_model="1:acme/chat")
+    url = "data:image/png;base64," + base64.b64encode(picture()).decode()
+    part = {"type": "image_url", "image_url": {"url": url}}
+    assert program.ask(with_part(part)).status_code == 200
+    assert NETWORK in outside.requests[-1].content.decode()
+
+
+@pytest.mark.parametrize(
+    ("part", "problem"),
+    [
+        (file_part("a.exe", b"A"), "a.exe: this type of file"),
+        (file_part("", b"A"), "filename"),
+        (file_part("a.txt", b""), "filename"),
+        (file_part("a.txt", b"A", "https://example.com/,"), "filename"),
+        (file_part("a.txt", b"A", "%"), "not valid Base64"),
+        (file_part("a.txt", b"A" * 11 * 1024**2, ""), "larger than 10 MB"),
+        ({"type": "file", "file": {"file_id": "file-1"}}, "filename"),
+        ({"type": "image_url", "image_url": {"url": "http://localhost/a.png"}}, "not its address"),
+        ({"type": "image_url"}, "not its address"),
+    ],
+)
+def test_unsuitable_file_is_refused_with_the_reason(
+    program: Program, assistant: TestClient, outside: Outside, part: dict[str, Any], problem: str
+) -> None:
+    change(assistant, allow_files="on")
+    outside.requests.clear()
+    response = program.ask(with_part(part))
+    assert response.status_code == 400
+    assert problem in response.json()["error"]["message"]
+    assert outside.requests == []
+
+
+def test_large_request_needs_a_key_and_an_assistant_that_accepts_files(
+    program: Program, assistant: TestClient
+) -> None:
+    large = with_part(file_part("a.txt", b"A" * 2 * 1024**2))
+    assert program.ask(large).status_code == 413
+    stranger = Program(assistant, "ragitup_wrong")
+    assert stranger.ask(large).status_code == 401
 
 
 @pytest.mark.parametrize("stream", [True, False])

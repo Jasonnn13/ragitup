@@ -8,7 +8,8 @@ import psycopg
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import State, UploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -30,7 +31,7 @@ from ragitup.providers.store import get_default_models
 from ragitup.retrieval.filters import check_filter, read_filter
 from ragitup.retrieval.index import IndexUnavailable
 from ragitup.retrieval.search import search, search_settings
-from ragitup.web import Db
+from ragitup.web import MAX_BODY_BYTES, Db
 from ragitup.websearch.tavily import WebSearchError
 
 logger = logging.getLogger(__name__)
@@ -95,12 +96,26 @@ def get_document(db: Db, base: Base, file_id: int) -> Row:
     return document
 
 
+async def get_question(request: Request, assistant: Assistant) -> ChatRequest:
+    """Read a question, which can contain files. FastAPI would read it before checking the key."""
+    size = int(request.headers.get("content-length", 0))
+    if size > MAX_BODY_BYTES and not assistant["allow_files"]:
+        raise HTTPException(413, f"This is too large. {assistants.NO_FILES}")
+    body = await request.body()
+    try:
+        return await run_in_threadpool(ChatRequest.model_validate_json, body)
+    except ValidationError as error:
+        problems = [item | {"loc": ("body", *item["loc"])} for item in error.errors()]
+        raise RequestValidationError(problems) from error
+
+
 async def get_uploads(request: Request, base: Base) -> AsyncIterator[list[UploadFile]]:
     """Read uploaded files. FastAPI would store them before checking the key."""
     async with request.form() as form:
         yield [item for _, item in form.multi_items() if isinstance(item, UploadFile)]
 
 
+Question = Annotated[ChatRequest, Depends(get_question)]
 Document = Annotated[Row, Depends(get_document)]
 Uploads = Annotated[list[UploadFile], Depends(get_uploads)]
 
@@ -114,11 +129,12 @@ def list_models(assistant: Assistant) -> dict[str, Any]:
 
 @router.post("/chat/completions")
 def chat(
-    request: Request, db: Db, tools: ToolsDep, assistant: Assistant, body: ChatRequest
+    request: Request, db: Db, tools: ToolsDep, assistant: Assistant, body: Question
 ) -> Response:
     started = generation(db)
     service.check_choices(assistant, body)
     question, history = service.read_messages(body.messages)
+    uploads = service.read_uploads(body.messages)
 
     def ask(own_db: Connection) -> Iterator[str | Row]:
         for item in assistants.ask(
@@ -130,6 +146,7 @@ def chat(
             None,
             question,
             history=history,
+            uploads=uploads,
             search_web=bool(body.web),
             thorough=bool(body.thorough),
         ):

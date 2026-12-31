@@ -466,6 +466,7 @@ form + details, p + details, details + details, details + p { margin-top: 1rem; 
   .check { min-height: 2.75rem; }
   summary { padding-block: .7rem; }
   .stack > .more { margin-top: -1.2rem; }
+  .find-files { margin-block: -1.5rem .5rem; }
   .bar form a { padding-block: .6rem; }
 }
 @media (max-width: 34rem) {

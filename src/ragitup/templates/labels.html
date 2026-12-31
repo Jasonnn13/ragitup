@@ -93,11 +93,11 @@
   <aside class="margin">
     <p>Labels say something about a whole file, such as its department or how long it is valid. Use them to find files in a long list.</p>
     <p>Give a file its labels on its own page, or choose several in the list of files.</p>
-    <p>In its settings, an assistant can be limited to files and rows with certain labels. If you rename or delete such a label, the assistant finds none of them until its settings are changed.</p>
+    <p>The settings of an assistant can limit it to certain labels. If you rename or delete such a label, the assistant finds nothing until you change them.</p>
     {% if base.parser == "table" %}
     <h2>Labels from a column</h2>
     <p>Each row of a table can have its own value, such as its price. Rows of a table without this column use the value of their file.</p>
-    <p>A new or changed column counts after the files are processed again. This replaces passages you edited, added or turned off by hand, and the search model is charged again.</p>
+    <p>A new or changed column counts after the files are processed again. This replaces passages you changed by hand, and the search model is charged again.</p>
     <form method="post" action="/knowledge/{{ base.id }}/process"><button class="quiet">Process all files again</button></form>
     {% endif %}
     <h2>Filled in by the answer model</h2>

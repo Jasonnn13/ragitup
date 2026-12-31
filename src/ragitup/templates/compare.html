@@ -4,7 +4,7 @@
 {% block head %}<script src="/static/chat.js" defer></script><script src="/static/compare.js" defer></script><script src="/static/pick.js" defer></script>{% endblock %}
 {% block content %}
 <h2>Compare answer models</h2>
-<p>Every model gets the same question, the same passages and the settings of this assistant. Each question stands alone. Nothing is saved, and the assistant stays as it is until you choose “Use this model”.</p>
+<p>Every model gets the same question, passages and settings. Each question stands alone. Nothing is saved, and the assistant changes only if you choose “Use this model”.</p>
 {% for problem in problems %}<p class="message problem">{{ problem }}</p>{% endfor %}
 {% if models %}
 <form id="compare" method="post" action="/assistants/{{ assistant.id }}/compare" data-use="/assistants/{{ assistant.id }}/model">

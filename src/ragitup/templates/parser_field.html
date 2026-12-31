@@ -1,6 +1,8 @@
+{% from "more.html" import more %}
 <label>How files are split
   <select name="parser" aria-describedby="parser-help">
     {% for value, label in parsers.items() %}<option value="{{ value }}" {% if form.parser == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
   </select>
-  <small id="parser-help">General suits most files. The ways by section, chapter or article start passages at headings and name them in each passage. Questions and answers needs “Q: ...” and “A: ...”, or a table with two columns.</small>
+  <small id="parser-help">General suits most files.</small>
 </label>
+{% call more("how files are split") %}The ways by section, chapter or article start passages at headings and name them in each passage. Questions and answers needs “Q: ...” and “A: ...”, or a table with two columns.{% endcall %}

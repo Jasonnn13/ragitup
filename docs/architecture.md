@@ -87,7 +87,7 @@ src/ragitup/
   jobs/           job table, worker, and what all background threads share
   tracing/        Langfuse settings, recording and sending the steps of a question
   websearch/      Tavily's API key, and searching the web
-  templates/      HTML pages, all based on base.html (layout: decision 0023)
+  templates/      HTML pages, all based on base.html (layout: decision 0023, help texts: 0067)
   static/         styles and scripts, such as pop-ups from existing pages (decision 0065)
 tests/
 ```

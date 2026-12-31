@@ -1,5 +1,6 @@
 {% extends "assistant_page.html" if assistant else "base.html" %}
 {% from "model_options.html" import model_options %}
+{% from "more.html" import more %}
 {% block head %}<script src="/static/pick.js" defer></script>{% endblock %}
 {% set tab = "Settings" %}
 {% block title %}{{ assistant.name if assistant else "New assistant" }}{% endblock %}
@@ -68,16 +69,19 @@
       <label class="check"><input type="checkbox" name="multi_turn" aria-describedby="multi-help" {% if form.multi_turn %}checked{% endif %}> Understand follow-up questions</label>
       <small id="multi-help">Completes questions such as “And for managers?” before searching. Uses the answer model once more per follow-up.</small>
       <label class="check"><input type="checkbox" name="allow_files" aria-describedby="files-help" {% if form.allow_files %}checked{% endif %}> Let people attach files to a question</label>
-      <small id="files-help">In every chat, in Discord and Telegram, and through the API. Up to {{ attachments.MAX_FILES }} files of {{ attachments.MAX_FILE_BYTES // 1024**2 }} MB at once, and {{ "{:,}".format(attachments.MAX_CHARACTERS) }} characters in a conversation, which is about 400 pages. Up to {{ "{:,}".format(excerpts.WHOLE_CHARACTERS) }} characters are sent to the answer model as a whole with every question of the conversation. Of longer files, only the passages that fit the question are sent. They never become knowledge, and are deleted with the conversation.</small>
+      <small id="files-help">In every chat and through the API. The files never become knowledge, and are deleted with the conversation.</small>
+      {% call more("attached files") %}Up to {{ attachments.MAX_FILES }} files of {{ attachments.MAX_FILE_BYTES // 1024**2 }} MB at once, and {{ "{:,}".format(attachments.MAX_CHARACTERS) }} characters in a conversation, which is about 400 pages. Up to {{ "{:,}".format(excerpts.WHOLE_CHARACTERS) }} characters are sent to the answer model as a whole with every question of the conversation. Of longer files, only the passages that fit the question are sent. This also works in Discord and Telegram.{% endcall %}
       <label>Picture model
         <select name="picture_model" aria-describedby="picture-help" data-models>
           <option value="">Default: {{ defaults.picture or "none, so no pictures" }}</option>
           {{ model_options(models.picture, form.picture_model, chosen.picture_model) }}
         </select>
-        <small id="picture-help">With one, people can attach pictures too, if you let them attach files. It describes each picture once. The answer model reads the description, and the picture itself is not kept.</small>
+        <small id="picture-help">With one, people can attach pictures too, if you let them attach files.</small>
       </label>
+      {% call more("the picture model") %}It describes each picture once. The answer model reads the description, and the picture itself is not kept.{% endcall %}
       <label class="check"><input type="checkbox" name="allow_web" aria-describedby="web-help" {% if form.allow_web %}checked{% endif %}> Let people search the web too</label>
-      <small id="web-help">Adds a globe to the web chat and the test chat, with which people choose the web for a question. Only their question is sent to the search service Tavily, for one credit each. Programs that use the API can choose it too, and for bots you turn it on in the Publish tab. Web pages can be wrong, so their sources are marked.{% if not web_connected %} <strong>An admin has to connect Tavily on the Models page first.</strong>{% endif %}</small>
+      <small id="web-help">People choose it for a question with the globe in the chat. Their question is sent to the search service Tavily, for one credit each.{% if not web_connected %} <strong>An admin has to connect Tavily on the Models page first.</strong>{% endif %}</small>
+      {% call more("searching the web") %}Only the question is sent. Web pages can be wrong, so their sources are marked. Programs that use the API can choose the web too, and for bots you turn it on in the Publish tab.{% endcall %}
 
       <h2>Answer model</h2>
       {% for problem in models_problems %}<p class="message problem">{{ problem }}</p>{% endfor %}
@@ -101,8 +105,9 @@
       <small id="keywords-help">Also searches for the most important words and other words for them. Helps with long questions. Uses the answer model once more per question.</small>
       <label>Languages of your files
         <input name="languages" value="{{ form.languages }}" maxlength="200" placeholder="English, German" aria-describedby="languages-help">
-        <small id="languages-help">For people who ask in another language than the files are written in. Each question is translated into these first. Uses the answer model once more per question, but only once together with the keywords.</small>
+        <small id="languages-help">For people who ask in another language than the files are written in. Each question is translated first.</small>
       </label>
+      {% call more("languages") %}This uses the answer model once more per question, but only once together with the keywords.{% endcall %}
       <label class="check"><input type="checkbox" name="rerank" {% if form.rerank %}checked{% endif %}> Use a ranking model{% if not defaults.rerank %}, if one is chosen{% endif %}</label>
       <label>Ranking model
         <select name="rerank_model" data-models>
@@ -113,7 +118,8 @@
 
       <h2>Thorough answers</h2>
       <label class="check"><input type="checkbox" name="allow_thorough" aria-describedby="thorough-help" {% if form.allow_thorough %}checked{% endif %}> Let people choose a thorough answer</label>
-      <small id="thorough-help">For questions that need several files. Adds a button to the web chat and the test chat. The answer model then looks at what was found, searches for what is missing and stops when it has enough. This takes longer, and sends all passages found so far to the answer model after each search. Programs that use the API can choose it too, and for bots you turn it on in the Publish tab.</small>
+      <small id="thorough-help">For questions that need several files. Adds a button to the chat. The answer takes longer and costs more.</small>
+      {% call more("thorough answers") %}The answer model looks at what was found, searches for what is missing and stops when it has enough. After each search, all passages found so far are sent to it. Programs that use the API can choose it too, and for bots you turn it on in the Publish tab.{% endcall %}
       {{ number("max_searches", "Most searches", searches[0], searches[1], 1, "For one question, with the search for the question itself.") }}
       <label>Instructions for thorough answers
         <textarea name="thorough_prompt" rows="3" maxlength="5000" placeholder="For a price, always look for discounts too." aria-describedby="thorough-prompt-help">{{ form.thorough_prompt }}</textarea>

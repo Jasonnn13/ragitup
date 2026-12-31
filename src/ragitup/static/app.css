@@ -217,6 +217,13 @@ form + details, p + details, details + details, details + p { margin-top: 1rem; 
 .entries > li { display: flex; align-items: center; gap: .4rem 1.2rem; padding: 1.2rem 0; border-top: 1px solid var(--line); }
 .entries > li > .what { flex: 1; min-width: 0; }
 .entries h3 a { color: inherit; text-decoration: none; }
+/* The rest of a help text belongs to the field above it. */
+.more { max-width: 62ch; color: var(--soft); font-size: .9rem; }
+.more summary { font-weight: 400; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .18em; }
+.more > p { margin: .35rem 0 0; }
+.stack > .check + small { margin: -.95rem 0 0 1.7rem; }
+.stack > .more { margin-top: -.95rem; }
+.stack > .check + small + .more { margin-left: 1.7rem; }
 .entries h3 a:hover { text-decoration: underline; text-decoration-color: var(--accent); }
 .entries p { margin: .15rem 0 0; }
 .facts { display: grid; justify-items: end; gap: .15rem; font-size: .92rem; }
@@ -455,3 +462,4 @@ form + details, p + details, details + details, details + p { margin-top: 1rem; 
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: 0s !important; transition: none !important; }
 }
+  .stack > .more { margin-top: -1.2rem; }

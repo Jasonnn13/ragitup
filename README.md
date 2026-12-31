@@ -132,7 +132,7 @@ You need [uv](https://docs.astral.sh/uv/) and Docker.
 uv sync
 docker run --rm -d -p 127.0.0.1:6333:6333 qdrant/qdrant:v1.21.0
 docker run --rm -d -p 127.0.0.1:5432:5432 -e POSTGRES_USER=ragitup -e POSTGRES_PASSWORD=ragitup postgres:17-alpine
-docker run --rm -d -p 127.0.0.1:8333:8333 -e AWS_ACCESS_KEY_ID=ragitup -e AWS_SECRET_ACCESS_KEY=ragitup chrislusf/seaweedfs:4.59 server -s3 -ip=127.0.0.1 -ip.bind=127.0.0.1 -s3.ip.bind=0.0.0.0 -volume.max=0 -master.telemetry=false
+docker run --rm -d -p 127.0.0.1:8333:8333 -e AWS_ACCESS_KEY_ID=ragitup -e AWS_SECRET_ACCESS_KEY=ragitup chrislusf/seaweedfs:4.59 server -s3 -ip=127.0.0.1 -ip.bind=127.0.0.1 -s3.ip.bind=0.0.0.0 -volume.max=0 -master.volumeSizeLimitMB=256 -master.telemetry=false
 uv run uvicorn --factory ragitup.main:create_app --reload
 ```
 

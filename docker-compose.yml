@@ -68,6 +68,9 @@ services:
       - -s3.port.iceberg=0
       - -s3.port.lance=0
       - -volume.max=0
+      # Files are kept in volumes of this size. Larger ones leave no room for others on a small
+      # disk, and then the storage stops.
+      - -master.volumeSizeLimitMB=256
       - -master.telemetry=false
     environment:
       AWS_ACCESS_KEY_ID: ragitup

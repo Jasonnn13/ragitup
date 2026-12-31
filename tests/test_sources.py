@@ -568,7 +568,17 @@ def test_sync_interrupted_by_a_restart_runs_again(
     with TestClient(app, follow_redirects=False) as client:
         client.cookies = site.cookies
         assert "1 added" in wait_for_sync(client)
-        assert "The app was stopped during this sync" in client.get("/sources/1").text
+        assert "This sync was interrupted" in client.get("/sources/1").text
+
+
+def test_sync_that_lost_the_database_runs_again(site: TestClient, db: Connection) -> None:
+    """The end of such a sync cannot be saved, so it would seem to be running forever."""
+    site.app.state.syncer.stop()  # type: ignore[attr-defined]
+    store.request_sync(db, 1, 1000)
+    assert store.start_next(db, 1000)
+    syncer = Syncer(site.app.state.database, site.app.state.tools)  # type: ignore[attr-defined]
+    assert syncer.run_next(db)
+    assert "running" not in [run["status"] for run in store.list_runs(db, 1, 10)]
 
 
 def test_app_stops_while_a_server_asks_to_wait(site: TestClient, world: World) -> None:

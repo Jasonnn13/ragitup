@@ -130,7 +130,7 @@ def finish(db: Connection, run_id: int, status: str, changes: Changes, message: 
 
 
 def restart_interrupted(db: Connection, now: int) -> None:
-    """Plan syncs again that were running when the app stopped."""
+    """Plan syncs again whose end was not saved, because the app or the database stopped."""
     with db.transaction():
         db.execute(
             "UPDATE source SET next_sync_at = %s"
@@ -139,7 +139,7 @@ def restart_interrupted(db: Connection, now: int) -> None:
         )
         db.execute(
             "UPDATE sync_run SET status = 'failed',"
-            " message = 'The app was stopped during this sync, so it started again.'"
+            " message = 'This sync was interrupted, so it started again.'"
             " WHERE status = 'running'"
         )
 

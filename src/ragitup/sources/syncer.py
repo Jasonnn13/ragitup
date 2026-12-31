@@ -38,6 +38,8 @@ class Syncer(Loop):
         self._tools = tools
 
     def run_next(self, db: Connection) -> bool:
+        # Only one sync runs at a time, so none can be running now.
+        store.restart_interrupted(db, int(time.time()))
         started = store.start_next(db, int(time.time()))
         if started is None:
             return False

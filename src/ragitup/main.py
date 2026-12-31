@@ -181,7 +181,12 @@ def create_app(
         for name, value in SECURITY_HEADERS.items():
             response.headers.setdefault(name, value)
         # Browsers ask whether a page or style changed, so an update never mixes old and new.
-        response.headers["Cache-Control"] = "no-cache"
+        # Fonts are kept: checked again on each page they arrive late, and the text jumps.
+        # A changed font needs a new file name.
+        is_font = request.url.path.startswith("/static/fonts/") and response.status_code < 400
+        response.headers["Cache-Control"] = (
+            "public, max-age=31536000, immutable" if is_font else "no-cache"
+        )
         return response
 
     # Without this, another website could point its own domain at this app (DNS rebinding).

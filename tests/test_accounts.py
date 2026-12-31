@@ -152,6 +152,14 @@ def test_browser_checks_for_new_styles(visitor: TestClient) -> None:
     assert visitor.get("/static/app.css").headers["cache-control"] == "no-cache"
 
 
+def test_browser_keeps_the_fonts(visitor: TestClient) -> None:
+    """Fonts that are checked again on each page arrive late, and the text jumps."""
+    font = "/static/fonts/inter.woff2"
+    assert "max-age=31536000" in visitor.get(font).headers["cache-control"]
+    assert f'rel="preload" href="{font}"' in visitor.get("/setup").text
+    assert visitor.get("/static/fonts/none.woff2").headers["cache-control"] == "no-cache"
+
+
 def test_repeated_failures_pause_sign_in(
     admin: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

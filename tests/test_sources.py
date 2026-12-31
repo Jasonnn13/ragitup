@@ -702,6 +702,9 @@ def test_too_many_or_too_large_pages(
 
 
 def test_forms_explain_the_kind_of_source(builder: TestClient) -> None:
+    kinds = builder.get("/knowledge/1/sources").text
+    assert "The newest emails of one folder" in kinds
+    assert "/knowledge/1/sources/new/email" in kinds
     assert "sitemap" in builder.get("/knowledge/1/sources/new/sitemap").text
     assert re.search("API token", builder.get("/knowledge/1/sources/new/notion").text)
     assert builder.get("/knowledge/1/sources/new/other").status_code == 404

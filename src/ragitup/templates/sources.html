@@ -17,11 +17,19 @@
   {% endfor %}
 </ul>
 {% endif %}
-<p class="actions">
-  {% for kind, about in kinds.items() if kind != "links" %}
-  <a class="button" href="/knowledge/{{ base.id }}/sources/new/{{ kind }}">Add {{ "a website" if about.label == "Website" else about.label }}</a>
-  {% endfor %}
-</p>
+<section>
+  <h2>Add a source</h2>
+  <ul class="rows choices">
+    {% for kind, about in kinds.items() if kind != "links" %}
+    <li>
+      <div>
+        <a href="/knowledge/{{ base.id }}/sources/new/{{ kind }}">{{ about.label }}</a>
+        <p class="soft">{{ about.copies }}</p>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
 </div>
 <aside class="margin">
 <p>A source copies content from a website or another service into this knowledge base and keeps it up to date.</p>

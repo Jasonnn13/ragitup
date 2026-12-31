@@ -73,6 +73,24 @@ By default only the machine that runs RagItUp can open it. Do this to let collea
 
 **Use this on a private network only.** Anyone who can reach the app can ask a published assistant questions, without signing in. The connection is not encrypted unless you put an HTTPS proxy in front of it. A website that uses HTTPS cannot show the chat button without one.
 
+**With an HTTPS proxy:** leave out `RAGITUP_BIND` if the proxy runs on the same machine. It must pass on the name in the address, and say in the header `X-Forwarded-Proto` that the connection was encrypted. Caddy does both with this file:
+
+```
+ragitup.example.internal {
+    reverse_proxy 127.0.0.1:8000
+}
+```
+
+## See who signed in and what was refused
+
+The log has a line for each sign-in, each change and each refused request. The number of an account is at the end of its address on the **Accounts** page. This shows only wrong passwords and refused requests:
+
+```
+docker compose logs app | grep -E "sign_in_failed|sign_in_paused|refused"
+```
+
+In the PowerShell of Windows, replace `grep -E` with `Select-String`. Docker keeps the last 50 MB.
+
 ## Back up your data
 
 **Download:** open **Backup** at the side of the **Overview** page and download one file with everything: settings, documents, passages, conversations and tests. It contains your documents as readable text, so keep it in a safe place.

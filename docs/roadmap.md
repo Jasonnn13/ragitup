@@ -480,7 +480,7 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Security**
 
-- [ ] Check the app against each category of the OWASP Top 10, fix what is missing, and write down how each one is handled
+- [x] Check the app against each category of the OWASP Top 10, fix what is missing, and write down how each one is handled
 
 **Exit criteria**
 
@@ -501,7 +501,7 @@ Not scheduled. An item moves into a phase only by agreement. The full list of se
 - **Chat window:** its own words in other languages
 - **Chat apps:** WhatsApp, Lark, DingTalk, WeCom and QQ
 - **Knowledge:** labels for single passages of other files than tables, own patterns for headings, the first passage as context for all others
-- **People:** several teams, a role that can only ask and search, sign-in through a company account
+- **People:** several teams, a role that can only ask and search, sign-in through a company account, a second factor, a page with sign-ins and refused requests
 - **Search page:** a mind map of the results
 - **API:** creating and changing assistants, knowledge bases and passages
 

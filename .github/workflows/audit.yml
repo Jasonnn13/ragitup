@@ -1,0 +1,28 @@
+name: Audit
+
+# Looks for known vulnerabilities in the installed packages. New ones are found without any change
+# to the code, so this also runs every Monday.
+on:
+  push:
+  schedule:
+    - cron: "17 5 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    name: Known vulnerabilities
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.1"
+      # GHSA-rr9w-vmjp-9cg9 is in ImageMath of Pillow, which RagItUp does not use.
+      - run: >-
+          uv audit --locked --preview-features audit-command
+          --ignore-until-fixed GHSA-rr9w-vmjp-9cg9

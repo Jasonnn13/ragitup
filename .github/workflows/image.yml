@@ -35,5 +35,8 @@ jobs:
         with:
           context: .
           push: true
+          # Which packages are inside, and from which commit and build it comes.
+          sbom: true
+          provenance: mode=max
           tags: ${{ steps.names.outputs.tags }}
           labels: ${{ steps.names.outputs.labels }}

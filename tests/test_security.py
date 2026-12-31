@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
@@ -133,3 +134,10 @@ def test_unexpected_problems_reveal_nothing(
     answer = browser.get("/api/v1/files", headers={"authorization": f"Bearer {key}"})
     assert answer.status_code == 500
     assert answer.json()["error"]["type"] == "server_error" and "hunter2" not in answer.text
+
+
+def test_every_step_of_github_is_pinned() -> None:
+    """A tag can be moved to other code, the hash of a commit cannot."""
+    for file in (ROOT / ".github/workflows").glob("*.yml"):
+        for used in re.findall(r"uses: (\S+)", file.read_text("utf-8")):
+            assert re.search(r"@[0-9a-f]{40}$", used), f"{file.name}: {used}"

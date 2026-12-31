@@ -113,7 +113,7 @@ Versions from before the first release kept their data in an SQLite file and a f
 
 ## Settings
 
-All settings are optional. To change one, copy [`.env.example`](../.env.example) to `.env`, next to `docker-compose.yml`, and edit it there, then run `docker compose up` again.
+All settings are optional. To change one, copy [`.env.example`](../.env.example) to `.env`, next to `docker-compose.yml`, and edit it there, then run `docker compose up -d` again.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |

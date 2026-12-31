@@ -96,7 +96,18 @@ Text = Annotated[str, Form()]
 
 @router.get("/knowledge")
 def show_bases(request: Request, db: Db) -> Response:
-    return _bases_page(request, db)
+    context = {
+        "bases": store.list_knowledge_bases(db, request.state.account["id"]),
+        "ready": "embedding" in get_default_models(db),
+    }
+    return templates.TemplateResponse(request, "knowledge.html", context)
+
+
+@router.get("/knowledge/new")
+def show_new_base(request: Request, db: Db) -> Response:
+    if "embedding" not in get_default_models(db):
+        return _go("/knowledge")
+    return _new_base_page(request, {"name": "", "parser": "general", "sharing": "private"})
 
 
 @router.post("/knowledge")
@@ -112,7 +123,7 @@ def create_base(
         base_id = service.create_knowledge_base(db, account, name, parser, sharing)
     except FormError as error:
         form = {"name": name, "parser": parser, "sharing": sharing}
-        return _bases_page(request, db, error=str(error), form=form)
+        return _new_base_page(request, form, str(error))
     return _go(f"/knowledge/{base_id}")
 
 
@@ -518,15 +529,15 @@ def _last_page(db: Connection, document_id: int) -> int:
     return max(1, -(-total // PAGE_SIZE))
 
 
-def _bases_page(request: Request, db: Connection, **context: Any) -> Response:
-    context |= {
-        "bases": store.list_knowledge_bases(db, request.state.account["id"]),
-        "ready": "embedding" in get_default_models(db),
+def _new_base_page(request: Request, form: dict[str, str], error: str = "") -> Response:
+    context = {
+        "form": form,
+        "error": error,
         "parsers": service.PARSERS,
+        "section": "/knowledge",
     }
-    context.setdefault("form", {"name": "", "parser": "general", "sharing": "private"})
-    status = 400 if "error" in context else 200
-    return templates.TemplateResponse(request, "knowledge.html", context, status_code=status)
+    status = 400 if error else 200
+    return templates.TemplateResponse(request, "knowledge_new.html", context, status_code=status)
 
 
 def _file_list(

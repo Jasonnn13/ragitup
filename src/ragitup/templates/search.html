@@ -4,7 +4,7 @@
 {% block content %}
 {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
 {% if not bases %}
-<p>There is nothing to search yet. <a href="/knowledge">Create a knowledge base</a> first.</p>
+<p>There is nothing to search yet. <a href="/knowledge/new">Create a knowledge base</a> first.</p>
 {% else %}
 <form method="post" action="/search" class="with-margin">
   <div>

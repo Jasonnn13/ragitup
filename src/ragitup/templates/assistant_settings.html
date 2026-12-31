@@ -33,7 +33,7 @@
     {% for base in bases %}
     <label class="check"><input type="checkbox" name="knowledge" value="{{ base.id }}" {% if base.id in form.knowledge or (not assistant and not error and bases | length == 1) %}checked{% endif %}> <span>{{ base.name }} {% with item = base %}{% include "sharing_state.html" %}{% endwith %}</span></label>
     {% else %}
-    <p>First <a href="/knowledge">create a knowledge base</a>.</p>
+    <p>First <a href="/knowledge/new">create a knowledge base</a>.</p>
     {% endfor %}
   </fieldset>
   {% include "filter_fields.html" %}

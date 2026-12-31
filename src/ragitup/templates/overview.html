@@ -4,7 +4,7 @@
 {% set steps = [
   (connected, "/models", "Connect a model provider"),
   (models_chosen, "/models", "Choose the default models"),
-  (has_files, "/knowledge", "Add files to a knowledge base"),
+  (has_files, "/knowledge" if bases else "/knowledge/new", "Add files to a knowledge base"),
   (assistants, "/assistants", "Create an assistant"),
 ] %}
 {% set admin = request.state.account.is_admin %}

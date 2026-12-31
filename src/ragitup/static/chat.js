@@ -6,6 +6,7 @@ const problem = document.querySelector("#chat-problem");
 const button = form?.querySelector("button");
 const files = form?.elements.files;
 const attached = document.querySelector("#attached");
+let running; // Stops the answer that is being written, if there is one.
 
 async function* readLines(response) {
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -21,7 +22,7 @@ async function* readLines(response) {
 
 async function ask(exchange) {
   const answer = exchange.querySelector(".answer p");
-  const response = await fetch(form.action, { method: "POST", body: new FormData(form) });
+  const response = await fetch(form.action, { method: "POST", body: new FormData(form), signal: running.signal });
   if (response.redirected) {
     location.reload(); // The sign-in has expired.
     return;
@@ -81,12 +82,14 @@ attached?.querySelector("button").addEventListener("click", () => {
 form?.addEventListener("submit", async (event) => {
   event.preventDefault();
   const question = form.question.value;
-  if (!question.trim() || button.disabled) return;
+  if (!question.trim() || running) return;
   const exchange = document.querySelector("#waiting").content.firstElementChild.cloneNode(true);
   exchange.querySelector(".question").textContent = question;
   chat.append(exchange);
   exchange.scrollIntoView({ block: "nearest" });
-  button.disabled = true;
+  const { signal } = (running = new AbortController());
+  button.textContent = "Stop";
+  button.type = "button"; // So that Enter in the next question does not stop this answer.
   problem.hidden = true;
   chat.setAttribute("aria-busy", "true");
   try {
@@ -95,15 +98,27 @@ form?.addEventListener("submit", async (event) => {
     await sent;
   } catch (error) {
     exchange.remove();
+    if (signal.aborted) {
+      form.question.value ||= question;
+      return;
+    }
     form.question.value = question;
     problem.textContent = error instanceof TypeError ? "The connection to RagItUp was lost. Try again." : error.message;
     problem.hidden = false;
   } finally {
-    button.disabled = false;
+    running = undefined;
+    button.textContent = "Ask";
+    button.type = "submit";
     chat.removeAttribute("aria-busy");
     form.scrollIntoView({ block: "nearest" });
     form.question.focus({ preventScroll: true });
   }
+});
+
+button?.addEventListener("click", (event) => {
+  if (!running) return;
+  event.preventDefault(); // The button can be "Ask" again before the click is over.
+  running.abort();
 });
 
 // A second click on the same thumb takes the rating back.

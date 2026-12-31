@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from ragitup.assistants import prompts
-from tests.conftest import FORM, LEAVE, Outside, chat_events, openrouter, wait_for_files
+from tests.conftest import DEFAULTS, FORM, LEAVE, Outside, chat_events, openrouter, wait_for_files
 from tests.test_knowledge import SETTINGS
 
 SALARY = b"The salary of the director is secret."
@@ -435,3 +435,13 @@ def test_words_of_the_provider_are_shown_but_not_logged(
     assert "Bad input: vacation secret" in last["error"]
     assert "could not be answered" in caplog.text
     assert "vacation secret" not in caplog.text
+
+
+def test_the_page_names_only_what_is_missing(connected: TestClient) -> None:
+    assert "choose the default models" in connected.get("/assistants").text
+    connected.post("/models/defaults", data=DEFAULTS)
+    page = connected.get("/assistants").text
+    assert "choose the default models" not in page
+    assert "/knowledge/new" in page
+    connected.post("/knowledge", data={"name": "Handbook"})
+    assert "Create the first assistant" in connected.get("/assistants").text

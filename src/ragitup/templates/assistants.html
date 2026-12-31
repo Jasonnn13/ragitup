@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "face.html" import face %}
 {% block title %}Assistants{% endblock %}
+{% set ready = models_chosen and bases %}
 {% block beside %}{% if ready %}<a class="button" href="/assistants/new">Create an assistant</a>{% endif %}{% endblock %}
 {% block content %}
 <div class="with-margin">
@@ -15,7 +16,13 @@
     <p>Give the first one a name and say what it may use to answer. Everything else has a good default.</p>
     <p><a class="button quiet" href="/assistants/new">Create the first assistant</a></p>
     {% endif %}
-    {% if not ready %}<p class="message">{% if request.state.account.is_admin %}First <a href="/models">choose the default models</a>{% else %}First an admin has to choose the default models{% endif %}. Then <a href="/knowledge">create a knowledge base</a>.</p>{% endif %}
+    {% if not models_chosen %}
+    <p class="message">{% if request.state.account.is_admin %}First <a href="/models">choose the default models</a>{% else %}First an admin has to choose the default models{% endif %}. Then create a knowledge base.</p>
+    {% elif not bases %}
+    <h2>First, a knowledge base</h2>
+    <p>An assistant answers from files, so it needs a knowledge base to read.</p>
+    <p><a class="button quiet" href="/knowledge/new">Create a knowledge base</a></p>
+    {% endif %}
   </div>
   <aside class="margin">
     <p>An assistant answers questions from the knowledge bases you give it, and shows where each answer comes from.</p>

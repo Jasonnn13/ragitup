@@ -26,6 +26,11 @@ services:
       RAGITUP_PRIVATE_SITES: ${RAGITUP_PRIVATE_SITES:-}
       # An HTTPS proxy in front of the app may say that a request arrived encrypted.
       FORWARDED_ALLOW_IPS: "*"
+    # The app needs no rights of the system, also if someone finds a way to run code in it.
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     logging:
       driver: json-file
       options:

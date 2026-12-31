@@ -45,8 +45,9 @@
   {% else %}
   <h2 class="hidden">Steps</h2>
   <ol class="steps">
+    {% set next = steps | rejectattr(0) | first %}
     {% for done, url, label in steps %}
-    <li {% if done %}class="done"{% endif %}><h3>{% if url == "/models" and not admin %}{{ label }}{% else %}<a href="{{ url }}">{{ label }}</a>{% endif %}</h3> <span class="{{ "good" if done else "soft" }}">{{ "Done" if done else "To do" if admin or url != "/models" else "For an admin" }}</span></li>
+    <li {% if done %}class="done"{% endif %}><h3>{% if url == "/models" and not admin %}{{ label }}{% else %}<a href="{{ url }}">{{ label }}</a>{% endif %}</h3> {% if not admin and url == "/models" and not done %}<span class="soft">For an admin</span>{% elif next == (done, url, label) %}<a class="button small" href="{{ url }}" aria-label="Start: {{ label }}">Start</a>{% else %}<span class="{{ "good" if done else "soft" }}">{{ "Done" if done else "To do" }}</span>{% endif %}</li>
     {% endfor %}
   </ol>
   {% endif %}

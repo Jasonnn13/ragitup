@@ -226,7 +226,9 @@ def test_changed_secret_key_asks_for_the_api_key_again(
 
 def test_overview_shows_what_is_left_to_set_up(connected: TestClient) -> None:
     page = connected.get("/").text
-    assert (page.count("Done"), page.count("To do")) == (1, 3)
+    # The next step has a button instead.
+    assert (page.count("Done"), page.count("To do")) == (1, 2)
+    assert 'aria-label="Start: Choose the default models"' in page
     connected.post("/models/defaults", data=DEFAULTS)
     assert connected.get("/").text.count("Done") == 2
 

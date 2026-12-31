@@ -1,0 +1,41 @@
+"""Rules that hold for every page."""
+
+import re
+from itertools import pairwise
+
+import pytest
+from fastapi import FastAPI
+from fastapi.routing import iter_route_contexts
+from fastapi.testclient import TestClient
+
+from tests.test_sharing import content
+
+__all__ = ["content"]
+
+
+def pages(client: TestClient) -> dict[str, str]:
+    """Return every whole page that opens without a choice in its address."""
+    assert isinstance(client.app, FastAPI)
+    found = {}
+    for route in iter_route_contexts(client.app.routes):
+        if "GET" in (route.methods or ()):
+            path = str(route.path).replace("{kind}", "sitemap")
+            path = re.sub(r"{\w+}", "1", path)
+            answer = client.get(path)
+            if answer.status_code == 200 and "<html" in answer.text:
+                found[path] = answer.text
+    return found
+
+
+@pytest.mark.parametrize("filled", [False, True])
+def test_headings_have_no_gaps(filled: bool, request: pytest.FixtureRequest) -> None:
+    client = request.getfixturevalue("content" if filled else "admin")
+    opened = pages(client)
+    assert len(opened) > (25 if filled else 8), list(opened)
+    wrong = {}
+    for path, page in opened.items():
+        levels = [int(level) for level in re.findall(r"<h([1-6])", page)]
+        gaps = any(level > before + 1 for before, level in pairwise([0, *levels]))
+        if gaps or levels.count(1) != 1:
+            wrong[path] = levels
+    assert wrong == {}

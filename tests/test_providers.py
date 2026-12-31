@@ -342,6 +342,13 @@ def test_unknown_provider_is_not_found(admin: TestClient) -> None:
     assert admin.post("/models/new/acme", data=CONNECTION).status_code == 404
 
 
+def test_all_providers_can_be_chosen_from_one_page(admin: TestClient) -> None:
+    page = admin.get("/models/new").text
+    for kind in PROVIDERS:
+        assert page.count(f'href="/models/new/{kind}" data-popup') == 1 + (kind == "compatible")
+    assert "Show all" in admin.get("/models").text
+
+
 @pytest.mark.parametrize("kind", PROVIDERS)
 def test_every_provider_has_a_form(admin: TestClient, kind: str) -> None:
     page = admin.get(f"/models/new/{kind}").text

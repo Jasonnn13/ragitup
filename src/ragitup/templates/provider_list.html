@@ -1,0 +1,12 @@
+{% macro provider_list(providers) %}
+<ul class="rows choices">
+  {% for kind, provider in providers.items() %}
+  <li>
+    <div>
+      <a href="/models/new/{{ kind }}" data-popup>{{ provider.label }}</a>
+      <p class="soft">{{ provider.offers }}</p>
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% endmacro %}

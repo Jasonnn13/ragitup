@@ -226,6 +226,7 @@ form + details, p + details, details + details, details + p { margin-top: 1rem; 
 .steps { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; counter-reset: step; }
 .steps li { display: flex; align-items: center; gap: 1.2rem; padding: 1.1rem 0; border-top: 1px solid var(--line); counter-increment: step; }
 .steps li::before { content: counter(step); display: grid; flex: none; place-items: center; width: 2.6rem; height: 2.6rem; border: 2px solid var(--accent); border-radius: 50%; font: 500 1.25rem/1 var(--serif); }
+.search-list { max-width: 26rem; margin-bottom: 2rem; }
 .steps .done::before { content: "✓" / ""; border-color: transparent; background: var(--good-tint); color: var(--good); }
 .steps .failed::before { content: "✕" / ""; border-color: currentColor; color: var(--problem); }
 

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "provider_list.html" import provider_list %}
+{% block title %}Add a provider{% endblock %}
+{% block above %}<p class="above"><a href="/models">Models</a></p>{% endblock %}
+{% block head %}<script src="/static/pick.js" defer></script>{% endblock %}
+{% block content %}
+<label class="search-list">Search
+  <input type="search" data-filter="providers" placeholder="Name, or “ranking”" autocomplete="off">
+</label>
+<div id="providers">
+  <section>
+    <h2>Well known</h2>
+    {{ provider_list(well_known) }}
+  </section>
+  <section>
+    <h2>More providers</h2>
+    <p class="soft">Many of them are small services that pass your questions and document text on to other companies. Check who runs a service before you connect it.</p>
+    {{ provider_list(more) }}
+  </section>
+</div>
+<p hidden>No provider has this name. If it follows the OpenAI API format, connect it as <a href="/models/new/compatible" data-popup>another service</a>.</p>
+{% endblock %}

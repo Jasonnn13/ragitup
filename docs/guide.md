@@ -4,7 +4,7 @@ How to use RagItUp and run it for others. To start it, see the [README](../READM
 
 ## Build an assistant
 
-1. Open **Models**, add your provider and choose the default models. OpenRouter's free ones are at the top of each list.
+1. Open **Models**, add one of the 75 providers and choose the default models. OpenRouter's free ones are at the top of each list.
 2. Open **Knowledge**, create a knowledge base for the kind of documents you have, and add files: PDF, Word, Excel, PowerPoint, web pages, emails, text, Markdown or CSV. Its **Sources** tab copies content from websites, Notion, GitHub, Google Drive, Slack or a mailbox and keeps it up to date.
 3. Open **Assistants**, create one and ask it something in **Test chat**. Not sure which model to use? **Compare answer models** there shows the answers of up to three next to each other.
 4. In its **Tests** tab, save questions with the answers you expect, and run them after each change to see whether the answers got better.
@@ -101,7 +101,7 @@ RagItUp works with Ollama, LM Studio, vLLM and other servers that follow the Ope
 
 ## See how answers come about
 
-Connect [Langfuse](https://langfuse.com) at the bottom of the **Models** page to see the passages, prompts, answers, models and times of every question. Use its cloud or your own server, version 3.22 or newer. All questions, passages and answers are then sent there.
+Connect [Langfuse](https://langfuse.com) on the **Models** page to see the passages, prompts, answers, models and times of every question. Use its cloud or your own server, version 3.22 or newer. All questions, passages and answers are then sent there.
 
 ## Stop and update
 

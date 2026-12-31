@@ -437,7 +437,7 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 - [ ] All checks run on GitHub for every push
 - [ ] A ready-made image, so that a tester needs only Docker, one file and one command. It is published only after the project owner agrees
 - [ ] A license, chosen by the project owner, and the licenses of the models and programs in the image
-- [ ] The file storage works on a small disk, and the app warns before the disk is full ([problem 0007](problems/0007-file-storage-stops-on-a-small-disk.md))
+- [x] The file storage works on a small disk, and the app warns before the disk is full ([0060](decisions/0060-small-volumes-and-a-disk-warning.md), [problem 0007](problems/0007-file-storage-stops-on-a-small-disk.md))
 
 **Exit criteria**
 

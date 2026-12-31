@@ -129,7 +129,7 @@ PostgreSQL is the source of truth:
 
 Qdrant has one collection for each connection and embedding model in use, because vector sizes differ between models. Each entry holds a chunk's embedding, its text for keyword search, and its knowledge base, document and enabled flag for filtering. The entry of a small part is marked as one.
 
-Uploaded files and the text of synced pages are stored in one SeaweedFS bucket, named by document ID and never by their original file name. The app's own data folder holds only the encryption key, if none is set, copies of the database from before updates, and what is left of earlier versions.
+Uploaded files and the text of synced pages are stored in one SeaweedFS bucket, named by document ID and never by their original file name. SeaweedFS keeps them in volumes of 256 MB, so that a small disk has room for enough of them ([0060](decisions/0060-small-volumes-and-a-disk-warning.md)). The app's own data folder holds only the encryption key, if none is set, copies of the database from before updates, and what is left of earlier versions.
 
 ## How a document becomes searchable
 
@@ -326,6 +326,7 @@ A streamed answer starts with the first piece of text. A problem before it gets 
 
 - **Embeddings exist only in Qdrant.** If its data is lost, the index can be restored from a backup. Without one, every chunk has to be embedded again, which costs money.
 - **One app process only.** The background threads and the bots must not run twice, so the app cannot be scaled across several processes or machines.
+- **The warning about a full disk can come too late.** The app sees the space of the disk with its own data folder. In Docker Desktop that is a virtual disk, which can seem almost empty while the computer's disk is full. Volumes that were moved to other disks are not checked either.
 - **Sign-in can be blocked by others.** Someone who can reach the app and knows a username can keep that person from signing in, because Docker hides the addresses of visitors. People who are already signed in are not affected.
 - **A slow file delays the others.** Files are processed one at a time. The thorough PDF reader takes 1 to 5 seconds for each page and is stopped after 2 minutes plus 20 seconds for each page, at most 2 hours. A scanned page takes about 10 seconds, with a limit of 60. The other readers have no time limit. The dashboard stays usable.
 - **The thorough PDF reader and scans need about 3 GB of free memory.** Without it, the file fails with that reason. The fast reader still works for PDFs with text.

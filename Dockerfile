@@ -20,6 +20,10 @@ RUN for try in 1 2 3; do \
     && rm -r /models/docling-project--docling-layout-heron-onnx \
         /models/docling-project--docling-models/model_artifacts/tableformer/fast
 ENV HF_HUB_OFFLINE=1
+# Without fonts, Docling draws the text of PDFs that bring none as empty boxes, and finds fewer headings.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends fonts-liberation \
+    && rm -r /var/lib/apt/lists/*
 COPY README.md ./
 COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-editable

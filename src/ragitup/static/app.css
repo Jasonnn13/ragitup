@@ -360,6 +360,17 @@ form + details, p + details, details + details, details + p { margin-top: 1rem; 
 
 /* The chat outside the dashboard. */
 .public main { display: flex; flex-direction: column; min-height: 100vh; }
+.place { border-top: 1px solid var(--line); scroll-margin-top: 1rem; }
+.place:last-child { border-bottom: 1px solid var(--line); }
+.place + .place { margin-top: 0; }
+.place > summary { display: flex; align-items: center; justify-content: space-between; gap: 1rem; width: auto; padding-block: 1.1rem; color: inherit; font-weight: 400; }
+.place > summary::-webkit-details-marker { display: none; }
+.place > summary h3::before { content: ""; display: inline-block; width: .5rem; height: .5rem; margin-right: .8rem; border: solid var(--accent); border-width: 0 2px 2px 0; vertical-align: .15em; transform: rotate(-45deg); }
+.place[open] > summary h3::before { transform: rotate(45deg); }
+.place > :not(summary) { margin: .5rem 0 2.5rem; }
+.place h4 { margin: 0 0 .75rem; font-size: 1.05rem; }
+.place .stack + h4 { margin-top: 1.8rem; }
+
 .public .page { display: flex; flex: 1; flex-direction: column; width: 100%; padding-bottom: 0; }
 .public #chat { flex: 1; align-content: start; }
 .public .chat-form { position: sticky; bottom: 0; padding: .75rem 0; background: var(--page); }

@@ -207,6 +207,19 @@ def test_bad_look_is_explained(assistant: TestClient, change: dict[str, str], me
     assert message in response.text
 
 
+def test_page_returns_to_the_place_that_was_changed(assistant: TestClient) -> None:
+    def opened(page: str) -> list[str]:
+        return re.findall(r'<details class="place" id="(\w+)" name="place" open>', page)
+
+    url = "/assistants/1/publish"
+    assert opened(assistant.get(url).text) == []
+    saved = assistant.post(url, data=LOOK)
+    assert opened(assistant.get(saved.headers["location"]).text) == ["web"]
+    assert opened(assistant.post(url, data=LOOK | {"color": "red"}).text) == ["web"]
+    bad_token = {"action": "connect", "token": "no"}
+    assert opened(assistant.post(f"{url}/bots/discord", data=bad_token).text) == ["discord"]
+
+
 def test_preview_works_before_publishing(assistant: TestClient) -> None:
     query = "color=%23112233&theme=light&position=left&subtitle=Hi&footer="
     for path in ("preview", "preview.js", "preview-chat"):

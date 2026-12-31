@@ -23,18 +23,8 @@
 
 {% if publication.published %}
 <section>
-  <h2>Use it</h2>
-  <p>Open the full-page chat: <a href="{{ link }}" target="_blank">{{ link }}</a></p>
-  <label><span>Or add a chat button to your website. Paste this before <code>&lt;/body&gt;</code>:</span>
-    <textarea id="snippet" rows="3" readonly>{{ snippet }}</textarea>
-  </label>
-  <p class="actions copy"><button type="button" class="quiet" data-copy="#snippet">Copy</button> <span role="status"></span></p>
-  <details>
-    <summary>See who asked</summary>
-    <p>If people sign in to your website, let it add a user ID to the code, such as <code>&lt;script data-user="user-001" src=…</code>. For the full-page chat, add <code>#user=user-001</code> to its address. The ID appears next to the questions.</p>
-    <p>It is only a label. Visitors can change it, so do not rely on it to decide what someone may see.</p>
-  </details>
-  {% if not publication.allowed_sites %}<p class="message">The button does not appear yet. Add your website under “Allowed websites” first.</p>{% endif %}
+  <h2>Full-page chat</h2>
+  <p>Send this link to people: <a href="{{ link }}" target="_blank">{{ link }}</a></p>
   {% if only_here %}<p class="soft">These addresses contain “{{ request.url.hostname }}”, so they work only on this computer. The guide explains how to <a href="https://github.com/Jasonnn13/ragitup/blob/main/docs/guide.md#open-it-to-your-network" target="_blank" rel="noreferrer">open RagItUp to your network</a>.</p>{% endif %}
 </section>
 {% endif %}
@@ -45,11 +35,28 @@
 </aside>
 </div>
 
-<section class="with-margin with-preview">
+<section class="places">
+<h2>Other places</h2>
+<details class="place" id="web" name="place" {% if place == "web" %}open{% endif %}>
+<summary><h3>Your website</h3> <span class="state {{ "good" if publication.published and publication.allowed_sites else "soft" }}">{{ "Off" if not publication.published else "On" if publication.allowed_sites else "No website yet" }}</span></summary>
+<div class="with-margin with-preview">
 <div>
-  <h2>Web chat</h2>
+{% if publication.published %}
+  <label><span>Paste this into your website, before <code>&lt;/body&gt;</code>:</span>
+    <textarea id="snippet" rows="3" readonly>{{ snippet }}</textarea>
+  </label>
+  <p class="actions copy"><button type="button" class="quiet" data-copy="#snippet">Copy</button> <span role="status"></span></p>
+  <details>
+    <summary>See who asked</summary>
+    <p>If people sign in to your website, let it add a user ID to the code, such as <code>&lt;script data-user="user-001" src=…</code>. For the full-page chat, add <code>#user=user-001</code> to its address. The ID appears next to the questions.</p>
+    <p>It is only a label. Visitors can change it, so do not rely on it to decide what someone may see.</p>
+  </details>
+  {% if not publication.allowed_sites %}<p class="message">The button does not appear yet. Add your website under “Allowed websites” first.</p>{% endif %}
+  {% else %}
+  <p class="soft">The code for your website appears here once the assistant is published.</p>
+  {% endif %}
   {% if look_error %}<p class="message problem" role="alert">{{ look_error }}</p>{% endif %}
-  <form method="post" id="look" class="stack">
+  <form method="post" id="look" class="stack" data-guard>
     <label>Allowed websites
       <textarea name="allowed_sites" rows="3" placeholder="https://intranet.example.com" aria-describedby="sites-help">{{ look.allowed_sites }}</textarea>
       <small id="sites-help">One address per line, starting with http:// or https://. Other websites cannot show the chat. Anyone can still open the full-page chat.</small>
@@ -69,6 +76,9 @@
       <select name="position">{% for value, label in positions.items() %}<option value="{{ value }}" {% if look.position == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
     </label>
     </div>
+    <details {% if look.own_colors or look_error %}open{% endif %}>
+    <summary>Own colors and texts</summary>
+    <div class="stack">
     <label class="check"><input type="checkbox" name="own_colors" aria-describedby="colors-help" {% if look.own_colors %}checked{% endif %}> Own colors for the whole chat</label>
     <small id="colors-help">Otherwise the theme decides. The text in header and footer turns black or white by itself.</small>
     <div class="own-colors stack">
@@ -95,19 +105,23 @@
     </label>
     <label class="check"><input type="checkbox" name="hide_picture" {% if look.hide_picture %}checked{% endif %}> Hide the picture</label>
     <label class="check"><input type="checkbox" name="whole_answers" {% if look.whole_answers %}checked{% endif %}> Show an answer only when it is complete</label>
+    </div>
+    </details>
     <button>Save changes</button>
   </form>
 </div>
 <div>
-  <h2>Preview</h2>
+  <h4>Preview</h4>
   <iframe id="preview" title="Preview of the chat button" data-url="/assistants/{{ assistant.id }}/preview"></iframe>
 </div>
-</section>
+</div>
+</details>
 
 {% for channel, app in chat_apps.items() %}
-<section id="{{ channel }}" class="with-margin">
+<details class="place" id="{{ channel }}" name="place" {% if place == channel %}open{% endif %}>
+<summary><h3>{{ app.name }}</h3> <span class="state {{ "good" if channel in bots and publication.published else "soft" }}">{{ "No bot yet" if channel not in bots else bots[channel].status if publication.published else "Off" }}</span></summary>
+<div class="with-margin">
 <div>
-  <h2>{{ app.name }}</h2>
   {% if bot_errors and bot_errors[channel] %}<p class="message problem" role="alert">{{ bot_errors[channel] }}</p>{% endif %}
   {% if channel in bots %}
   <p>Status: <strong>{{ bots[channel].status if publication.published else "Off, because the assistant is not published" }}</strong>. Reload the page to update it.</p>
@@ -127,7 +141,7 @@
     <button name="action" value="save">Save choices</button>
   </form>
   {% if channel == "telegram" and (bots[channel].only_chosen or chats) %}
-  <h3>Chosen people and groups</h3>
+  <h4>Chosen people and groups</h4>
   {% if chats %}
   <ul class="entries">
     {% for chat in chats %}{{ entry(chat.chat_id, chat.name, "remove", "Remove") }}{% endfor %}
@@ -136,7 +150,7 @@
   <p class="soft">Nobody yet, so the bot answers nobody.</p>
   {% endif %}
   {% if bots[channel].only_chosen %}
-  <h3>Asked, but got no answer</h3>
+  <h4>Asked, but got no answer</h4>
   {% if refused %}
   <p class="soft">People choose their own names, so check the username or ask them first.</p>
   <ul class="entries">
@@ -179,6 +193,8 @@
   <p><strong>Anyone on Telegram can find the bot by its username</strong>, also people outside your organization, and read what this assistant knows. For internal knowledge, answer only chosen people and groups.</p>
   {% endif %}
 </aside>
-</section>
+</div>
+</details>
 {% endfor %}
+</section>
 {% endblock %}

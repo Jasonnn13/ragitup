@@ -1,6 +1,6 @@
 # 0009: Docker Compose to run the project
 
-- **Status:** accepted
+- **Status:** accepted. [0061](0061-publish-the-image-on-github.md) adds a ready-made image
 - **Context:** People should be able to try the project easily. It needs the app and a Qdrant server ([0006](0006-qdrant-for-knowledge-search.md)).
 - **Decision:** Provide a `Dockerfile` for the app and one `docker-compose.yml` that starts both containers. `docker compose up` works on a fresh clone without editing any file.
 - **Why:** Testers need only Docker, not Python or Qdrant, and everyone runs the same versions.

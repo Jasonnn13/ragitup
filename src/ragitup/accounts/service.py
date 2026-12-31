@@ -1,4 +1,5 @@
 import hashlib
+import re
 import secrets
 import threading
 import time
@@ -21,6 +22,53 @@ MAX_FAILURES = 5
 PAUSE_SECONDS = 30
 # Checking a password takes so long that nobody can push a name off this list to try it again.
 MAX_NAMES = 10_000
+# What the most common passwords are made of. Most of them are shorter than MIN_PASSWORD.
+COMMON_PASSWORDS = frozenset(
+    [
+        "admin",
+        "administrator",
+        "baseball",
+        "batman",
+        "changeme",
+        "charlie",
+        "computer",
+        "default",
+        "dragon",
+        "football",
+        "guest",
+        "hello",
+        "iloveyou",
+        "letmein",
+        "login",
+        "master",
+        "michael",
+        "monkey",
+        "password",
+        "passwords",
+        "passwort",
+        "princess",
+        "qazwsx",
+        "qazwsxedc",
+        "ragitup",
+        "root",
+        "secret",
+        "shadow",
+        "starwars",
+        "sunshine",
+        "superman",
+        "superuser",
+        "test",
+        "trustnoone",
+        "user",
+        "welcome",
+        "whatever",
+    ]
+)
+KEYBOARD = (
+    "abcdefghijklmnopqrstuvwxyz",
+    "qwertyuiopasdfghjklzxcvbnm",
+    "qwertzuiopasdfghjklyxcvbnm",
+)
 WRONG_SIGN_IN = "The username or password is not correct."
 
 _hasher = PasswordHasher()
@@ -67,7 +115,7 @@ class SignInGuard:
 def create_admin(db: Connection, username: str, password: str) -> str | None:
     """Create the first account and return a session token, or None if an account exists."""
     username = _valid_username(username)
-    account_id = store.add_first_account(db, username, _new_hash(password))
+    account_id = store.add_first_account(db, username, _new_hash(username, password))
     return None if account_id is None else _start_session(db, account_id)
 
 
@@ -95,8 +143,7 @@ def link_account(db: Connection, token: str) -> Row:
 
 def use_link(db: Connection, token: str, password: str) -> str:
     """Set the password of the account that a link is for, and return a session token."""
-    link_account(db, token)
-    password_hash = _new_hash(password)
+    password_hash = _new_hash(link_account(db, token)["username"], password)
     with db.transaction():
         # Two requests with the same link cannot both get past this.
         store.lock_accounts(db)
@@ -111,7 +158,7 @@ def change_password(
     checked = _check_password(db, guard, account["username"], current)
     if checked is None:
         raise AccountError("The current password is not correct.")
-    password_hash = _new_hash(new)
+    password_hash = _new_hash(account["username"], new)
     with _unchanged(db, account["username"], checked):
         return _replace_password(db, account["id"], password_hash)
 
@@ -210,10 +257,28 @@ def _is_username(username: str) -> bool:
     return 0 < len(username) <= MAX_USERNAME and username.isprintable()
 
 
-def _new_hash(password: str) -> str:
+def _new_hash(username: str, password: str) -> str:
     if not MIN_PASSWORD <= len(password) <= MAX_PASSWORD:
         raise AccountError(f"Use a password of at least {MIN_PASSWORD} characters.")
+    if _is_easy_to_guess(username, password):
+        raise AccountError(
+            "This password is easy to guess. Use a few words that do not belong together."
+        )
     return _hasher.hash(password)
+
+
+def _is_easy_to_guess(username: str, password: str) -> bool:
+    """Look at the letters only, because people add digits and symbols to a word in few ways."""
+    letters = re.sub(r"[\W\d_]", "", password.lower())
+    if repeated := re.fullmatch(r"(.+?)\1+", letters):
+        letters = repeated[1]
+    return (
+        len(set(password)) < 5
+        or letters in COMMON_PASSWORDS
+        or letters == re.sub(r"[\W\d_]", "", username.lower())
+        # Also without any letters.
+        or any(letters in row for row in KEYBOARD)
+    )
 
 
 def _replace_password(db: Connection, account_id: int, password_hash: str) -> str:

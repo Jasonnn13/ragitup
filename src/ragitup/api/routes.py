@@ -276,6 +276,11 @@ def create_api(state: State) -> FastAPI:
     async def not_accepted(request: Request, exc: FormError) -> Response:
         return JSONResponse(_error(400, str(exc)), 400)
 
+    @api.exception_handler(assistants.TooBusy)
+    async def too_busy(request: Request, exc: FormError) -> Response:
+        # Many programs try again by themselves after this status.
+        return JSONResponse(_error(429, str(exc)), 429)
+
     async def unavailable(request: Request, exc: Exception) -> Response:
         # Not the provider's own words, which could repeat the question.
         logger.warning("A request to the API failed: %s", exc.args[0] if exc.args else exc)

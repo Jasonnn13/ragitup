@@ -1,9 +1,16 @@
+from threading import BoundedSemaphore
+
 import httpx
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from ragitup.assistants import service
 from tests.conftest import Outside, openrouter
+from tests.test_api import QUESTION, Program, program
 from tests.test_assistants import chat
+
+__all__ = ["program"]
 
 
 def test_answer_holds_one_connection(assistant: TestClient, outside: Outside) -> None:
@@ -21,3 +28,19 @@ def test_answer_holds_one_connection(assistant: TestClient, outside: Outside) ->
     outside.reply = reply
     chat(assistant, "How many vacation days?")
     assert held == [1]
+
+
+def test_too_many_questions_are_refused_at_once(
+    assistant: TestClient, program: Program, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(service, "_places", BoundedSemaphore(1))
+    for _ in range(2):  # Each one makes room for the next, also after a problem.
+        assert "html" in chat(assistant, "How many vacation days?")[-1]
+        assert "error" in chat(assistant, " ")[-1]
+    with service._place():
+        assert "Many questions" in chat(assistant, "How many vacation days?")[-1]["error"]
+        for stream in (False, True):
+            refused = program.ask(QUESTION, stream=stream)
+            assert refused.status_code == 429
+            assert "Many questions" in refused.json()["error"]["message"]
+    assert "html" in chat(assistant, "How many vacation days?")[-1]

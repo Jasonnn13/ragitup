@@ -32,7 +32,7 @@ async function askAll(article, models) {
 
 comparison?.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const button = comparison.querySelector("button");
+  const button = comparison.querySelector(".ask button"); // Long lists of models have buttons too.
   const question = comparison.question.value;
   if (!question.trim() || button.disabled) return;
   const models = [...comparison.elements.model].filter((select) => select.value);

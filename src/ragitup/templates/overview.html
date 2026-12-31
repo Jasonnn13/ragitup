@@ -43,6 +43,7 @@
     <p><a class="button quiet" href="/assistants/new">Create an assistant</a></p>
   </section>
   {% else %}
+  <h2 class="hidden">Steps</h2>
   <ol class="steps">
     {% for done, url, label in steps %}
     <li {% if done %}class="done"{% endif %}><h3>{% if url == "/models" and not admin %}{{ label }}{% else %}<a href="{{ url }}">{{ label }}</a>{% endif %}</h3> <span class="{{ "good" if done else "soft" }}">{{ "Done" if done else "To do" if admin or url != "/models" else "For an admin" }}</span></li>

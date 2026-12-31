@@ -5,6 +5,7 @@
 <div id="files" class="list" {% if working %}hx-get="{{ at(root ~ ("/files" if base else "/list"), page) }}" hx-trigger="load delay:2s" hx-swap="outerHTML"{% endif %}>
   {% if wanted.narrows %}<p class="soft">{{ "{:,}".format(total) }} {{ "file" if total == 1 else "files" }} found. <a href="{{ root }}">Show all</a></p>{% endif %}
   {% if documents %}
+  <h2 class="hidden">Files</h2>
   <ul class="entries">
     {% for document in documents %}
     <li>

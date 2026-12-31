@@ -6,6 +6,7 @@
 <div class="with-margin">
   <div>
     {% if assistants %}
+    <h2 class="hidden">Your assistants</h2>
     <ul class="entries">
       {% for assistant in assistants %}{% include "assistant_entry.html" %}{% endfor %}
     </ul>

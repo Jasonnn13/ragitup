@@ -444,6 +444,7 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 - [x] The headings of every page have an order that a screen reader can follow, and a test keeps it so
 - [x] PDFs that bring no fonts keep their headings and captions in Docker too ([problem 0010](problems/0010-pdfs-without-fonts-in-the-image.md))
 - [x] An answer can be stopped while it is written. The question returns to the field, nothing is saved, and the answer model stops
+- [x] Many questions at once no longer hold up the dashboard ([problem 0011](problems/0011-many-questions-stopped-the-dashboard.md))
 
 **Exit criteria**
 

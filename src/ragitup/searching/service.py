@@ -4,6 +4,7 @@ import re
 
 from ragitup.assistants import prompts
 from ragitup.assistants.answering import answer_model
+from ragitup.assistants.places import place
 from ragitup.db import Connection, Row
 from ragitup.providers.models import Models
 from ragitup.sharing import VISIBLE
@@ -56,4 +57,5 @@ def related(db: Connection, models: Models, question: str) -> list[str]:
 
 def _ask(db: Connection, models: Models, system: str, question: str) -> str:
     messages = prompts.answer_messages(system, [], question)
-    return "".join(models.chat(answer_model(db), messages, {"temperature": 0.1}))
+    with place():
+        return "".join(models.chat(answer_model(db), messages, {"temperature": 0.1}))

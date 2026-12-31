@@ -8,6 +8,7 @@ from ragitup.assistants.answering import Answer, Web, answer, parse_variables
 from ragitup.assistants.attachments import AttachedFile, Upload, check_length, read_files
 from ragitup.assistants.excerpts import are_long, with_vectors
 from ragitup.assistants.looking import look_at, picture_model
+from ragitup.assistants.places import in_a_place
 from ragitup.assistants.thorough import Searching
 from ragitup.db import Connection, Row
 from ragitup.forms import (
@@ -197,6 +198,7 @@ def valid_question(question: str) -> str:
     return question
 
 
+@in_a_place
 def ask(
     db: Connection,
     tools: Tools,

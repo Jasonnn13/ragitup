@@ -17,6 +17,7 @@ from ragitup.api import service
 from ragitup.api.service import ChatRequest
 from ragitup.assistants import service as assistants
 from ragitup.assistants import store as conversations
+from ragitup.assistants.places import TooBusy
 from ragitup.assistants.service import MAX_QUESTION
 from ragitup.assistants.thorough import Searching
 from ragitup.db import Connection, Row, generation
@@ -275,6 +276,11 @@ def create_api(state: State) -> FastAPI:
     @api.exception_handler(FormError)
     async def not_accepted(request: Request, exc: FormError) -> Response:
         return JSONResponse(_error(400, str(exc)), 400)
+
+    @api.exception_handler(TooBusy)
+    async def too_busy(request: Request, exc: FormError) -> Response:
+        # Many programs try again by themselves after this status.
+        return JSONResponse(_error(429, str(exc)), 429)
 
     async def unavailable(request: Request, exc: Exception) -> Response:
         # Not the provider's own words, which could repeat the question.

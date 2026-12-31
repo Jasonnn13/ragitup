@@ -10,6 +10,7 @@ from threading import Event, Thread
 
 from ragitup.assistants import store
 from ragitup.assistants.answering import Answer, Found, find_passages, write_answer
+from ragitup.assistants.places import in_a_place
 from ragitup.assistants.service import valid_question
 from ragitup.db import Connection, Row
 from ragitup.forms import FormError
@@ -39,6 +40,7 @@ class Compared:
 Report = tuple[int, str | Compared]
 
 
+@in_a_place
 def compare(
     db: Connection, tools: Tools, assistant: Row, question: str, chosen: Sequence[str]
 ) -> Iterator[Report]:

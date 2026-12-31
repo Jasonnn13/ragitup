@@ -35,7 +35,7 @@
     <p>It is only a label. Visitors can change it, so do not rely on it to decide what someone may see.</p>
   </details>
   {% if not publication.allowed_sites %}<p class="message">The button does not appear yet. Add your website under “Allowed websites” first.</p>{% endif %}
-  {% if only_here %}<p class="soft">These addresses contain “{{ request.url.hostname }}”, so they work only on this computer. The README explains how to open RagItUp to your network.</p>{% endif %}
+  {% if only_here %}<p class="soft">These addresses contain “{{ request.url.hostname }}”, so they work only on this computer. The guide explains how to <a href="https://github.com/Jasonnn13/ragitup/blob/main/docs/guide.md#open-it-to-your-network" target="_blank" rel="noreferrer">open RagItUp to your network</a>.</p>{% endif %}
 </section>
 {% endif %}
 </div>

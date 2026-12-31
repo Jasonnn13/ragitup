@@ -149,7 +149,7 @@ def config(tmp_path: Path, database_url: str) -> Iterator[Config]:
         files_url=STORAGE,
         files_password="ragitup",
         files_prefix=f"test-{uuid.uuid4().hex[:12]}/",
-        allowed_hosts=("testserver",),
+        allowed_hosts=("testserver", "localhost"),
     )
     yield config
     for key in saved_files(config):

@@ -1,6 +1,7 @@
 import json
 import re
 import time
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -61,6 +62,15 @@ def test_assistant_is_not_published_by_default(assistant: TestClient) -> None:
     page = assistant.get("/assistants/1/publish").text
     assert "Not published" in page
     assert "/embed/" not in page
+
+
+def test_page_on_this_computer_links_to_the_steps_for_a_network(published: TestClient) -> None:
+    page = published.get("/assistants/1/publish", headers={"host": "localhost"}).text
+    assert "only on this computer" in page
+    link = re.search(r"/ragitup/blob/main/docs/guide\.md#([\w-]+)", page)
+    assert link
+    guide = Path("docs/guide.md").read_text(encoding="utf-8")
+    assert f"\n## {link[1].replace('-', ' ')}\n" in guide.lower()
 
 
 def test_visitor_without_sign_in_can_ask(published: TestClient) -> None:

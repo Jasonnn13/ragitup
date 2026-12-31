@@ -2,13 +2,13 @@
   font-family: "Inter";
   src: url("fonts/inter.woff2") format("woff2");
   font-weight: 100 900;
-  font-display: swap;
+  font-display: optional;
 }
 @font-face {
   font-family: "Source Serif 4";
   src: url("fonts/source-serif-4.woff2") format("woff2");
   font-weight: 200 900;
-  font-display: swap;
+  font-display: optional;
 }
 
 /* Serif is for names, answers and text from documents. Everything the app itself says is sans-serif. */
@@ -36,6 +36,9 @@
 :root[data-theme="dark"] { color-scheme: dark; }
 
 * { box-sizing: border-box; }
+
+/* The width stays the same from a short page to a long one. The embedded chat scrolls inside. */
+html:not(:has(.public)) { overflow-y: scroll; }
 
 body {
   margin: 0;
@@ -76,11 +79,13 @@ header + main > .band { margin-top: -1px; }
 .bar nav a:hover { background: color-mix(in srgb, var(--page) 55%, transparent); }
 .bar nav [aria-current] { background: var(--page); font-weight: 600; }
 .bar form { display: flex; align-items: center; gap: 1rem; margin-left: auto; }
+.bar form [aria-current] { color: var(--ink); font-weight: 600; }
 .bar form a { max-width: 12rem; overflow: hidden; color: var(--soft); text-overflow: ellipsis; white-space: nowrap; }
-.band .brand { margin: 0; color: var(--accent); font: 600 1.5rem/1.3 var(--serif); text-decoration: none; }
+.bar nav svg { display: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.band .brand { display: flex; align-items: center; gap: .55rem; margin: 0; color: var(--accent); font: 600 1.5rem/1.3 var(--serif); text-decoration: none; }
 .above { margin-block: .6rem -1rem; font-size: .92rem; }
 .title { display: flex; align-items: center; gap: 1.1rem; padding-block: 1.6rem; }
-.title > :last-child:not(h1) { margin-left: auto; }
+.title > :is(.button, .state):last-child { margin-left: auto; }
 .under { padding-bottom: 1.5rem; }
 .face {
   display: grid;
@@ -102,6 +107,14 @@ header + main > .band { margin-top: -1px; }
 .opening { padding-block: 1.4rem 2.6rem; }
 .opening h1 { max-width: 18ch; margin-bottom: 1.5rem; font-size: clamp(2.2rem, 5vw, 3.6rem); }
 .opening .ask { max-width: 46rem; }
+.opening { position: relative; }
+/* The folder stands on the lower edge of the band. */
+.folder { position: absolute; right: 2.5rem; bottom: 0; width: 17rem; }
+.folder .back { fill: #7f3a21; }
+.folder .front { fill: #ad4f2d; }
+.folder .paper { fill: var(--sheet); stroke: var(--line); }
+.folder .line { fill: none; stroke: var(--soft); stroke-width: 3; stroke-linecap: round; opacity: .55; }
+.folder .mark { fill: none; stroke: var(--tint); stroke-width: 14; stroke-linecap: round; }
 
 /* The work is on the left. The margin holds what explains it. */
 .page { padding-block: 2.5rem 4rem; }
@@ -139,6 +152,8 @@ input[type="color"] { height: 2.95rem; padding: .3rem; }
 /* Browsers let people drop files on this field, so it is made as large as a drop zone. */
 input[type="file"] { padding: 1.7rem 1.5rem; border: 2px dashed var(--field-line); border-radius: 14px; background: none; cursor: pointer; }
 input[type="file"]:hover { background: var(--sheet); }
+/* Files that are added at once need no "No file chosen". The button has its own color. */
+input[type="file"].at-once { color: transparent; }
 .check { display: flex; align-items: center; gap: .6rem; }
 .check input { flex: none; width: 1.1rem; height: 1.1rem; margin: 0; }
 fieldset { display: grid; gap: .3rem; margin: 0; padding: 0; border: 0; }
@@ -161,6 +176,11 @@ button, .button, ::file-selector-button {
 .band .button { color: var(--on-accent); }
 ::file-selector-button { margin-right: 1rem; border-color: var(--accent); background: none; color: var(--accent); }
 button:hover, .button:hover { filter: brightness(.92); }
+button:active, .button:active { transform: translateY(1px); }
+/* The page or a script says that the request is on its way. */
+button[aria-busy] { cursor: progress; opacity: .7; }
+button[aria-busy]::after { content: ""; display: inline-block; width: .8em; height: .8em; margin-left: .6em; border: 2px solid; border-right-color: transparent; border-radius: 50%; vertical-align: -.08em; animation: turn .8s linear infinite; }
+@keyframes turn { to { transform: rotate(1turn); } }
 button:disabled { opacity: .6; cursor: default; }
 button.quiet, .button.quiet { border-color: var(--accent); background: none; color: var(--accent); }
 button.danger { border-color: var(--problem); background: none; color: var(--problem); }
@@ -183,6 +203,8 @@ button.small, .button.small, .margin button { padding: .3rem .75rem; }
 .tags span { padding: .05rem .6rem; border: 1px solid var(--line); border-radius: 99px; font-size: .85rem; overflow-wrap: anywhere; }
 .new-label:not(:has([value="choice"]:checked)) .options { display: none; }
 .filter { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); align-items: end; gap: .9rem; margin-bottom: 1.5rem; }
+.find-files { margin-bottom: 1.5rem; }
+.find-files .filter { margin-bottom: 0; }
 .condition { display: flex; flex-wrap: wrap; gap: .4rem; }
 .condition > * { flex: 1 1 8rem; width: 8rem; }
 .filter input, .filter select { height: 2.95rem; }
@@ -195,6 +217,13 @@ button.small, .button.small, .margin button { padding: .3rem .75rem; }
 details { overflow-wrap: anywhere; }
 summary { width: fit-content; color: var(--accent); font-weight: 600; cursor: pointer; }
 details > :not(summary) { margin-top: 1rem; }
+/* The rest of a help text belongs to the field above it. */
+.more { max-width: 62ch; color: var(--soft); font-size: .9rem; }
+.more summary { font-weight: 400; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .18em; }
+.more > p { margin: .35rem 0 0; }
+.stack > .check + small { margin: -.95rem 0 0 1.7rem; }
+.stack > .more { margin-top: -.95rem; }
+.stack > .check + small + .more { margin-left: 1.7rem; }
 form + details, p + details, details + details, details + p { margin-top: 1rem; }
 
 /* A round mark and a word, for example "Ready". */
@@ -217,7 +246,45 @@ form + details, p + details, details + details, details + p { margin-top: 1rem; 
 .rows p { margin: 0; }
 .choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); column-gap: 3rem; margin-top: 1rem; }
 .choices li { align-items: start; }
+.search-list { max-width: 26rem; margin-bottom: 2rem; }
 .after-grid { margin-top: 1.5rem; }
+
+/* A pop-up is a sheet above the page. Its top stays in view. */
+.popup {
+  width: min(40rem, calc(100vw - 1.5rem));
+  max-height: min(46rem, calc(100dvh - 1.5rem));
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--page);
+  color: inherit;
+  box-shadow: 0 1.5rem 4rem rgb(0 0 0 / .3);
+  opacity: 0;
+  transform: translateY(.75rem);
+  transition: opacity .12s, transform .12s, display .12s allow-discrete, overlay .12s allow-discrete;
+}
+.popup[open] { opacity: 1; transform: none; transition-duration: .18s; }
+@starting-style { .popup[open] { opacity: 0; transform: translateY(.75rem); } }
+.popup::backdrop { background: rgb(0 0 0 / .45); }
+.popup-top { display: flex; position: sticky; z-index: 1; top: 0; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.1rem 1.5rem; background: var(--band); }
+.popup-top h2 { margin: 0; }
+.popup-top button { flex: none; border-color: var(--field-line); color: var(--ink); }
+.popup-body { padding: 1.5rem; }
+.popup .above { margin: 0 0 1rem; }
+.popup .stack { max-width: none; }
+.popup .with-margin { grid-template-columns: minmax(0, 1fr); }
+.popup .choices { grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); }
+.popup > p { padding: 0 1.5rem; }
+.found { padding-top: 1rem; }
+.found section + section { margin-top: 1.25rem; }
+.found h2 { margin: 0 0 .3rem; color: var(--soft); font: 600 .92rem/1.5 "Inter", system-ui, sans-serif; }
+.found ul { margin: 0; padding: 0; list-style: none; }
+.found button { width: 100%; padding: .55rem .75rem; border-color: transparent; background: none; color: inherit; font-weight: 400; text-align: left; overflow-wrap: anywhere; }
+.found button:hover { background: var(--sheet); filter: none; }
+.found [aria-current] { background: var(--tint); font-weight: 600; }
+.find { display: flex; gap: .5rem; }
+.find select { min-width: 0; }
+.find button { flex: none; }
 #runs .grid { margin-top: 2.25rem; }
 .run-model { max-width: 38rem; margin-bottom: 1.2rem; }
 .steps { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; counter-reset: step; }
@@ -313,6 +380,17 @@ form + details, p + details, details + details, details + p { margin-top: 1rem; 
 .compare h4 { margin: 0 0 .3rem; font-size: .92rem; }
 .compare .passage { margin: 0; }
 
+.place { border-top: 1px solid var(--line); scroll-margin-top: 1rem; }
+.place:last-child { border-bottom: 1px solid var(--line); }
+.place + .place { margin-top: 0; }
+.place > summary { display: flex; align-items: center; justify-content: space-between; gap: 1rem; width: auto; padding-block: 1.1rem; color: inherit; font-weight: 400; }
+.place > summary::-webkit-details-marker { display: none; }
+.place > summary h3::before { content: ""; display: inline-block; width: .5rem; height: .5rem; margin-right: .8rem; border: solid var(--accent); border-width: 0 2px 2px 0; vertical-align: .15em; transform: rotate(-45deg); }
+.place[open] > summary h3::before { transform: rotate(45deg); }
+.place > :not(summary) { margin: .5rem 0 2.5rem; }
+.place h4 { margin: 0 0 .75rem; font-size: 1.05rem; }
+.place .stack + h4 { margin-top: 1.8rem; }
+
 .with-preview { --margin: 25rem; }
 #preview { position: sticky; top: 1.5rem; width: 100%; height: 36rem; border: 1px solid var(--line); border-radius: 12px; }
 .preview { padding: 1.5rem; }
@@ -349,16 +427,28 @@ form + details, p + details, details + details, details + p { margin-top: 1rem; 
 
 .ask + fieldset, .margin > fieldset + details { margin-top: 1rem; }
 
+/* Narrower, the folder would cover the question. */
+@media (max-width: 72rem) {
+  .folder { display: none; }
+}
 @media (max-width: 58rem) {
   .with-margin, .with-preview, .exchange, .chat-form { grid-template-columns: minmax(0, 1fr); }
   .band > *, .page { padding-inline: 1.25rem; }
-  .bar { flex-wrap: wrap; }
-  .bar nav { order: 3; flex-basis: 100%; justify-content: space-between; gap: 0; margin-inline: -.6rem; }
-  .bar nav a { padding-inline: .6rem; font-size: .95rem; }
+  .bar { padding-block: .5rem; }
+  /* The menu is at the bottom, in reach of the thumb. */
+  .bar nav { position: fixed; z-index: 2; inset: auto 0 0; gap: 0; border-top: 1px solid var(--line); background: var(--band); padding: .3rem .4rem max(.3rem, env(safe-area-inset-bottom)); }
+  .bar nav a { display: grid; flex: 1; justify-items: center; gap: .1rem; min-width: 0; padding: .35rem .1rem; border-radius: 10px; font-size: .75rem; line-height: 1.3; }
+  .bar nav svg { display: block; width: 1.45rem; height: 1.45rem; }
+  :root:has(.bar nav) { scroll-padding-bottom: 5rem; }
+  body:has(.bar nav) { padding-bottom: 4.2rem; }
+  .title { padding-block: 1rem; }
+  .title h1 { font-size: 1.8rem; }
+  .title .face { width: 2.6rem; height: 2.6rem; font-size: 1.25rem; }
+  .page { padding-block: 1.75rem 3rem; }
   .tabs { gap: 0; }
   .tabs a { padding-inline: .42rem; font-size: .88rem; }
   .title { flex-wrap: wrap; }
-  .title > :last-child:not(h1) { margin-left: 0; }
+  .title > :is(.button, .state):last-child { margin-left: 0; }
   .title h1 { flex: 1; min-width: 60%; }
   .source .start { display: none; }
   .entries > li { flex-wrap: wrap; }
@@ -368,9 +458,18 @@ form + details, p + details, details + details, details + p { margin-top: 1rem; 
   .grid tr > :nth-last-child(n + 4):not(:first-child) { display: none; }
   .grid tbody th { padding-right: .75rem; }
 }
+/* Fingers need more room than a mouse. */
+@media (max-width: 58rem), (pointer: coarse) {
+  button, .button, button.small, .button.small, .margin button, input:not([type="checkbox"], [type="radio"]), select, .tabs a, .pills a { min-height: 2.75rem; }
+  .button, .tabs a, .pills a { display: inline-flex; align-items: center; }
+  .rating button { min-width: 2.75rem; }
+  .check { min-height: 2.75rem; }
+  summary { padding-block: .7rem; }
+  .stack > .more { margin-top: -1.2rem; }
+  .find-files { margin-block: -1.5rem .5rem; }
+  .bar form a { padding-block: .6rem; }
+}
 @media (max-width: 34rem) {
-  .bar nav { margin-inline: -.35rem; overflow-x: auto; scrollbar-width: none; }
-  .bar nav a { padding-inline: .35rem; font-size: .9rem; }
   .opening .ask { flex-wrap: wrap; }
   .opening .ask select { flex-basis: 100%; max-width: none; border-right: 0; border-bottom: 1px solid var(--line); }
   .opening .ask input { flex: 1; }
@@ -380,5 +479,5 @@ form + details, p + details, details + details, details + p { margin-top: 1rem; 
   .ask:has(.attach ~ .attach ~ .attach) button { margin-left: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; }
+  * { animation-duration: 0s !important; transition: none !important; }
 }

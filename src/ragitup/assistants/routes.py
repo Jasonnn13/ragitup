@@ -104,10 +104,10 @@ Rating = Annotated[Literal["-1", "0", "1"], Form()]
 
 @router.get("")
 def show_assistants(request: Request, db: Db, account: SignedIn) -> Response:
-    bases = list_knowledge_bases(db, account["id"])
     context = {
         "assistants": store.list_assistants(db, account["id"]),
-        "ready": "llm" in get_default_models(db) and bool(bases),
+        "models_chosen": "llm" in get_default_models(db),
+        "bases": list_knowledge_bases(db, account["id"]),
     }
     return templates.TemplateResponse(request, "assistants.html", context)
 

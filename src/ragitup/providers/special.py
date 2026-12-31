@@ -4,7 +4,14 @@ import re
 from collections.abc import Iterator
 from typing import Any, ClassVar
 
-from ragitup.providers.client import Client, Messages, Model, ProviderError, Tokens
+from ragitup.providers.client import (
+    Client,
+    KeyRejected,
+    Messages,
+    Model,
+    ProviderError,
+    Tokens,
+)
 
 _NOT_FOR_CHAT = re.compile(
     "live|omni|banana|lyria|genie|robotics|antigravity|deep-research|computer-use|decision|^aqa$"
@@ -115,6 +122,57 @@ class Local(Client):
 
     batch = 16
     patience = 300
+
+
+class Other(Client):
+    """A provider whose limits we do not know. Qwen takes the fewest texts at once, which is 10."""
+
+    batch = 10
+
+
+class OpenList(Other):
+    """A provider that lists its models without a key, so the list does not prove the key."""
+
+    def check(self) -> None:
+        models = self.list_models()["llm"]
+        question = [{"role": "user", "content": "OK"}]
+        body = {"model": models[0].id if models else "", "messages": question, "max_tokens": 1}
+        try:
+            self._post("/chat/completions", body)
+        except KeyRejected:
+            raise
+        except ProviderError:
+            # Any other problem is about this one model, which nobody has chosen yet.
+            return
+
+
+class Nvidia(OpenList):
+    def _embed_options(self, input_type: str) -> dict[str, str]:
+        return {"input_type": "query" if input_type == "query" else "passage"}
+
+
+class Perplexity(OpenList):
+    """Its list names models of other companies, which this interface does not offer."""
+
+    def list_models(self) -> dict[str, list[Model]]:
+        names = ["sonar", "sonar-pro", "sonar-reasoning-pro", "sonar-deep-research"]
+        return {"llm": [Model(name, name) for name in names], "embedding": [], "rerank": []}
+
+
+class EmpirioLabs(Other):
+    def _url(self, path: str) -> str:
+        return self._base_url + ("/reranks" if path == "/rerank" else path)
+
+
+class Qwen(Other):
+    def _url(self, path: str) -> str:
+        own = {"/rerank": "/compatible-api/v1/reranks"}
+        return self._base_url + own.get(path, "/compatible-mode/v1" + path)
+
+
+class HuaweiCloud(Other):
+    def _url(self, path: str) -> str:
+        return self._base_url + ("/v1" if path in {"/embeddings", "/rerank"} else "/v2") + path
 
 
 class Cohere(Client):

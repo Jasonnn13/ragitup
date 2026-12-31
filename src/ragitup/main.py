@@ -7,7 +7,7 @@ import httpx
 import psycopg
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import PlainTextResponse, RedirectResponse, Response
+from fastapi.responses import RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from qdrant_client import QdrantClient
 
@@ -19,6 +19,7 @@ from ragitup.api import pages as api_pages
 from ragitup.api.routes import create_api
 from ragitup.assistants import routes as assistants
 from ragitup.assistants.cleaner import Cleaner
+from ragitup.audit import record_request, show_log
 from ragitup.backup import routes as backup
 from ragitup.backup.service import save_before_update
 from ragitup.config import Config
@@ -46,14 +47,7 @@ from ragitup.testing import routes as testing
 from ragitup.testing.tester import Tester
 from ragitup.tracing import routes as tracing
 from ragitup.tracing.tracer import Tracer
-from ragitup.web import (
-    PACKAGE,
-    SECURITY_HEADERS,
-    RedirectTo,
-    body_problem,
-    is_cross_site,
-    templates,
-)
+from ragitup.web import PACKAGE, RedirectTo, protected, refusal, templates
 from ragitup.websearch import routes as websearch
 
 logger = logging.getLogger(__name__)
@@ -66,7 +60,9 @@ def create_app(
     chat_apps: Mapping[str, ChatApp] = CHAT_APPS,
 ) -> FastAPI:
     """Build the app. Tests pass stand-ins for other services, and their own index."""
-    config = config or Config.from_env()
+    if config is None:
+        config = Config.from_env()
+        show_log()
     index = index or Index(
         QdrantClient(url=config.qdrant_url, timeout=30, check_compatibility=False)
     )
@@ -168,21 +164,19 @@ def create_app(
         logger.error("The database could not be used", exc_info=exc)
         return templates.TemplateResponse(request, "unavailable.html", status_code=503)
 
+    @app.exception_handler(Exception)
+    async def unexpected(request: Request, exc: Exception) -> Response:
+        # The server logs it after this. The middleware below does not see this response.
+        page = templates.TemplateResponse(request, "unexpected.html", status_code=500)
+        return protected(request, page)
+
     @app.middleware("http")
     async def protect(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        if is_cross_site(request):
-            return PlainTextResponse("This request came from another website.", status_code=403)
-        if problem := body_problem(request):
-            status, message = problem
-            return PlainTextResponse(message, status_code=status)
-        response = await call_next(request)
-        for name, value in SECURITY_HEADERS.items():
-            response.headers.setdefault(name, value)
-        # Browsers ask whether a page or style changed, so an update never mixes old and new.
-        response.headers["Cache-Control"] = "no-cache"
-        return response
+        response = refusal(request) or await call_next(request)
+        record_request(request, response.status_code)
+        return protected(request, response)
 
     # Without this, another website could point its own domain at this app (DNS rebinding).
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(config.allowed_hosts))

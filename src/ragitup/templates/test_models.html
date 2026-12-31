@@ -1,7 +1,7 @@
 {% from "model_options.html" import model_options %}
 {# The page itself shows this without the models, which are loaded afterwards. #}
 <label>Answer model
-  <select name="llm" autocomplete="off" aria-describedby="llm-help">
+  <select name="llm" data-models autocomplete="off" aria-describedby="llm-help">
     <option value="">As the assistant{% if used %}: {{ used }}{% endif %}</option>
     {% if models %}{{ model_options(models, "", "") }}{% endif %}
   </select>

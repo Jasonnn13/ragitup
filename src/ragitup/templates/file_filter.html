@@ -1,4 +1,6 @@
 {% if documents or wanted.narrows %}
+<details class="find-files" {% if wanted.query or total > 10 %}open{% endif %}>
+<summary>Find files</summary>
 <form method="get" class="filter" role="search" aria-label="Files">
   <label>Name
     <input type="search" name="q" value="{{ wanted.q }}" maxlength="255">
@@ -42,4 +44,5 @@
   </label>
   <button class="quiet">Show</button>
 </form>
+</details>
 {% endif %}

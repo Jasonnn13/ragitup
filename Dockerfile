@@ -35,4 +35,4 @@ ENV RAGITUP_DATA_DIR=/data PATH=/app/.venv/bin:$PATH
 
 EXPOSE 8000
 # One worker only: see docs/decisions/0008-single-app-process.md
-CMD ["uvicorn", "--factory", "ragitup.main:create_app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "--factory", "ragitup.main:create_app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header"]

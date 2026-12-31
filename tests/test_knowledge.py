@@ -59,8 +59,11 @@ RULES = b"Refunds are paid within 14 days.\nThe office opens at nine."
 
 def test_knowledge_base_needs_default_models(connected: TestClient) -> None:
     assert "choose the default models" in connected.get("/knowledge").text
+    assert connected.get("/knowledge/new").headers["location"] == "/knowledge"
     assert connected.post("/knowledge", data={"name": "Handbook"}).status_code == 400
     connected.post("/models/defaults", data=DEFAULTS)
+    assert "/knowledge/new" in connected.get("/knowledge").text
+    assert 'name="name"' in connected.get("/knowledge/new").text
     assert connected.post("/knowledge", data={"name": "Handbook"}).status_code == 303
 
 

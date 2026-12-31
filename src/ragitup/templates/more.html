@@ -1,0 +1,7 @@
+{# The rest of a help text. The sentence that people need to decide stays in view. #}
+{% macro more(about) %}
+<details class="more">
+  <summary>More<span class="hidden"> about {{ about }}</span></summary>
+  <p>{{ caller() }}</p>
+</details>
+{% endmacro %}

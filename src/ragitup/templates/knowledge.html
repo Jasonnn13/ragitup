@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "face.html" import face %}
 {% block title %}Knowledge{% endblock %}
+{% block beside %}{% if ready %}<a class="button" href="/knowledge/new">Create a knowledge base</a>{% endif %}{% endblock %}
 {% block below %}{% set tab = "Knowledge bases" %}{% include "knowledge_tabs.html" %}{% endblock %}
 {% block content %}
 <div class="with-margin">
@@ -24,26 +25,13 @@
       {% endfor %}
     </ul>
     {% endif %}
-    <section>
-      <h2>New knowledge base</h2>
-      {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
-      {% if ready %}
-      <form method="post" action="/knowledge" class="stack">
-        <label>Name
-          <input name="name" value="{{ form.name }}" maxlength="100" placeholder="Employee handbook" required>
-        </label>
-        {% include "parser_field.html" %}
-        {% include "sharing_field.html" %}
-        <button>Create knowledge base</button>
-      </form>
-      {% else %}
-      {% if request.state.account.is_admin %}
-      <p>First <a href="/models">connect a model provider and choose the default models</a>.</p>
-      {% else %}
-      <p>An admin has to connect a model provider and choose the default models first.</p>
-      {% endif %}
-      {% endif %}
-    </section>
+    {% if not ready %}
+    <p class="message">{% if request.state.account.is_admin %}First <a href="/models">connect a model provider and choose the default models</a>.{% else %}First an admin has to connect a model provider and choose the default models.{% endif %}</p>
+    {% elif not bases %}
+    <h2>No knowledge bases yet</h2>
+    <p>Give the first one a name, then add your files to it.</p>
+    <p><a class="button quiet" href="/knowledge/new">Create the first knowledge base</a></p>
+    {% endif %}
   </div>
   <aside class="margin">
     <p>A knowledge base is a set of files on one subject. Assistants answer from the knowledge bases you give them.</p>

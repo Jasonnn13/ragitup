@@ -1,12 +1,14 @@
 {% extends "base_page.html" %}
 {% from "model_options.html" import model_options %}
+{% from "more.html" import more %}
+{% block head %}<script src="/static/pick.js" defer></script>{% endblock %}
 {% set tab = "Settings" %}
 {% block content %}
 <div class="with-margin">
 <div>
 {% if saved %}<p class="message good" role="status">Settings saved. They apply to files you add from now on.</p>{% endif %}
 {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
-<form method="post" class="stack">
+<form method="post" class="stack" data-guard>
   <label>Name
     <input name="name" value="{{ form.name }}" maxlength="100" required>
   </label>
@@ -25,10 +27,9 @@
     </select>
     <small id="reader-help">Thorough recognizes headings, columns and tables. It takes a few seconds for each page and about 3 GB of memory. Fast reads only the text.</small>
   </label>
-  <div>
-    <label class="check"><input type="checkbox" name="read_scans" aria-describedby="scans-help" {% if form.read_scans %}checked{% endif %}> Read scanned pages of PDFs</label>
-    <small id="scans-help">Recognizes the text in pages that are only pictures, on this machine. Takes about 10 seconds for each of these pages and about 3 GB of memory. Photos and screenshots are always read this way.</small>
-  </div>
+  <label class="check"><input type="checkbox" name="read_scans" aria-describedby="scans-help" {% if form.read_scans %}checked{% endif %}> Read scanned pages of PDFs</label>
+  <small id="scans-help">Recognizes the text in pages that are only pictures. Takes about 10 seconds for each of these pages.</small>
+  {% call more("scanned pages") %}This happens on this machine and takes about 3 GB of memory. Photos and screenshots are always read this way.{% endcall %}
   <label class="check"><input type="checkbox" name="skip_page_edges" {% if form.skip_page_edges %}checked{% endif %}> Leave out repeated headers, footers and page numbers of PDFs</label>
   <label class="check"><input type="checkbox" name="skip_contents" {% if form.skip_contents %}checked{% endif %}> Leave out tables of contents</label>
   <details>
@@ -65,8 +66,9 @@
       <label class="check"><input type="checkbox" name="combine_sections" {% if form.combine_sections %}checked{% endif %}> Join short neighboring sections into one passage</label>
       <label>Small passages
         <input name="part_size" type="number" min="0" max="1024" value="{{ form.part_size }}" aria-describedby="part-help" required>
-        <small id="part-help">In tokens. Also searches parts of this size, such as 100, and gives the answer model the whole passage around them. Finds details in long passages, and roughly doubles the text sent to the search model. 0 turns it off.</small>
+        <small id="part-help">In tokens, such as 100. Helps to find details in long passages. 0 turns it off.</small>
       </label>
+      {% call more("small passages") %}Parts of this size are searched too, and the answer model gets the whole passage around them. This roughly doubles the text sent to the search model.{% endcall %}
       <label>File name weight (%)
         <input name="name_weight" type="number" min="0" max="50" value="{{ form.name_weight }}" aria-describedby="name-help" required>
         <small id="name-help">How much the name of a file counts when its passages are searched. Use 0 if the names say nothing, such as scan0012.</small>
@@ -76,7 +78,7 @@
         <small id="priority-help">For assistants with several knowledge bases. Puts good passages from here further ahead. Applies at once, also to files you already added.</small>
       </label>
       <h2>Written by the answer model</h2>
-      <p class="soft">Helps to find passages that use other words than people do. The answer model gets one request for each passage, for all three together. This knowledge base has {{ "{:,}".format(chunks) }} {{ "passage" if chunks == 1 else "passages" }} now.{% if free_model %} Free models often allow only a small number of requests a day, for example 50 at OpenRouter.{% endif %}</p>
+      <p class="soft">Helps when files use other words than people do. The answer model gets one request for each passage, and there {{ "is" if chunks == 1 else "are" }} {{ "{:,}".format(chunks) }} now.{% if free_model %} Free models often allow only a small number of requests a day, for example 50 at OpenRouter.{% endif %}</p>
       <label>Keywords for each passage
         <input name="write_keywords" type="number" min="0" max="20" value="{{ form.write_keywords }}" aria-describedby="write-keywords-help" required>
         <small id="write-keywords-help">Such as 5. Also other words for the same thing. 0 turns it off.</small>
@@ -90,8 +92,9 @@
       <p class="soft">Helps to find pictures, diagrams and scans by what they show. {% if picture_model %}{{ picture_model }} gets one request for each picture.{% else %}<strong>An admin has to choose a picture model on the Models page first.</strong>{% endif %}</p>
       <label>Pictures for each file
         <input name="picture_limit" type="number" min="0" max="200" value="{{ form.picture_limit }}" aria-describedby="picture-limit-help" required>
-        <small id="picture-limit-help">Such as 20. The first ones of PDF, Word and PowerPoint files, and picture files as a whole. In PDFs, only the thorough reader finds pictures beside text. Charts and shapes drawn in Word or PowerPoint are found if you save the file as a PDF. 0 turns it off.</small>
+        <small id="picture-limit-help">Such as 20 for the first 20. 0 turns it off.</small>
       </label>
+      {% call more("pictures") %}This is for PDF, Word and PowerPoint files, and for picture files as a whole. In PDFs, only the thorough reader finds pictures beside text. Charts and shapes drawn in Word or PowerPoint are found if you save the file as a PDF.{% endcall %}
       <label>Instructions for pictures
         <textarea name="picture_prompt" rows="3" maxlength="5000" placeholder="These are wiring diagrams. Name each cable and what it connects." aria-describedby="picture-prompt-help">{{ form.picture_prompt }}</textarea>
         <small id="picture-prompt-help">Optional. What matters in your pictures.</small>
@@ -114,7 +117,7 @@
   <p>It finds passages by meaning. You can change it until this knowledge base has its first passages. Files you already added are then processed again.</p>
   <form method="post" action="/knowledge/{{ base.id }}/model" class="stack">
     <label>Model
-      <select name="model" required>{{ model_options(models, base.embedding_model, search_model) }}</select>
+      <select name="model" required data-models>{{ model_options(models, base.embedding_model, search_model) }}</select>
     </label>
     <button class="quiet">Change search model</button>
   </form>

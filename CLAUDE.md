@@ -89,7 +89,9 @@ Documentation describes the current state of the project. A task is not finished
 
 | File                             | Contents                              | Update when                              |
 | -------------------------------- | ------------------------------------- | ---------------------------------------- |
-| `README.md`                    | What the project is, setup, commands  | Setup or commands change                 |
+| `README.md`                    | What the project is, how to start it  | The purpose or first start changes       |
+| `docs/guide.md`                | How to use, run and update the app    | Something changes for its users          |
+| `docs/development.md`          | Commands to run and test the code     | Development setup or commands change     |
 | `docs/roadmap.md`              | Phases, tasks, status                 | A task starts, finishes or changes scope |
 | `docs/architecture.md`         | Structure, data flow, main components | The structure changes                    |
 | `docs/decisions/NNNN-title.md` | One decision per file                 | A decision is made                       |

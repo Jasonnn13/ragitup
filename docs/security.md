@@ -1,0 +1,26 @@
+# Security
+
+How RagItUp handles each category of the [OWASP Top 10 of 2025](https://top10.owasp.org/2025), the list of the most common security problems of web applications. The rules themselves are in the [architecture](architecture.md#security). Tests are named so that a change that breaks a rule fails. Those without a file are in [`tests/test_security.py`](../tests/test_security.py).
+
+| Category | What the app does | Checked by |
+| --- | --- | --- |
+| **A01** Broken access control | Every dashboard address needs an account, and admin pages an admin. Private content of others answers as if it did not exist. Requests from other websites are refused. The app does not open addresses in the private network for a data source. | `test_every_private_page_redirects_a_signed_out_visitor`, `test_builder_cannot_use_what_is_for_admins`, `test_changes_requested_by_another_website_are_refused` in `test_accounts.py`; `test_sharing.py`; `test_private_addresses_are_refused_unless_allowed` in `test_sources.py` |
+| **A02** Security misconfiguration | Only the same machine can open the app by default, and the other services have no open port. The app runs without rights of the system. Browsers get rules against foreign scripts and frames. There is no debug mode, and no list of the API's addresses. | `test_unknown_host_names_are_refused` in `test_accounts.py`; `test_pages_stay_out_of_the_cache_of_the_browser`; the container was checked by hand |
+| **A03** Software supply chain failures | All packages are locked with their hashes. GitHub looks for known vulnerabilities at every push and every Monday. Its steps are pinned to a commit. The published image lists its packages. | [`audit.yml`](../.github/workflows/audit.yml); `test_every_step_of_github_is_pinned` |
+| **A04** Cryptographic failures | Passwords are hashed with Argon2, and tokens and API keys of RagItUp are kept as a hash. Keys of other services are encrypted. Behind an HTTPS proxy, the cookie is only sent encrypted. | `test_password_and_session_token_are_not_stored_as_plain_text` in `test_accounts.py`; `test_saved_key_never_appears_as_plain_text` in `test_providers.py`; `test_cookie_is_only_sent_encrypted_when_the_app_is_reached_that_way` |
+| **A05** Injection | Values reach PostgreSQL only as parameters. Pages escape everything, and answers are shown as text. Browsers refuse scripts inside a page. Instructions in documents cannot change what the model may do. | `test_names_are_shown_as_text_and_never_run`; `test_assistants.py`; `test_special_marks_become_plain_text` in `test_slack.py` |
+| **A06** Insecure design | Limits on size, time and number for uploads, questions, answers at once and data sources. Choices and their risks are written down as [decisions](decisions). | `test_question_limit` in `test_publishing.py`; `test_many_questions.py`; `test_limit_is_kept_whatever_the_model_wants` in `test_thorough.py` |
+| **A07** Authentication failures | A pause after five wrong passwords, the same message for an unknown name and a wrong password, no default account, and no passwords that are easy to guess. Sessions end after 14 days, at sign-out and with a new password. | `test_repeated_failures_pause_sign_in`, `test_session_expires`, `test_link_works_once` in `test_accounts.py`; `test_passwords_that_are_easy_to_guess_are_refused` |
+| **A08** Software or data integrity failures | A changed backup cannot send saved keys elsewhere. Model files that contain code are refused. All scripts of the pages come from the app itself. | `test_changed_backup_cannot_send_a_key_elsewhere` in `test_backup.py`; `test_model_file_with_code_is_refused` in `test_layout.py` |
+| **A09** Security logging and alerting failures | The log has every sign-in, wrong password, refused request and change, with the account and the time, and never a secret ([0066](decisions/0066-security-events-in-the-log.md)). | `test_sign_ins_are_recorded`, `test_changes_and_refused_requests_are_recorded` |
+| **A10** Mishandling of exceptional conditions | An unexpected problem shows a page without details, and the log has them. Work that was interrupted starts again. A failed change to the database is undone as a whole. | `test_unexpected_problems_reveal_nothing`; `test_half_made_collection_is_finished` in `test_search.py`; `test_sync_that_lost_the_database_runs_again` in `test_sources.py`; `test_restore_waits_for_running_work` in `test_backup.py` |
+
+## What is left open
+
+These are known and accepted for an app in a private network:
+
+- **No second factor at sign-in, and no check against lists of leaked passwords.** The first is in the [backlog](roadmap.md#backlog). The second would send a part of each password's hash to another service.
+- **No alarm.** Someone has to read the log, or connect a tool that does. The [guide](guide.md#see-who-signed-in-and-what-was-refused) shows how.
+- **No encryption without a proxy.** The app itself speaks only HTTP. It does not tell browsers to insist on HTTPS (HSTS), because that would also apply to all other services with the same name. The proxy is the place for it.
+- **PostgreSQL and SeaweedFS have a known password, and Qdrant has none, unless `.env` sets others.** Only containers of the same Compose project can reach them.
+- **Published assistants need no sign-in** ([0014](decisions/0014-private-network-for-embedded-users.md)).

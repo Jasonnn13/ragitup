@@ -1,3 +1,4 @@
+import re
 from types import SimpleNamespace
 
 import httpx
@@ -28,6 +29,7 @@ def test_overview_leads_through_the_setup(builder: TestClient) -> None:
     page = builder.get("/").text
     assert "Four steps" in page
     assert page.count('class="done"') == 2
+    assert re.findall(r'aria-label="Start: ([^"]+)"', page) == ["Add files to a knowledge base"]
     assert 'id="ask-any"' not in page
 
 

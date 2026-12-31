@@ -226,7 +226,9 @@ def test_changed_secret_key_asks_for_the_api_key_again(
 
 def test_overview_shows_what_is_left_to_set_up(connected: TestClient) -> None:
     page = connected.get("/").text
-    assert (page.count("Done"), page.count("To do")) == (1, 3)
+    # The next step has a button instead.
+    assert (page.count("Done"), page.count("To do")) == (1, 2)
+    assert 'aria-label="Start: Choose the default models"' in page
     connected.post("/models/defaults", data=DEFAULTS)
     assert connected.get("/").text.count("Done") == 2
 
@@ -340,6 +342,13 @@ def test_unlisted_model_can_be_added_by_hand(connected: TestClient) -> None:
 def test_unknown_provider_is_not_found(admin: TestClient) -> None:
     assert admin.get("/models/new/acme").status_code == 404
     assert admin.post("/models/new/acme", data=CONNECTION).status_code == 404
+
+
+def test_all_providers_can_be_chosen_from_one_page(admin: TestClient) -> None:
+    page = admin.get("/models/new").text
+    for kind in PROVIDERS:
+        assert page.count(f'href="/models/new/{kind}" data-popup') == 1 + (kind == "compatible")
+    assert "Show all" in admin.get("/models").text
 
 
 @pytest.mark.parametrize("kind", PROVIDERS)

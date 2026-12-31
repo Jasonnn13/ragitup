@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Backup{% endblock %}
-{% block above %}<p class="above"><a href="/">Overview</a></p>{% endblock %}
+{% block below %}{% set tab = "Backup" %}{% include "account_tabs.html" %}{% endblock %}
 {% block content %}
 {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
 <div class="with-margin">
@@ -8,7 +8,7 @@
     <section>
       <h2>Save everything</h2>
       <p>One file with all settings, documents, passages, conversations and tests. It can take some minutes until the download starts.</p>
-      <form method="post" action="/backup/download"><button>Download backup</button></form>
+      <form method="post" action="/backup/download" data-download><button>Download backup</button></form>
     </section>
     <section>
       <h2>Restore a backup</h2>

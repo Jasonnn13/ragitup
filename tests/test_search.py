@@ -7,6 +7,7 @@ from collections.abc import Iterator
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from qdrant_client import QdrantClient
 
 from ragitup.config import Config
 from ragitup.db import Connection
@@ -269,3 +270,15 @@ def test_index_from_before_several_connections_is_still_found(index: Index) -> N
     index.add("acme/embed", 1, [Entry(str(uuid.uuid4()), 1, "Refunds", [1.0, 0.0])])
     assert index.find("1:acme/embed", [1], "refunds", [1.0, 0.0], 5)
     assert index.find("2:acme/embed", [1], "refunds", [1.0, 0.0], 5) == {}
+
+
+def test_half_made_collection_is_finished(index: Index, qdrant: QdrantClient) -> None:
+    """The app can be stopped between creating a collection and its keyword search."""
+    entry = Entry("5c56c793-69f3-4fbf-87e6-c4bf54c28c26", 1, "vacation days", [1.0, 0.0])
+    index.add("acme/embed", 1, [entry])
+    name = index._collection("acme/embed")
+    for field in ("text", "document_id"):
+        qdrant.delete_payload_index(name, field, wait=True)
+    index.add("acme/embed", 1, [entry])
+    assert {"text", "document_id"} <= qdrant.get_collection(name).payload_schema.keys()
+    assert index.find("acme/embed", [1], "vacation", [1.0, 0.0], 5)

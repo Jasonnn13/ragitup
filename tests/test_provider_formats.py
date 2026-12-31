@@ -305,3 +305,78 @@ def test_pictures_are_sent_in_the_format_of_the_provider(kind: str, part: dict[s
 
     list(client(kind, reply).look("m", "Describe it.", "Page 1", b"HI"))
     assert sent == [{"role": "user", "content": [part, {"type": "text", "text": "Page 1"}]}]
+
+
+def test_a_list_without_anything_around_it_is_read() -> None:
+    answer = [{"id": "acme/chat"}, {"id": "acme/embed"}]
+    listed = client("together", lambda r: httpx.Response(200, json=answer)).list_models()
+    assert [model.id for model in listed["llm"]] == ["acme/chat"]
+    assert [model.id for model in listed["embedding"]] == ["acme/embed"]
+
+
+@pytest.mark.parametrize("kind", ["novita", "nvidia", "perplexity"])
+def test_wrong_key_is_found_although_the_list_is_public(kind: str) -> None:
+    statuses = [401, 200, 400, 410, 429, 503]
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json={"data": [{"id": "acme/chat"}]})
+        assert body(request)["max_tokens"] == 1
+        return httpx.Response(statuses.pop(0), json={})
+
+    with pytest.raises(ProviderError, match="did not accept this API key"):
+        client(kind, reply).check()
+    # The model may be gone or busy, which says nothing about the key.
+    while statuses:
+        client(kind, reply).check()
+
+
+@pytest.mark.parametrize(
+    ("kind", "models", "chat", "embeddings", "rerank"),
+    [
+        (
+            "qwen",
+            "/compatible-mode/v1/models",
+            "/compatible-mode/v1/chat/completions",
+            "/compatible-mode/v1/embeddings",
+            "/compatible-api/v1/reranks",
+        ),
+        ("huaweicloud", "/v2/models", "/v2/chat/completions", "/v1/embeddings", "/v1/rerank"),
+        ("empiriolabs", "/v1/models", "/v1/chat/completions", "/v1/embeddings", "/v1/reranks"),
+        (
+            "zhipu",
+            "/api/paas/v4/models",
+            "/api/paas/v4/chat/completions",
+            "/api/paas/v4/embeddings",
+            "/api/paas/v4/rerank",
+        ),
+    ],
+)
+def test_addresses_of_providers_with_their_own_paths(
+    kind: str, models: str, chat: str, embeddings: str, rerank: str
+) -> None:
+    paths = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.path)
+        if request.url.path == chat:
+            return events(said("Hi"))
+        items = [{"index": 0, "embedding": [1.0], "relevance_score": 0.5, "id": "m"}]
+        return httpx.Response(200, json={"data": items})
+
+    provider = client(kind, reply)
+    provider.list_models()
+    list(provider.chat("m", QUESTION, {}))
+    provider.embed("m", ["a"], "query")
+    provider.rerank("m", "q", ["a"])
+    assert paths == [models, chat, embeddings, rerank]
+
+
+def test_catalog_is_complete_and_uses_https_outside() -> None:
+    labels = [provider.label.lower() for provider in PROVIDERS.values()]
+    assert len(set(labels)) == len(labels)
+    for kind, provider in PROVIDERS.items():
+        local = provider.base_url.startswith("http://host.docker.internal")
+        assert provider.base_url.startswith("https://") or local or kind == "compatible"
+        assert provider.needs_key is not (local or kind == "compatible")
+        assert provider.key_url.startswith("https://") or not provider.key_url

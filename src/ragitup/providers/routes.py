@@ -7,7 +7,7 @@ from ragitup.accounts.routes import require_admin
 from ragitup.db import Row
 from ragitup.forms import FormError
 from ragitup.providers import service, store
-from ragitup.providers.catalog import PROVIDERS
+from ragitup.providers.catalog import MORE, PROVIDERS, WELL_KNOWN
 from ragitup.providers.client import ProviderError
 from ragitup.providers.models import LABELS
 from ragitup.providers.service import ConnectionForm
@@ -45,6 +45,12 @@ Text = Annotated[str, Form()]
 @router.get("")
 def show_models(request: Request, db: Db, notice: str = "") -> Response:
     return _page(request, db, notice=NOTICES.get(notice))
+
+
+@router.get("/new")
+def show_providers(request: Request) -> Response:
+    context = {"well_known": WELL_KNOWN, "more": MORE}
+    return templates.TemplateResponse(request, "providers.html", context)
 
 
 @router.get("/new/{kind}")
@@ -170,6 +176,7 @@ def _page(request: Request, db: Db, **context: Any) -> Response:
     context |= {
         "connections": [(item, service.masked_key(item, state.vault)) for item in connections],
         "providers": PROVIDERS,
+        "well_known": WELL_KNOWN,
         "labels": LABELS,
         "langfuse": get_settings(db) is not None,
         "web_connected": get_key(db) is not None,

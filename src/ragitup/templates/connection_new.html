@@ -1,24 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Connect {{ provider.label }}{% endblock %}
-{% block above %}<p class="above"><a href="/models">Models</a></p>{% endblock %}
+{% block above %}<p class="above"><a href="/models/new" data-popup>All providers</a></p>{% endblock %}
 {% block content %}
-<div class="with-margin">
-  <div>
-    {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
-    <form method="post" class="stack">
-      {% include "connection_fields.html" %}
-      <button>Test and save</button>
-    </form>
-  </div>
-  <aside class="margin">
-    <p>{{ provider.offers }}.</p>
-    {% if provider.key_url %}
-    <h2>Get a key</h2>
-    <p>Create it at <a href="{{ provider.key_url }}" target="_blank" rel="noreferrer">{{ provider.key_url | replace("https://", "") }}</a>. The provider bills your own account.</p>
-    {% endif %}
-    {% if provider.note %}<p>{{ provider.note }}</p>{% endif %}
-    <h2>What is sent</h2>
-    <p>Questions and the text of your documents are sent there.</p>
-  </aside>
-</div>
+{% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="/models/new/{{ kind }}" class="stack">
+  {% include "connection_fields.html" %}
+  <p class="soft">{{ provider.offers }}. Questions and the text of your documents are sent {% if provider.needs_key %}to {{ provider.label }}, which bills your own account{% else %}to this address{% endif %}.</p>
+  <button>Test and save</button>
+</form>
 {% endblock %}

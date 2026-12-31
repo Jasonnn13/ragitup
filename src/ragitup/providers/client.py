@@ -46,6 +46,10 @@ class _NotAccepted(ProviderError):
     """The provider did not accept something in the request."""
 
 
+class KeyRejected(ProviderError):
+    """The provider did not accept the API key."""
+
+
 @dataclass(frozen=True)
 class Model:
     id: str
@@ -94,7 +98,9 @@ class Client:
         """
         answer = self._get("/models")
         try:
-            ids = sorted({self._model_id(item["id"]) for item in answer["data"]})
+            # Together AI sends the list without anything around it.
+            items = answer if isinstance(answer, list) else answer["data"]
+            ids = sorted({self._model_id(item["id"]) for item in items})
         except (KeyError, TypeError, AttributeError) as error:
             raise self._unreadable("a model list") from error
         found: dict[str, list[Model]] = {"llm": [], "embedding": [], "rerank": []}
@@ -268,7 +274,7 @@ class Client:
         # Only lists are read with GET. Gemini answers 400 there when the key is wrong.
         is_list = response.request.method == "GET"
         if status in {401, 403} or (status == 400 and is_list):
-            raise ProviderError(
+            raise KeyRejected(
                 f"{self._name} did not accept this API key. Copy it again from the provider."
             )
         if status == 402:

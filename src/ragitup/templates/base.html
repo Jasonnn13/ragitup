@@ -1,3 +1,10 @@
+{% set main_pages = [
+  ("/", "Overview", "M4 11 12 4l8 7v9h-5v-6H9v6H4z"),
+  ("/knowledge", "Knowledge", "M3 6h7l2 2h9v11H3z"),
+  ("/assistants", "Assistants", "M4 5h16v11h-8l-5 4v-4H4z"),
+  ("/search", "Search", "M17 11a6 6 0 1 1-12 0 6 6 0 0 1 12 0m-1 5 4 4"),
+  ("/models", "Models", "m12 3 9 5v8l-9 5-9-5V8zM3 8l9 5 9-5M12 13v8"),
+] %}
 <!doctype html>
 <html lang="en" {% block theme %}{% endblock %}>
 <head>
@@ -5,22 +12,25 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{% endblock %} | RagItUp</title>
   <link rel="icon" href="/static/icon.svg">
+  <link rel="preload" href="/static/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/source-serif-4.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/app.css">
   {% block head %}{% endblock %}
 </head>
 <body class="{% block layout %}{% endblock %}">
   {% block nav %}
+  <script src="/static/app.js" defer></script>
   <header class="band">
     <a class="skip" href="#content">Skip to the content</a>
     <div class="bar">
-      <a class="brand" href="/">RagItUp</a>
+      <a class="brand" href="/"><img src="/static/icon.svg" alt="" width="28" height="28">RagItUp</a>
       <nav aria-label="Main">
-        {% for url, label in [("/", "Overview"), ("/knowledge", "Knowledge"), ("/assistants", "Assistants"), ("/search", "Search")] + ([("/models", "Models")] if request.state.account.is_admin else []) %}
-        <a href="{{ url }}" {% if (section or request.url.path) == url or (url != "/" and request.url.path.startswith(url)) %}aria-current="page"{% endif %}>{{ label }}</a>
+        {% for url, label, icon in main_pages if url != "/models" or request.state.account.is_admin %}
+        <a href="{{ url }}" {% if (section or request.url.path) == url or (url != "/" and request.url.path.startswith(url)) %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ icon }}"/></svg>{{ label }}</a>
         {% endfor %}
       </nav>
       <form method="post" action="/logout">
-        <a href="/account">{{ request.state.account.username }}</a>
+        <a href="/account" {% if request.url.path.startswith(("/account", "/backup")) %}aria-current="true"{% endif %}>{{ request.state.account.username }}</a>
         <button>Sign out</button>
       </form>
     </div>

@@ -12,6 +12,19 @@ from qdrant_client import QdrantClient, models
 from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
 
 UPSERT_BATCH = 128
+# The fields that Qdrant searches or filters by.
+_FIELDS: dict[str, models.PayloadSchemaType | models.TextIndexParams] = {
+    "knowledge_base_id": models.PayloadSchemaType.INTEGER,
+    "document_id": models.PayloadSchemaType.INTEGER,
+    "text": models.TextIndexParams(
+        type=models.TextIndexType.TEXT,
+        stemmer=models.SnowballParams(
+            type=models.Snowball.SNOWBALL, language=models.SnowballLanguage.ENGLISH
+        ),
+        stopwords=models.Language.ENGLISH,
+        scoring=True,
+    ),
+}
 
 
 class IndexUnavailable(Exception):
@@ -179,28 +192,18 @@ class Index:
     def _create_collection(self, model: str, vector_size: int) -> None:
         name = self._collection(model)
         with self._creating:
-            if self._client.collection_exists(name):
-                return
-            self._client.create_collection(
-                name,
-                vectors_config=models.VectorParams(
-                    size=vector_size, distance=models.Distance.COSINE
-                ),
-            )
-            for field in ("knowledge_base_id", "document_id"):
-                self._client.create_payload_index(name, field, models.PayloadSchemaType.INTEGER)
-            self._client.create_payload_index(
-                name,
-                "text",
-                models.TextIndexParams(
-                    type=models.TextIndexType.TEXT,
-                    stemmer=models.SnowballParams(
-                        type=models.Snowball.SNOWBALL, language=models.SnowballLanguage.ENGLISH
+            if not self._client.collection_exists(name):
+                self._client.create_collection(
+                    name,
+                    vectors_config=models.VectorParams(
+                        size=vector_size, distance=models.Distance.COSINE
                     ),
-                    stopwords=models.Language.ENGLISH,
-                    scoring=True,
-                ),
-            )
+                )
+            # The app may have been stopped before all of them were created.
+            made = self._client.get_collection(name).payload_schema
+            for field, schema in _FIELDS.items():
+                if field not in made:
+                    self._client.create_payload_index(name, field, schema)
 
 
 def _equals(field: str, value: int) -> models.Condition:

@@ -67,6 +67,13 @@ def test_every_private_page_redirects_a_signed_out_visitor(admin: TestClient) ->
         assert (response.status_code, response.headers["location"]) == (303, "/login")
 
 
+def test_only_admins_see_the_tabs_for_accounts_and_backup(admin: TestClient) -> None:
+    ben = join(admin, "Ben")
+    for address in ("/accounts", "/backup"):
+        assert f'href="{address}"' in admin.get("/account").text
+        assert f'href="{address}"' not in ben.get("/account").text
+
+
 def test_builder_cannot_use_what_is_for_admins(builder: TestClient) -> None:
     ben = join(builder, "Ben")
     refused = set()
@@ -150,6 +157,14 @@ def test_large_requests_are_refused_before_they_are_read(visitor: TestClient) ->
 
 def test_browser_checks_for_new_styles(visitor: TestClient) -> None:
     assert visitor.get("/static/app.css").headers["cache-control"] == "no-cache"
+
+
+def test_browser_keeps_the_fonts(visitor: TestClient) -> None:
+    """Fonts that are checked again on each page arrive late, and the text jumps."""
+    font = "/static/fonts/inter.woff2"
+    assert "max-age=31536000" in visitor.get(font).headers["cache-control"]
+    assert f'rel="preload" href="{font}"' in visitor.get("/setup").text
+    assert visitor.get("/static/fonts/none.woff2").headers["cache-control"] == "no-cache"
 
 
 def test_repeated_failures_pause_sign_in(

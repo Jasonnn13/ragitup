@@ -4,7 +4,7 @@ How to use RagItUp and run it for others. To start it, see the [README](../READM
 
 ## Build an assistant
 
-1. Open **Models**, add your provider and choose the default models. OpenRouter's free ones are at the top of each list.
+1. Open **Models**, add one of the 75 providers and choose the default models. OpenRouter's free ones are at the top of each list.
 2. Open **Knowledge**, create a knowledge base for the kind of documents you have, and add files: PDF, Word, Excel, PowerPoint, web pages, emails, text, Markdown or CSV. Its **Sources** tab copies content from websites, Notion, GitHub, Google Drive, Slack or a mailbox and keeps it up to date.
 3. Open **Assistants**, create one and ask it something in **Test chat**. Not sure which model to use? **Compare answer models** there shows the answers of up to three next to each other.
 4. In its **Tests** tab, save questions with the answers you expect, and run them after each change to see whether the answers got better.
@@ -39,7 +39,7 @@ The text of your files, synced pages, attached files and questions is sent to th
 
 ## Work with others
 
-Open **Accounts** at the side of the **Overview** page, add a person and send them the link that appears. With it they choose their own password. It works once, for 3 days. The app must be [open to your network](#open-it-to-your-network) for this.
+Click your name at the top, open the **Accounts** tab, add a person and send them the link that appears. With it they choose their own password. It works once, for 3 days. The app must be [open to your network](#open-it-to-your-network) for this.
 
 - **Builders** work with knowledge bases and assistants.
 - **Admins** can also manage accounts, models, web search, Langfuse and backups.
@@ -73,9 +73,27 @@ By default only the machine that runs RagItUp can open it. Do this to let collea
 
 **Use this on a private network only.** Anyone who can reach the app can ask a published assistant questions, without signing in. The connection is not encrypted unless you put an HTTPS proxy in front of it. A website that uses HTTPS cannot show the chat button without one.
 
+**With an HTTPS proxy:** leave out `RAGITUP_BIND` if the proxy runs on the same machine. It must pass on the name in the address, and say in the header `X-Forwarded-Proto` that the connection was encrypted. Caddy does both with this file:
+
+```
+ragitup.example.internal {
+    reverse_proxy 127.0.0.1:8000
+}
+```
+
+## See who signed in and what was refused
+
+The log has a line for each sign-in, each change and each refused request. The number of an account is at the end of its address on the **Accounts** page. This shows only wrong passwords and refused requests:
+
+```
+docker compose logs app | grep -E "sign_in_failed|sign_in_paused|refused"
+```
+
+In the PowerShell of Windows, replace `grep -E` with `Select-String`. Docker keeps the last 50 MB.
+
 ## Back up your data
 
-**Download:** open **Backup** at the side of the **Overview** page and download one file with everything: settings, documents, passages, conversations and tests. It contains your documents as readable text, so keep it in a safe place.
+**Download:** click your name at the top, open the **Backup** tab and download one file with everything: settings, documents, passages, conversations and tests. It contains your documents as readable text, so keep it in a safe place.
 
 **Restore:** choose the file on the same page. **This replaces everything in the app, including all accounts.** In a new installation, first create any account, which is then replaced by the one from the backup. Search works at once, because no text has to be sent to a model again. Do not keep the old installation running if it has a Discord or Telegram bot, or both will answer.
 
@@ -101,7 +119,7 @@ RagItUp works with Ollama, LM Studio, vLLM and other servers that follow the Ope
 
 ## See how answers come about
 
-Connect [Langfuse](https://langfuse.com) at the bottom of the **Models** page to see the passages, prompts, answers, models and times of every question. Use its cloud or your own server, version 3.22 or newer. All questions, passages and answers are then sent there.
+Connect [Langfuse](https://langfuse.com) on the **Models** page to see the passages, prompts, answers, models and times of every question. Use its cloud or your own server, version 3.22 or newer. All questions, passages and answers are then sent there.
 
 ## Stop and update
 
@@ -113,7 +131,7 @@ Versions from before the first release kept their data in an SQLite file and a f
 
 ## Settings
 
-All settings are optional. To change one, copy [`.env.example`](../.env.example) to `.env`, next to `docker-compose.yml`, and edit it there, then run `docker compose up` again.
+All settings are optional. To change one, copy [`.env.example`](../.env.example) to `.env`, next to `docker-compose.yml`, and edit it there, then run `docker compose up -d` again.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |

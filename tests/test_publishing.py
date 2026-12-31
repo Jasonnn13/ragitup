@@ -1,6 +1,7 @@
 import json
 import re
 import time
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -61,6 +62,15 @@ def test_assistant_is_not_published_by_default(assistant: TestClient) -> None:
     page = assistant.get("/assistants/1/publish").text
     assert "Not published" in page
     assert "/embed/" not in page
+
+
+def test_page_on_this_computer_links_to_the_steps_for_a_network(published: TestClient) -> None:
+    page = published.get("/assistants/1/publish", headers={"host": "localhost"}).text
+    assert "only on this computer" in page
+    link = re.search(r"/ragitup/blob/main/docs/guide\.md#([\w-]+)", page)
+    assert link
+    guide = Path("docs/guide.md").read_text(encoding="utf-8")
+    assert f"\n## {link[1].replace('-', ' ')}\n" in guide.lower()
 
 
 def test_visitor_without_sign_in_can_ask(published: TestClient) -> None:
@@ -195,6 +205,19 @@ def test_bad_look_is_explained(assistant: TestClient, change: dict[str, str], me
     response = assistant.post("/assistants/1/publish", data=LOOK | change)
     assert response.status_code == 400
     assert message in response.text
+
+
+def test_page_returns_to_the_place_that_was_changed(assistant: TestClient) -> None:
+    def opened(page: str) -> list[str]:
+        return re.findall(r'<details class="place" id="(\w+)" name="place" open>', page)
+
+    url = "/assistants/1/publish"
+    assert opened(assistant.get(url).text) == []
+    saved = assistant.post(url, data=LOOK)
+    assert opened(assistant.get(saved.headers["location"]).text) == ["web"]
+    assert opened(assistant.post(url, data=LOOK | {"color": "red"}).text) == ["web"]
+    bad_token = {"action": "connect", "token": "no"}
+    assert opened(assistant.post(f"{url}/bots/discord", data=bad_token).text) == ["discord"]
 
 
 def test_preview_works_before_publishing(assistant: TestClient) -> None:

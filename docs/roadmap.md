@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current phase: none.** Phases 1 to 13 are done, except for the [open tests](#open-tests). The next phase is planned from the [backlog](#backlog) when the project owner agrees. The stack is described in [architecture.md](architecture.md).
+**Current phase: none.** Phases 1 to 14 are done, except for the [open tests](#open-tests). The next phase is planned from the [backlog](#backlog) when the project owner agrees. The stack is described in [architecture.md](architecture.md).
 
 Phases 1 to 5 make up the first version: one complete path from content to a published assistant. The open tests need real accounts or people. The reasons behind the project are in [IDEA.md](../IDEA.md).
 
@@ -19,8 +19,9 @@ Phases 1 to 5 make up the first version: one complete path from content to a pub
 | 11. Channels and extras | More places to chat and more ways to answer                                                  | Done, except for open tests |
 | 12. Organized knowledge | Builders keep many files in order, and assistants understand pictures                        | Done, except for open tests |
 | 13. Compare and share   | Builders choose a model by its answers, and other people can start the app quickly           | Done, except for open tests |
+| 14. Easier and safer    | Setting up takes fewer steps on every screen, and the app holds up against common attacks    | Done, except for open tests |
 
-A phase starts only when the previous one meets its exit criteria and the project owner agrees. The owner agreed to start phases 6 to 13 with these tests open.
+A phase starts only when the previous one meets its exit criteria and the project owner agrees. The owner agreed to start phases 6 to 14 with these tests open.
 
 ### Open tests
 
@@ -43,6 +44,8 @@ A phase starts only when the previous one meets its exit criteria and the projec
 - [ ] Phase 12: allow a person and a group for a real Telegram bot
 - [ ] Phase 12: add a real Discord bot to a server with the link on the Publish page
 - [ ] Phase 13: compare real answer models, and see their tokens
+- [ ] Phase 14: connect one of the added providers with a real key
+- [ ] Phase 14: watch two or three people without technical knowledge set up an assistant, one of them on a phone
 
 ## New design
 
@@ -457,11 +460,46 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 - With 6 GB of space, files can still be added after the storage has restarted. When space runs low, admins see a warning before files are refused.
 - After the update, existing tables, chats and test runs behave as before, without processing anything again.
 
+## Phase 14: Easier and safer
+
+**Goal:** Someone without technical knowledge sets up the app without leaving the page they are on, on a computer or a phone, and the app holds up against the attacks of the OWASP Top 10.
+
+**Models**
+
+- [x] The model providers of RAGFlow that offer answer, search or ranking models
+- [x] Providers come first on the Models page, because everything else needs them
+- [x] Adding and changing a provider, Tavily or Langfuse happens in a pop-up. A wrong key is explained there
+- [x] A search field for long lists of providers and models
+
+**Other pages**
+
+- [x] Files are uploaded as soon as they are chosen or dropped
+- [x] The Publish tab shows one place to publish at a time
+- [x] On a phone, the header is short, no menu item is cut off, and everything is large enough to tap
+- [x] The mark of RagItUp beside its name. "Private" and "Public" stand in the same place everywhere
+- [x] Buttons show that they are working, and a page with unsaved settings asks before it is left
+- [x] The text stays in place when another page opens
+- [x] Help texts are short, with the rest behind "More"
+- [x] Knowledge bases are created on a page of their own, like assistants. The kinds of sources are a list that says what each one copies
+- [x] Accounts and backup are tabs beside your own account
+- [x] A drawing of its own on the Overview page
+
+**Security**
+
+- [x] Check the app against each category of the OWASP Top 10, fix what is missing, and write down how each one is handled
+
+**Exit criteria**
+
+- From an empty app, an admin connects a provider and chooses models without leaving the Models page. A wrong key shows its reason in the pop-up and nothing is saved.
+- Without JavaScript, the same works with full pages.
+- At a width of 390 pixels, no page scrolls sideways, and buttons and menu items are at least 44 pixels high.
+- Each category of the OWASP Top 10 has a test, or a written reason why it does not apply.
+
 ## Backlog
 
 Not scheduled. An item moves into a phase only by agreement. The full list of settings is in [IDEA.md](../IDEA.md#settings).
 
-- **Models:** Azure OpenAI, Amazon Bedrock
+- **Models:** Azure OpenAI, Amazon Bedrock and Replicate, which have formats of their own
 - **Files:** recordings, turned into text with a speech model from a provider
 - **Data sources:** code, issues and wikis on GitHub, files in Slack, Microsoft 365 mailboxes, properties of Notion database entries, databases and the other RAGFlow sources
 - **Voice:** asking by voice, and answers read aloud, with speech models from a provider
@@ -469,7 +507,7 @@ Not scheduled. An item moves into a phase only by agreement. The full list of se
 - **Chat window:** its own words in other languages
 - **Chat apps:** WhatsApp, Lark, DingTalk, WeCom and QQ
 - **Knowledge:** labels for single passages of other files than tables, own patterns for headings, the first passage as context for all others
-- **People:** several teams, a role that can only ask and search, sign-in through a company account
+- **People:** several teams, a role that can only ask and search, sign-in through a company account, a second factor, a page with sign-ins and refused requests
 - **Search page:** a mind map of the results
 - **API:** creating and changing assistants, knowledge bases and passages
 

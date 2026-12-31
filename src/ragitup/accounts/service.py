@@ -1,4 +1,5 @@
 import hashlib
+import re
 import secrets
 import threading
 import time
@@ -9,6 +10,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 
 from ragitup.accounts import store
+from ragitup.audit import record
 from ragitup.db import Connection, Row
 from ragitup.sharing import count_owned, hand_over
 
@@ -21,6 +23,53 @@ MAX_FAILURES = 5
 PAUSE_SECONDS = 30
 # Checking a password takes so long that nobody can push a name off this list to try it again.
 MAX_NAMES = 10_000
+# What the most common passwords are made of. Most of them are shorter than MIN_PASSWORD.
+COMMON_PASSWORDS = frozenset(
+    [
+        "admin",
+        "administrator",
+        "baseball",
+        "batman",
+        "changeme",
+        "charlie",
+        "computer",
+        "default",
+        "dragon",
+        "football",
+        "guest",
+        "hello",
+        "iloveyou",
+        "letmein",
+        "login",
+        "master",
+        "michael",
+        "monkey",
+        "password",
+        "passwords",
+        "passwort",
+        "princess",
+        "qazwsx",
+        "qazwsxedc",
+        "ragitup",
+        "root",
+        "secret",
+        "shadow",
+        "starwars",
+        "sunshine",
+        "superman",
+        "superuser",
+        "test",
+        "trustnoone",
+        "user",
+        "welcome",
+        "whatever",
+    ]
+)
+KEYBOARD = (
+    "abcdefghijklmnopqrstuvwxyz",
+    "qwertyuiopasdfghjklzxcvbnm",
+    "qwertzuiopasdfghjklyxcvbnm",
+)
 WRONG_SIGN_IN = "The username or password is not correct."
 
 _hasher = PasswordHasher()
@@ -67,7 +116,7 @@ class SignInGuard:
 def create_admin(db: Connection, username: str, password: str) -> str | None:
     """Create the first account and return a session token, or None if an account exists."""
     username = _valid_username(username)
-    account_id = store.add_first_account(db, username, _new_hash(password))
+    account_id = store.add_first_account(db, username, _new_hash(username, password))
     return None if account_id is None else _start_session(db, account_id)
 
 
@@ -95,8 +144,7 @@ def link_account(db: Connection, token: str) -> Row:
 
 def use_link(db: Connection, token: str, password: str) -> str:
     """Set the password of the account that a link is for, and return a session token."""
-    link_account(db, token)
-    password_hash = _new_hash(password)
+    password_hash = _new_hash(link_account(db, token)["username"], password)
     with db.transaction():
         # Two requests with the same link cannot both get past this.
         store.lock_accounts(db)
@@ -111,7 +159,7 @@ def change_password(
     checked = _check_password(db, guard, account["username"], current)
     if checked is None:
         raise AccountError("The current password is not correct.")
-    password_hash = _new_hash(new)
+    password_hash = _new_hash(account["username"], new)
     with _unchanged(db, account["username"], checked):
         return _replace_password(db, account["id"], password_hash)
 
@@ -187,13 +235,20 @@ def _check_password(db: Connection, guard: SignInGuard, username: str, password:
         account = store.find_account(db, username)
         # The ID, so that every way to write a name counts as the same account.
         name = account["id"] if account else username.lower()
-        guard.check(name)
+        account_id = account["id"] if account else None
+        try:
+            guard.check(name)
+        except AccountError:
+            record("sign_in_paused", suspicious=True, account=account_id)
+            raise
         # An account that nobody has used yet has no password.
         known = account["password_hash"] if account else None
         try:
             _hasher.verify(known or _UNKNOWN_ACCOUNT_HASH, password[: MAX_PASSWORD + 1])
         except VerifyMismatchError:
             guard.add_failure(name)
+            # Not the name that was typed, which can be a password in the wrong field.
+            record("sign_in_failed", suspicious=True, account=account_id)
             return None
         guard.forget(name)
     return account if known else None
@@ -210,10 +265,28 @@ def _is_username(username: str) -> bool:
     return 0 < len(username) <= MAX_USERNAME and username.isprintable()
 
 
-def _new_hash(password: str) -> str:
+def _new_hash(username: str, password: str) -> str:
     if not MIN_PASSWORD <= len(password) <= MAX_PASSWORD:
         raise AccountError(f"Use a password of at least {MIN_PASSWORD} characters.")
+    if _is_easy_to_guess(username, password):
+        raise AccountError(
+            "This password is easy to guess. Use a few words that do not belong together."
+        )
     return _hasher.hash(password)
+
+
+def _is_easy_to_guess(username: str, password: str) -> bool:
+    """Look at the letters only, because people add digits and symbols to a word in few ways."""
+    letters = re.sub(r"[\W\d_]", "", password.lower())
+    if repeated := re.fullmatch(r"(.+?)\1+", letters):
+        letters = repeated[1]
+    return (
+        len(set(password)) < 5
+        or letters in COMMON_PASSWORDS
+        or letters == re.sub(r"[\W\d_]", "", username.lower())
+        # Also without any letters.
+        or any(letters in row for row in KEYBOARD)
+    )
 
 
 def _replace_password(db: Connection, account_id: int, password_hash: str) -> str:
@@ -226,6 +299,7 @@ def _start_session(db: Connection, account_id: int) -> str:
     token = secrets.token_urlsafe(32)
     now = int(time.time())
     store.add_session(db, _hash(token), account_id, now, now + SESSION_SECONDS)
+    record("sign_in", account=account_id)
     return token
 
 

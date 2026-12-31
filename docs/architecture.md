@@ -46,7 +46,7 @@ flowchart LR
 | API for programs | OpenAI's format for questions, with a key for one assistant or knowledge base | [0046](decisions/0046-api-for-programs.md) |
 | Background work | A job table, and one thread each for files, syncs, tests and deleting old conversations inside the app | [0008](decisions/0008-single-app-process.md) |
 | Running it | Docker Compose, with an image that GitHub can publish | [0009](decisions/0009-docker-compose.md), [0061](decisions/0061-publish-the-image-on-github.md) |
-| Models | The providers' HTTP APIs, using httpx | [0018](decisions/0018-model-providers-over-http.md) |
+| Models | The providers' HTTP APIs, using httpx | [0018](decisions/0018-model-providers-over-http.md), [0064](decisions/0064-providers-of-ragflow.md) |
 | File reading | Docling and pypdf for PDFs, RapidOCR for scans and pictures, python-docx, openpyxl, python-pptx | [0029](decisions/0029-docling-for-pdfs.md), [0035](decisions/0035-own-readers-for-office-files.md), [0036](decisions/0036-rapidocr-for-scans.md) |
 | Discord | discord.py | [0008](decisions/0008-single-app-process.md) |
 | Telegram | Its HTTP API, using httpx | [0047](decisions/0047-telegram-by-asking-for-messages.md) |
@@ -68,6 +68,7 @@ src/ragitup/
   sqlite_copy.py  copies the data of an installation from before PostgreSQL, once
   files.py        saves and reads files in the bucket
   sharing.py      decides who may open a knowledge base or an assistant
+  audit.py        records sign-ins, changes and refused requests in the log
   crypto.py       encrypts and decrypts stored credentials
   forms.py        checks for form fields that several features share
   addresses.py    checks the address of a service that the admin connects
@@ -86,8 +87,8 @@ src/ragitup/
   jobs/           job table, worker, and what all background threads share
   tracing/        Langfuse settings, recording and sending the steps of a question
   websearch/      Tavily's API key, and searching the web
-  templates/      HTML pages, all based on base.html (layout: decision 0023)
-  static/         styles and scripts
+  templates/      HTML pages, all based on base.html (layout: decision 0023, help texts: 0067)
+  static/         styles and scripts, such as pop-ups from existing pages (decision 0065)
 tests/
 ```
 
@@ -305,13 +306,15 @@ A streamed answer starts with the first piece of text. A problem before it gets 
 
 ## Security
 
-- **Sign-in:** passwords are hashed with Argon2. Sessions use `HttpOnly`, `SameSite` cookies, and the server stores only a hash of each session token. Sign-in checks one password at a time and pauses an account for 30 seconds after five failures. People choose their password with a link that works once ([0044](decisions/0044-links-to-choose-a-password.md)).
-- **Requests from other websites:** refused for anything that changes data ([0010](decisions/0010-csrf-by-request-headers.md)). Only known host names are accepted.
+[How each category of the OWASP Top 10 is handled](security.md)
+
+- **Sign-in:** passwords are hashed with Argon2. Sessions use `HttpOnly`, `SameSite` cookies, and the server stores only a hash of each session token. Sign-in checks one password at a time and pauses an account for 30 seconds after five failures. Passwords made of a common word, a row of keys or the username are refused. People choose their password with a link that works once ([0044](decisions/0044-links-to-choose-a-password.md)).
+- **Requests from other websites:** refused for anything that changes data ([0010](decisions/0010-csrf-by-request-headers.md)). Only known host names are accepted. Pages that need an account are not kept in the browser, so nobody can go back to them after a sign-out.
 - **Published assistants:** have no sign-in and rely on the private network ([0014](decisions/0014-private-network-for-embedded-users.md)). Visitors see the text of cited passages, but no links to the dashboard and no technical errors. An hourly limit per assistant caps the cost, and a thorough answer counts as many questions as it may search. A visitor can rate only answers in a conversation whose token they have. The user ID from a website is not checked and gives no access. Files from visitors, also in Discord and Telegram, are read in a separate program with limits, and their text counts as content, not as instructions, like every passage.
 - **Authorization:** checked on the server for every dashboard route, not only hidden in the page. Public are only sign-in, first-time setup, the page to choose a password, `/chat/…` and `/embed/…`. `/api/v1` needs a key for every address. A knowledge base or assistant opens only for its owner, or for everyone with an account if it is public ([0045](decisions/0045-private-or-public.md)). Accounts, models, web search, Langfuse and backups are for admins ([0043](decisions/0043-admins-and-builders.md)). Turning an account off ends its sessions and API keys at once.
 - **API keys:** only a hash is stored. A key opens one thing, and works only while its creator can open that too. A request with a key never uses the cookie of a browser, and the other way round. A large request is read only after its key is checked. Files and pictures must be part of the request, because the app does not open addresses from it.
 - **Credentials:** encrypted with `RAGITUP_SECRET_KEY` from `.env`, or with a key created on first start if none is set ([0009](decisions/0009-docker-compose.md)). If the key is lost, saved credentials have to be entered again. The dashboard shows only the first and last four characters of an API key.
-- **Network:** the app listens only on the same machine by default. The ports of PostgreSQL, Qdrant and SeaweedFS are not published. SeaweedFS opens only its S3 service to the app, with a password.
+- **Network:** the app listens only on the same machine by default. The ports of PostgreSQL, Qdrant and SeaweedFS are not published. An HTTPS proxy in front of the app is believed when it says that a connection is encrypted. Anyone who can reach the app can claim that too, but it changes only their own cookie and links. The container of the app has no rights of the system. SeaweedFS opens only its S3 service to the app, with a password.
 - **Model servers:** admins may enter any address, also in the private network, because local models are there. Link-local and cloud metadata addresses are refused when it is saved. Redirects are not followed, and a saved key is not sent to a changed address.
 - **Telegram:** anyone on Telegram can find a bot by its username, so a connected assistant is open to people outside the private network, unless only chosen people and groups get answers. The Publish page warns about this. The messages of others are not answered, saved or sent to a model. The token is part of every address of Telegram, so requests are not logged, and errors name only their kind.
 - **Shared content:** everyone who can use an assistant can get answers from all of its knowledge. The pages for email and Slack warn about this, because the people who wrote there may not expect it.
@@ -320,7 +323,7 @@ A streamed answer starts with the first piece of text. A problem before it gets 
 - **Web search:** only the question leaves the app. Links to web pages must start with `http://` or `https://`. The app does not open them itself, because Tavily sends their text. Visitors do not see why a search failed.
 - **Data sources:** a website source only fetches pages on its own host, also after a redirect. Files on Notion pages can be on any host, and get no token. A saved token or password has to be entered again when the address, folder or account of a source changes, or its limit is raised. The tokens of GitHub, Google Drive and Slack are sent only to the fixed addresses of these services. Mail servers are reached only over an encrypted connection with a valid certificate. The IP address of a website, file or mail server is checked before every request and must be public, unless it is allowed by name ([0017](decisions/0017-private-websites-must-be-allowed.md)). A website therefore cannot make the app read servers in the private network. A sync reads at most 2,000 pages, 5 MB for each web page, 50 MB for each file and 60 seconds for each request.
 - **Backups:** only for admins. The file is not encrypted, except for the credentials in it. A restore replaces all accounts, so only trusted files should be restored. A changed file cannot make the app send saved credentials to another address, because they are only restored from a file with a valid signature.
-- **Logs:** never contain keys, passwords, questions or answers. A provider's own error text appears only on dashboard pages, because it could repeat what was sent.
+- **Logs:** have every sign-in, change and refused request ([0066](decisions/0066-security-events-in-the-log.md)), but never keys, passwords, questions or answers. A provider's own error text appears only on dashboard pages, because it could repeat what was sent.
 
 ## Known limits
 

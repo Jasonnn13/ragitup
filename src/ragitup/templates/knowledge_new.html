@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}New knowledge base{% endblock %}
+{% block above %}<p class="above"><a href="/knowledge">All knowledge</a></p>{% endblock %}
+{% block content %}
+<div class="with-margin">
+  <div>
+    {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
+    <form method="post" action="/knowledge" class="stack">
+      <label>Name
+        <input name="name" value="{{ form.name }}" maxlength="100" placeholder="Employee handbook" required>
+      </label>
+      {% include "parser_field.html" %}
+      {% include "sharing_field.html" %}
+      <button>Create knowledge base</button>
+    </form>
+  </div>
+  <aside class="margin">
+    <p>Only the name is needed. You can change everything later, and add files in the next step.</p>
+  </aside>
+</div>
+{% endblock %}

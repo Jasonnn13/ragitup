@@ -123,8 +123,10 @@ def rate(
 
 
 @private.get("/publish")
-def show_publish(request: Request, db: Db, assistant: Assistant, saved: bool = False) -> Response:
-    return _publish_page(request, db, assistant, saved=saved)
+def show_publish(
+    request: Request, db: Db, assistant: Assistant, saved: bool = False, place: str = ""
+) -> Response:
+    return _publish_page(request, db, assistant, saved=saved, place=place)
 
 
 @private.post("/publish")
@@ -134,8 +136,8 @@ def save_look(
     try:
         service.save_look(db, assistant["id"], form)
     except FormError as error:
-        return _publish_page(request, db, assistant, look=form, look_error=str(error))
-    return _go(assistant, "?saved=1")
+        return _publish_page(request, db, assistant, look=form, look_error=str(error), place="web")
+    return _go(assistant, "web", saved=True)
 
 
 @private.post("/publish/state")
@@ -170,16 +172,18 @@ def change_bot(
         if channel == "telegram":
             choices["only_chosen"] = only_chosen
         store.save_choices(db, channel, assistant["id"], choices)
-        return _go(assistant, f"?saved=1#{channel}")
+        return _go(assistant, channel, saved=True)
     try:
         if action == "remove":
             store.delete_bot(db, channel, assistant["id"])
         else:
             service.save_bot(db, request.app.state.vault, channel, assistant["id"], token)
     except FormError as error:
-        return _publish_page(request, db, assistant, bot_errors={channel: str(error)})
+        return _publish_page(
+            request, db, assistant, bot_errors={channel: str(error)}, place=channel
+        )
     request.app.state.bots.refresh()
-    return _go(assistant, f"#{channel}")
+    return _go(assistant, channel)
 
 
 @private.post("/publish/telegram/chats")
@@ -195,13 +199,15 @@ def change_chats(
         raise HTTPException(400)
     if action == "remove":
         store.delete_chat(db, assistant["id"], chat)
-        return _go(assistant, "#telegram")
+        return _go(assistant, "telegram")
     bot = request.app.state.bots.running("telegram", assistant["id"])
     if bot is None or chat not in bot.refused:
         problem = "RagItUp was restarted and no longer knows who that is. Let them write again."
-        return _publish_page(request, db, assistant, bot_errors={"telegram": problem})
+        return _publish_page(
+            request, db, assistant, bot_errors={"telegram": problem}, place="telegram"
+        )
     store.add_chat(db, assistant["id"], chat, bot.refused[chat])
-    return _go(assistant, "#telegram")
+    return _go(assistant, "telegram")
 
 
 @private.get("/preview")
@@ -305,5 +311,9 @@ def _publish_page(request: Request, db: Connection, assistant: Row, **context: A
     return templates.TemplateResponse(request, "publish.html", context, status_code=status)
 
 
-def _go(assistant: Row, suffix: str = "") -> Response:
-    return RedirectResponse(f"/assistants/{assistant['id']}/publish{suffix}", status_code=303)
+def _go(assistant: Row, place: str = "", saved: bool = False) -> Response:
+    """Return to the page, with this place to publish opened."""
+    url = f"/assistants/{assistant['id']}/publish"
+    if place:
+        url += f"?place={place}{'&saved=1' if saved else ''}#{place}"
+    return RedirectResponse(url, status_code=303)

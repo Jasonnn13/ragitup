@@ -47,6 +47,8 @@ class Access:
 @dataclass(frozen=True)
 class Kind:
     label: str
+    # What it copies, for the list of kinds.
+    copies: str
     # Which pages count as deleted, besides those that are: "pages …".
     gone: str
     # Checks the form and returns the parts that this kind needs, without its token.
@@ -159,12 +161,14 @@ def _page_limit(form: SourceForm, message: str = "Enter how many pages to read")
 KINDS = {
     "sitemap": Kind(
         "Website",
+        "The public pages of a website",
         "that are no longer in the sitemap",
         _sitemap,
         lambda access, load, sites: Sitemap(load, access.address, access.scope, sites),
     ),
     "links": Kind(
         "Website",
+        "The public pages of a website",
         "beyond the limit",
         _links,
         lambda access, load, sites: Links(
@@ -173,6 +177,7 @@ KINDS = {
     ),
     "notion": Kind(
         "Notion",
+        "The pages you share with it",
         "that the connection can no longer see",
         lambda form: Access(),
         lambda access, load, sites: Notion(load, access.token),
@@ -180,6 +185,7 @@ KINDS = {
     ),
     "github": Kind(
         "GitHub",
+        "The documents of a repository or folder",
         "that are no longer in the repository or folder",
         _github,
         lambda access, load, sites: GitHub(load, access.address, access.token),
@@ -188,6 +194,7 @@ KINDS = {
     ),
     "email": Kind(
         "Email",
+        "The newest emails of one folder",
         "that are not among the newest emails of this folder",
         _email,
         lambda access, load, sites: Mailbox(
@@ -198,6 +205,7 @@ KINDS = {
     ),
     "drive": Kind(
         "Google Drive",
+        "The files of one folder",
         "that are no longer in the folder",
         _drive,
         lambda access, load, sites: Drive(load, access.address, access.token),
@@ -206,6 +214,7 @@ KINDS = {
     ),
     "slack": Kind(
         "Slack",
+        "The messages of channels you choose",
         "of channels that the app was removed from, and of days that are too long ago",
         _slack,
         lambda access, load, sites: Slack(load, access.token, access.page_limit),

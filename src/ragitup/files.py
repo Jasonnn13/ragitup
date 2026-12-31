@@ -32,7 +32,10 @@ def _reported() -> Iterator[None]:
         raise FilesUnavailable("The file storage is not responding.") from error
     except ClientError as error:
         status = error.response["ResponseMetadata"]["HTTPStatusCode"]
-        raise FilesUnavailable(f"The file storage refused a request (HTTP {status}).") from error
+        reason = f"The file storage refused a request (HTTP {status})."
+        if status >= 500:
+            reason += " The disk of the server may be full."
+        raise FilesUnavailable(reason) from error
 
 
 def _is_missing(error: ClientError) -> bool:

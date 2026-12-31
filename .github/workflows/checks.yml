@@ -70,6 +70,10 @@ jobs:
         run: |
           uv run docling-tools models download layout tableformer -o models
           uv run docling-tools models download rapidocr --rapidocr-backend-lang torch:ch -o models
+      - name: Install the fonts of the image
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends fonts-liberation
       - name: Wait for the containers
         run: |
           for port in 6333 5432 8333; do

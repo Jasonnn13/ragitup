@@ -30,6 +30,10 @@ for item in distributions():
     print(data['Name'], '|', data.get('License-Expression') or known or data.get('License'))"
 ```
 
+## Programs and fonts of Debian
+
+The image starts from `python:3.12-slim`, which is Debian 13. The licenses of its packages are in `/usr/share/doc`. Added to it are the Liberation fonts (SIL Open Font License 1.1), which stand in for Arial, Times New Roman and Courier New when a PDF is read.
+
 ## Pages of the dashboard
 
 - **htmx:** Zero-Clause BSD

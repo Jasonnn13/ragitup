@@ -1,0 +1,81 @@
+name: Checks
+
+on:
+  push:
+
+permissions:
+  contents: read
+
+# A newer push of the same branch makes the running checks pointless.
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  UV_LOCKED: "1"
+
+jobs:
+  code:
+    name: Format, lint and types
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.1"
+      - run: uv sync
+      - run: uv run ruff format --check .
+      - run: uv run ruff check .
+      - run: uv run mypy
+
+  tests:
+    name: Tests, part ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2]
+    env:
+      DOCLING_ARTIFACTS_PATH: ${{ github.workspace }}/models
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.1"
+      # The same containers as in the README.
+      - name: Start Qdrant, PostgreSQL and SeaweedFS
+        run: |
+          docker run --rm -d -p 127.0.0.1:6333:6333 qdrant/qdrant:v1.21.0
+          docker run --rm -d -p 127.0.0.1:5432:5432 -e POSTGRES_USER=ragitup \
+            -e POSTGRES_PASSWORD=ragitup postgres:17-alpine
+          docker run --rm -d -p 127.0.0.1:8333:8333 -e AWS_ACCESS_KEY_ID=ragitup \
+            -e AWS_SECRET_ACCESS_KEY=ragitup chrislusf/seaweedfs:4.59 server -s3 -ip=127.0.0.1 \
+            -ip.bind=127.0.0.1 -s3.ip.bind=0.0.0.0 -volume.max=0 -master.volumeSizeLimitMB=256 \
+            -master.telemetry=false
+      - run: uv sync
+      - name: Keep the models that read PDFs and scans
+        id: models
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: models
+          key: docling-models-${{ hashFiles('uv.lock') }}
+      - name: Download the models
+        if: steps.models.outputs.cache-hit != 'true'
+        run: |
+          uv run docling-tools models download layout tableformer -o models
+          uv run docling-tools models download rapidocr --rapidocr-backend-lang torch:ch -o models
+      - name: Wait for the containers
+        run: |
+          for port in 6333 5432 8333; do
+            timeout 60 bash -c "until (: > /dev/tcp/127.0.0.1/$port) 2> /dev/null; do sleep 1; done"
+          done
+          timeout 60 bash -c "until curl -fs http://127.0.0.1:8333/healthz; do sleep 1; done"
+      - name: Run every third file of tests
+        run: |
+          printf '%s\n' tests/test_*.py | awk 'NR % 3 == ${{ matrix.part }}' | xargs uv run pytest

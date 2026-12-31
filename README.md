@@ -154,6 +154,8 @@ uv run mypy
 uv run pytest
 ```
 
+GitHub runs the same checks for every push (`.github/workflows/checks.yml`).
+
 The tests need Qdrant, PostgreSQL and SeaweedFS, started as shown above. `tests/test_layout.py` runs the real Docling. The others use stand-ins for model providers, Tavily, Langfuse, Discord, Telegram and the data sources. To check search quality with real models of OpenRouter, set `RAGITUP_TEST_OPENROUTER_KEY` and run `uv run pytest tests/test_search.py`. It uses a free embedding model unless `RAGITUP_TEST_EMBEDDING` names another one.
 
 ## Documentation

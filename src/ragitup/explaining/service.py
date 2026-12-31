@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from ragitup.db import Connection, Row
 from ragitup.explaining import store
 from ragitup.forms import FormError
-from ragitup.retrieval.filters import Condition, failing, read_filter
+from ragitup.retrieval.filters import Condition, failing, read_filter, row_value
 from ragitup.retrieval.keywords import important_words, keyword_score, word_starts
 from ragitup.testing.service import MAX_EXPECTED
 
@@ -96,7 +96,8 @@ def explain(
     blocked = _blocked(db, searches[-1], passage)
     if place is None and blocked and passage["assigned"] and passage["file_enabled"]:
         allowed = not _blocked(db, assistant, passage)
-        failed, reason, fixes = _outside_filter(assistant, passage, blocked[0], allowed)
+        value = row_value(db, passage["id"], blocked[0].label)
+        failed, reason, fixes = _outside_filter(assistant, passage, blocked[0], value, allowed)
     else:
         failed, reason, fixes = _follow(assistant, searches, passage, place)
     others = [item for item in passages if item is not passage]
@@ -166,29 +167,35 @@ def _nowhere(db: Connection, assistant: Row) -> Explanation:
 
 
 def _blocked(db: Connection, settings: Row, passage: Row) -> list[Condition]:
-    """Return the conditions of a search or an assistant that the file does not meet."""
+    """Return the conditions of a search or an assistant that a passage does not meet."""
     wanted = read_filter(settings["file_filter"], settings["filter_missing"])
-    return failing(db, passage["document_id"], wanted)
+    return failing(db, passage["id"], wanted)
 
 
 def _outside_filter(
-    assistant: Row, passage: Row, condition: Condition, allowed: bool
+    assistant: Row, passage: Row, condition: Condition, value: str | None, allowed: bool
 ) -> tuple[int, str, list[Fix]]:
+    """Return the same as _follow. The value is that of a table row, if it is one."""
     reason = (
         f"The assistant used only files where “{condition.shown}”."
         f" The file “{passage['document_name']}” is not one of them."
     )
+    check = Fix(
+        f"Check the label “{condition.label}” of the file.",
+        "Open file",
+        f"/documents/{passage['document_id']}",
+    )
+    if value is not None:
+        has = f"has “{value}” there" if value else "has no value there"
+        reason = (
+            f"The assistant used only table rows where “{condition.shown}”."
+            f" This row of “{passage['document_name']}” {has}."
+        )
+        check = Fix(f"Check “{condition.label}” of this row.", "Open passage", _url(passage))
     if allowed:
         return MISSING, reason, [_changed()]
-    fixes = [
-        Fix(
-            f"Check the label “{condition.label}” of the file.",
-            "Open file",
-            f"/documents/{passage['document_id']}",
-        ),
-        Fix("Change which files it may use.", "Open Settings", _settings(assistant)),
-    ]
-    return MISSING, reason, fixes
+    change = Fix("Change which files and rows it may use.", "Open Settings", _settings(assistant))
+    return MISSING, reason, [check, change]
 
 
 def _settings(assistant: Row) -> str:

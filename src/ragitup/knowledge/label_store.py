@@ -11,6 +11,28 @@ def list_labels(db: Connection, knowledge_base_id: int) -> list[Row]:
     ).fetchall()
 
 
+def count_rows(db: Connection, knowledge_base_id: int) -> dict[int, int]:
+    """Return how many table rows have a value, by the ID of the label."""
+    rows = db.execute(
+        "SELECT key::bigint AS label_id, count(*) AS rows FROM chunk"
+        " JOIN document ON document.id = document_id, jsonb_each_text(chunk.labels)"
+        " WHERE knowledge_base_id = %s AND value <> '' GROUP BY key",
+        (knowledge_base_id,),
+    )
+    return {row["label_id"]: row["rows"] for row in rows}
+
+
+def list_columns(db: Connection, knowledge_base_id: int) -> list[str]:
+    """Return the names of the columns that the tables of a knowledge base have."""
+    rows = db.execute(
+        "SELECT min(found) AS name FROM document,"
+        " unnest(string_to_array(columns, E'\\n')) AS found"
+        " WHERE knowledge_base_id = %s GROUP BY lower(found) ORDER BY lower(found)",
+        (knowledge_base_id,),
+    )
+    return [row["name"] for row in rows]
+
+
 def get_label(db: Connection, label_id: int) -> Row | None:
     """Return a label with what decides who may open its knowledge base."""
     row: Row | None = db.execute(
@@ -25,14 +47,17 @@ def save_label(db: Connection, label: Row) -> int:
     """Add a label, or change the one with this ID. Its kind never changes."""
     if label["id"] is None:
         query = (
-            "INSERT INTO label (knowledge_base_id, name, kind, options, description, written)"
+            "INSERT INTO label (knowledge_base_id, name, kind, options, description, written,"
+            " from_column, searched)"
             " VALUES (%(knowledge_base_id)s, %(name)s, %(kind)s, %(options)s, %(description)s,"
-            " %(written)s) RETURNING id"
+            " %(written)s, %(from_column)s, %(searched)s) RETURNING id"
         )
     else:
         query = (
             "UPDATE label SET name = %(name)s, options = %(options)s,"
-            " description = %(description)s, written = %(written)s WHERE id = %(id)s RETURNING id"
+            " description = %(description)s, written = %(written)s,"
+            " from_column = %(from_column)s, searched = %(searched)s"
+            " WHERE id = %(id)s RETURNING id"
         )
     with db.transaction():
         label_id: int = single(db, query, label)["id"]

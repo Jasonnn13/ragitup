@@ -18,6 +18,8 @@
     {% if chunk.keywords %}<p class="soft">Keywords: {{ chunk.keywords }}</p>{% endif %}
     {% if chunk.questions %}<p class="soft lines">Questions: {{ chunk.questions }}</p>{% endif %}
     {% if chunk.summary %}<p class="soft">Summary: {{ chunk.summary }}</p>{% endif %}
+    {% set own = labels | selectattr("from_column") | selectattr("key", "in", chunk.labels) | list %}
+    {% if own %}<p class="tags">{% for label in own if chunk.labels[label.key] %}<span>{{ label.name }}: {{ chunk.labels[label.key] }}</span> {% endfor %}</p>{% endif %}
     {% set shown = edited[chunk.id] if edited and chunk.id in edited else chunk %}
     <form method="post" action="/passages/{{ chunk.id }}">
       <input type="hidden" name="q" value="{{ q }}">
@@ -39,6 +41,7 @@
             <textarea name="summary" rows="3" maxlength="2000">{{ shown.summary }}</textarea>
           </label>
           {% endif %}
+          {% for label in own %}{{ label_field(label, shown.labels.get(label.key, ""), "None") }}{% endfor %}
           <div class="actions">
             <button name="action" value="save">Save</button>
             {% if chunk.enabled %}<button class="quiet" name="action" value="disable">Turn off</button>
@@ -86,7 +89,7 @@
     {% for label in labels %}
     {% set known = values.get(label.id) %}
     {% set shown = entered["label-%s" % label.id] if entered else known.value if known else "" %}
-    {% call label_field(label, shown, "None") %}{% if known and known.written %}<small>Written by the answer model.</small>{% endif %}{% endcall %}
+    {% call label_field(label, shown, "None") %}{% if known and known.written %}<small>Written by the answer model.</small>{% elif label.from_column %}<small>Rows with the column “{{ label.from_column }}” have their own.</small>{% endif %}{% endcall %}
     {% endfor %}
     <button class="quiet">Save labels</button>
   </form>

@@ -3,7 +3,7 @@
 import re
 from bisect import bisect_right
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 from itertools import groupby
 
@@ -183,40 +183,62 @@ def split_questions(text: str) -> list[str]:
     return [f"Question: {q}\nAnswer: {a}" for q, a in joined if q and a]
 
 
-def split_rows(blocks: list[Block], rules: Rules) -> list[str] | None:
+def split_rows(
+    blocks: list[Block],
+    rules: Rules,
+    wanted: Collection[str] = (),
+    unsearched: Collection[str] = (),
+) -> list[tuple[str, dict[str, str]]] | None:
     """Return one chunk for each table row, with its column names. None if there is no table.
 
     Text around the tables is split like any other. The name of a sheet is on each of its rows.
+    Each chunk comes with its cells in the wanted columns. The text of unsearched columns is not
+    in the chunk, which is empty if there is no other. Both are given as column_key returns them.
     """
     if not any(block.table for block in blocks):
         return None
     blocks = [block for block in blocks if not (block.sheet and block.heading)]
+    found: list[dict[str, str]] = []
 
     def split() -> Iterator[str]:
         for table, group in groupby(blocks, key=lambda block: block.table):
             if not table:
-                yield from split_text(list(group), rules)
+                for text in split_text(list(group), rules):
+                    found.append({})
+                    yield text
                 continue
             first, *rows = group
             starts = [column for column, _ in first.cells]
             names = [text[:MAX_NAME] for _, text in first.cells]
+            keys = [column_key(name) for name in names]
+            # A row can end before its last columns, which are then empty.
+            empty = {key: "" for key in keys if key in wanted}
             for row in rows:
-                sheet = [f"Sheet: {row.sheet}"] if row.sheet else []
-                yield "\n".join(within_limit([*sheet, *_named(row, starts, names)]))
-            if not rows:  # A table with only one row has no column names.
-                yield first.text.strip()
+                texts, cells = [], dict(empty)
+                for column, value in row.cells:
+                    # The name of a merged cell covers the columns after it.
+                    position = bisect_right(starts, column) - 1
+                    name, key = (names[position], keys[position]) if position >= 0 else ("", "")
+                    if key in cells:
+                        cells[key] = cells[key] or value
+                    if value and key not in unsearched:
+                        texts.append(f"{name}: {value}" if name else value)
+                if texts and row.sheet:
+                    texts.insert(0, f"Sheet: {row.sheet}")
+                if texts or any(cells.values()):
+                    found.append(cells)
+                    yield "\n".join(texts)
+            # A table with only one row has no column names.
+            if not rows and (text := first.text.strip()):
+                found.append({})
+                yield text
 
-    return [chunk for chunk in within_limit(split()) if chunk]
+    return list(zip(within_limit(split()), found, strict=True))
 
 
-def _named(row: Block, starts: list[int], names: list[str]) -> Iterator[str]:
-    """Return "name: value" for each cell."""
-    for column, value in row.cells:
-        if value:
-            # The name of a merged cell covers the columns after it.
-            position = bisect_right(starts, column)
-            name = names[position - 1] if position else ""
-            yield f"{name}: {value}" if name else value
+def column_key(name: str) -> str:
+    """Return the name as columns are compared, whatever their capital letters and spaces."""
+    return " ".join(name.split())[:MAX_NAME].lower()
 
 
 def split_pages(blocks: list[Block]) -> list[str]:

@@ -1,4 +1,4 @@
-"""Decides by their labels which files a search may use."""
+"""Decides by their labels which files and table rows a search may use."""
 
 import re
 from collections.abc import Iterable, Sequence
@@ -42,19 +42,22 @@ class FileFilter:
     """Conditions that a file must meet. Without any, every file may be used.
 
     A file has to meet all of them. Only of several with "is" for the same label, one is enough.
+    If a label takes its value from a column, each row of a table with this column has to meet
+    them by its own value.
     """
 
     conditions: tuple[Condition, ...] = ()
-    # Whether a file without a value meets a condition, if its knowledge base has the label.
+    # Whether a file or row without a value meets a condition, if its knowledge base has the label.
     missing: bool = False
 
     @property
     def text(self) -> str:
         return "\n".join(map(str, self.conditions))
 
-    def where(self) -> tuple[str, dict[str, Any]]:
+    def where(self, rows: bool = False) -> tuple[str, dict[str, Any]]:
         """Return the condition for a query with the table document, and its values.
 
+        With rows, the query also has the table chunk, and the values of table rows count.
         A label that is gone, or cannot be compared like this, leaves its files out.
         """
         parts = []
@@ -68,22 +71,35 @@ class FileFilter:
             for condition in same:
                 name = f"filter_{len(values)}"
                 values |= _values(name, condition)
-                each.append(_EXISTS.format(name=name, test=_SQL[test], equal=test in ("=", "!=")))
+                each.append(
+                    _EXISTS.format(
+                        name=name,
+                        test=_SQL[test],
+                        equal=test in ("=", "!="),
+                        value=_ROW_VALUE if rows else "document_label.value",
+                    )
+                )
             parts.append(f"({(' OR ' if test == '=' else ' AND ').join(each)})")
         return " AND ".join(parts) or "TRUE", values
 
 
 # The keys are the only comparisons that become part of a query.
 _SQL = {"=": "=", "!=": "<>", ">=": ">=", "<=": "<="}
+# An empty cell counts too, so that such a row does not get the value of its file.
+_ROW_VALUE = (
+    "coalesce(CASE WHEN from_column <> '' THEN chunk.labels ->> label.id::text END,"
+    " document_label.value)"
+)
 _EXISTS = (
     "EXISTS (SELECT 1 FROM label"
-    " LEFT JOIN document_label ON label_id = label.id AND document_id = document.id"
+    " LEFT JOIN document_label ON label_id = label.id AND document_label.document_id = document.id"
+    " CROSS JOIN LATERAL (SELECT {value} AS value) AS known"
     " WHERE label.knowledge_base_id = document.knowledge_base_id"
     " AND lower(label.name) = lower(%({name}_label)s)"
-    " AND CASE WHEN coalesce(value, '') = '' THEN %(filter_missing)s"
-    " WHEN label.kind = 'number' THEN value::numeric {test} %({name}_number)s::numeric"
-    " WHEN label.kind = 'date' THEN value {test} %({name}_date)s::text"
-    " ELSE {equal} AND lower(value) {test} lower(%({name}_text)s) END)"
+    " AND CASE WHEN coalesce(known.value, '') = '' THEN %(filter_missing)s"
+    " WHEN label.kind = 'number' THEN known.value::numeric {test} %({name}_number)s::numeric"
+    " WHEN label.kind = 'date' THEN known.value {test} %({name}_date)s::text"
+    " ELSE {equal} AND lower(known.value) {test} lower(%({name}_text)s) END)"
 )
 
 
@@ -163,15 +179,67 @@ def check_filter(db: Connection, knowledge_base_ids: list[int], wanted: FileFilt
             raise FormError(problem)
 
 
-def failing(db: Connection, document_id: int, wanted: FileFilter) -> list[Condition]:
-    """Return the conditions that a file does not meet."""
+def left_out(
+    db: Connection, knowledge_base_ids: list[int], wanted: FileFilter
+) -> tuple[list[int], list[str]]:
+    """Return the files that a search must ignore, and the search entries of table rows.
+
+    So they do not take the place of others.
+    """
+    by_file, values = wanted.where()
+    by_row, _ = wanted.where(rows=True)
+    values |= {
+        "bases": knowledge_base_ids,
+        "names": [condition.label.lower() for condition in wanted.conditions],
+    }
+    # Only here can the passages of a file differ. All others are decided once for each file.
+    has_rows = (
+        "(columns <> '' AND EXISTS (SELECT 1 FROM label WHERE from_column <> ''"
+        " AND label.knowledge_base_id = document.knowledge_base_id"
+        " AND lower(label.name) = ANY(%(names)s)))"
+    )
+    files = db.execute(
+        "SELECT id FROM document WHERE knowledge_base_id = ANY(%(bases)s)"  # noqa: S608
+        f" AND NOT (enabled AND ({has_rows} OR {by_file}))",
+        values,
+    ).fetchall()
+    # shortcut: each search sends them to Qdrant, which takes 1 second for 100,000. Above that,
+    # write the labels into its entries.
+    entries = db.execute(
+        "WITH ignored AS MATERIALIZED (SELECT chunk.id, point_id FROM chunk"  # noqa: S608
+        " JOIN document ON document.id = chunk.document_id"
+        f" WHERE knowledge_base_id = ANY(%(bases)s) AND document.enabled AND {has_rows}"
+        f" AND NOT ({by_row}))"
+        " SELECT point_id FROM ignored UNION ALL"
+        " SELECT chunk_part.point_id FROM ignored JOIN chunk_part ON chunk_id = ignored.id",
+        values,
+    ).fetchall()
+    return [row["id"] for row in files], [row["point_id"] for row in entries]
+
+
+def failing(db: Connection, chunk_id: int, wanted: FileFilter) -> list[Condition]:
+    """Return the conditions that a passage does not meet, by its own labels or its file's."""
     groups: dict[tuple[str, str], list[Condition]] = {}
     for condition in wanted.conditions:
         groups.setdefault((condition.label.lower(), condition.test), []).append(condition)
     failed = []
     for same in groups.values():
-        where, values = FileFilter(tuple(same), wanted.missing).where()
-        query = f"SELECT 1 FROM document WHERE id = %(document)s AND {where}"  # noqa: S608
-        if db.execute(query, values | {"document": document_id}).fetchone() is None:
+        where, values = FileFilter(tuple(same), wanted.missing).where(rows=True)
+        query = (
+            "SELECT 1 FROM chunk JOIN document ON document.id = chunk.document_id"  # noqa: S608
+            f" WHERE chunk.id = %(chunk)s AND {where}"
+        )
+        if db.execute(query, values | {"chunk": chunk_id}).fetchone() is None:
             failed += same
     return failed
+
+
+def row_value(db: Connection, chunk_id: int, label: str) -> str | None:
+    """Return the value of a table row. None if the value of its file counts."""
+    row = db.execute(
+        "SELECT chunk.labels ->> label.id::text AS value FROM chunk"
+        " JOIN document ON document.id = chunk.document_id JOIN label USING (knowledge_base_id)"
+        " WHERE chunk.id = %s AND lower(label.name) = lower(%s) AND from_column <> ''",
+        (chunk_id, label),
+    ).fetchone()
+    return row["value"] if row else None

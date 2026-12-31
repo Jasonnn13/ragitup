@@ -82,7 +82,7 @@ def test_every_value_is_copied(old_file: Path, db: Connection) -> None:
                 if table == "account":
                     row |= {"is_admin": True, "disabled": False}
                 if table == "chunk":
-                    row |= {"keywords": "", "questions": "", "summary": ""}
+                    row |= {"keywords": "", "questions": "", "summary": "", "labels": {}}
                     row["text"] = row["text"].replace("\0", "")
                     row["revision"] = 1  # Newer than the old file.
                 if table == "knowledge_base":
@@ -96,7 +96,7 @@ def test_every_value_is_copied(old_file: Path, db: Connection) -> None:
                 if table in {"knowledge_base", "assistant"}:
                     row |= {"owner_id": 1, "is_public": False}
                 if table == "document":
-                    row |= {"pages": "", "enabled": True}
+                    row |= {"pages": "", "enabled": True, "columns": ""}
                 if table == "source":
                     row |= {"page_limit": 2000, "account": ""}
                 if table == "assistant":

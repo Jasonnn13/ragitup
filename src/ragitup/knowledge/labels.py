@@ -44,7 +44,7 @@ def save_label(
     kind = known["kind"] if known else kind
     if kind not in KINDS:
         raise FormError("Choose what the label contains.")
-    name = " ".join(valid_name(name).split())
+    name = valid_name(name)
     # The address of a filtered list has both in one part, as "Department=HR".
     if "=" in name:
         raise FormError("The name of a label cannot contain “=”.")

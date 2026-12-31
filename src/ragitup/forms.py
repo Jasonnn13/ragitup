@@ -14,7 +14,8 @@ class FormError(Exception):
 
 
 def valid_name(name: str) -> str:
-    name = name.strip()
+    # Names that differ only in their spaces look the same on a page.
+    name = " ".join(name.split())
     if not name or len(name) > MAX_NAME:
         raise FormError(f"Enter a name of 1 to {MAX_NAME} characters.")
     return name

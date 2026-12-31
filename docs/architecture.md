@@ -105,7 +105,7 @@ PostgreSQL is the source of truth:
 | `account`, `session`, `account_link` | People with their role, active sign-ins, and links to choose a password |
 | `provider`, `provider_model` | Connections with their address and encrypted key, and models added by hand |
 | `default_model` | The default for each model type. Models are stored as `<connection ID>:<model>` everywhere ([0019](decisions/0019-models-named-with-their-connection.md)) |
-| `knowledge_base` | Owner, private or public, name, embedding model, parsing and chunking settings |
+| `knowledge_base` | Owner, private or public, name ([0070](decisions/0070-the-database-refuses-taken-names.md)), embedding model, parsing and chunking settings |
 | `document` | File or synced page, its type, status and error, the columns of its tables, and whether it is turned off. A synced page also has its source, its address, a hash of its text and a mark if the text is not processed yet |
 | `label`, `document_label` | The labels of a knowledge base, the column that a label takes its value from ([0058](decisions/0058-labels-from-columns.md)), and the value of each file with a mark if the LLM wrote it ([0052](decisions/0052-labels-on-files.md)) |
 | `chunk` | Text, position in the document, enabled flag, the ID of its Qdrant entry, the labels of a table row, and the keywords, questions and summary that the LLM wrote for it |

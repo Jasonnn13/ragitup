@@ -10,6 +10,7 @@ from pathlib import Path, PurePath
 from typing import BinaryIO
 
 import httpx
+from psycopg.errors import UniqueViolation
 
 from ragitup.crypto import Vault
 from ragitup.db import Connection, Row
@@ -119,9 +120,12 @@ def create_knowledge_base(
         raise FormError(NAME_TAKEN)
     # Each article of a law stands on its own. Short sections of other texts belong together.
     combine = parser != "laws"
-    return store.add_knowledge_base(
-        db, account["id"], name, embedding_model, parser, combine, sharing == "public"
-    )
+    try:
+        return store.add_knowledge_base(
+            db, account["id"], name, embedding_model, parser, combine, sharing == "public"
+        )
+    except UniqueViolation as error:  # Someone else added it a moment ago.
+        raise FormError(NAME_TAKEN) from error
 
 
 def save_settings(
@@ -200,7 +204,10 @@ def save_settings(
             "Instructions for pictures", picture_prompt, describing.MAX_PROMPT
         ),
     }
-    store.update_knowledge_base(db, base["id"], settings)
+    try:
+        store.update_knowledge_base(db, base["id"], settings)
+    except UniqueViolation as error:  # It was taken a moment ago, or is public elsewhere.
+        raise FormError(NAME_TAKEN) from error
 
 
 def change_model(db: Connection, tools: Tools, base: Row, model: str) -> None:

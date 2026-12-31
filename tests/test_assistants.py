@@ -362,7 +362,7 @@ def test_rating_needs_the_right_conversation(assistant: TestClient) -> None:
     path = "/assistants/1/chat"
     assert rate(assistant, path, last, "1", conversation="") == 404
     assert rate(assistant, path, last, "1", conversation=other) == 404
-    assert rate(assistant, path, last, "5") == 422
+    assert rate(assistant, path, last, "5") == 400
 
 
 ERROR = 'data: {"error": {"code": 502}, "choices": [{"delta": {"content": ""}}]}\n\n'

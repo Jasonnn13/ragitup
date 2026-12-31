@@ -428,9 +428,9 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Files in the chat**
 
-- [ ] Longer files: only the passages that fit the question go to the answer model, and the page says so. Short files are still used as a whole
-- [ ] Files and pictures in Discord, Telegram and the API, if the builder turned on attached files for the assistant
-- [ ] Limits on size, number and reading time that hold in every place
+- [x] Longer files: only the passages that fit the question go to the answer model, and the page says so. Short files are still used as a whole ([0059](decisions/0059-long-attached-files.md))
+- [x] Files and pictures in Discord, Telegram and the API, if the builder turned on attached files for the assistant
+- [x] Limits on size, number and reading time that hold in every place
 
 **Ready to share**
 

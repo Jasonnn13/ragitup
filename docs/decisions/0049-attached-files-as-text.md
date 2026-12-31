@@ -1,6 +1,6 @@
 # 0049: Attached files go to the answer model as a whole
 
-- **Status:** accepted
+- **Status:** superseded by [0059](0059-long-attached-files.md)
 - **Context:** People want to ask about a file of their own in the chat. It must not become knowledge, and nobody else may find it. In a published chat, anyone who can open the page can send files, without signing in.
 - **Decision:**
   - The files are sent together with the question. Only their name and text are kept, next to the question in PostgreSQL.

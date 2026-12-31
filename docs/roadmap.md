@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current phase: 13, Compare and share.** Status: in progress. Phases 1 to 12 are done, except for the [open tests](#open-tests). The stack is described in [architecture.md](architecture.md).
+**Current phase: none.** Phases 1 to 13 are done, except for the [open tests](#open-tests). The next phase is planned from the [backlog](#backlog) when the project owner agrees. The stack is described in [architecture.md](architecture.md).
 
 Phases 1 to 5 make up the first version: one complete path from content to a published assistant. The open tests need real accounts or people. The reasons behind the project are in [IDEA.md](../IDEA.md).
 
@@ -18,7 +18,7 @@ Phases 1 to 5 make up the first version: one complete path from content to a pub
 | 10. People and API      | Several people build together, and other programs can ask questions                          | Done, except for open tests |
 | 11. Channels and extras | More places to chat and more ways to answer                                                  | Done, except for open tests |
 | 12. Organized knowledge | Builders keep many files in order, and assistants understand pictures                        | Done, except for open tests |
-| 13. Compare and share   | Builders choose a model by its answers, and other people can start the app quickly           | Current                     |
+| 13. Compare and share   | Builders choose a model by its answers, and other people can start the app quickly           | Done, except for open tests |
 
 A phase starts only when the previous one meets its exit criteria and the project owner agrees. The owner agreed to start phases 6 to 13 with these tests open.
 
@@ -435,16 +435,17 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 **Ready to share**
 
 - [x] All checks run on GitHub for every push
-- [ ] A ready-made image, so that a tester needs only Docker, one file and one command. It is published only after the project owner agrees. Prepared: a tag such as `v0.1.0` publishes it ([0061](decisions/0061-publish-the-image-on-github.md))
+- [x] A ready-made image, so that a tester needs only Docker, one file and one command. A tag such as `v0.1.0` publishes it ([0061](decisions/0061-publish-the-image-on-github.md))
 - [x] The MIT license, chosen by the project owner ([0063](decisions/0063-mit-license.md)). The licenses of the models and programs in the image are [listed](licenses.md)
 - [x] The file storage works on a small disk, and the app warns before the disk is full ([0060](decisions/0060-small-volumes-and-a-disk-warning.md), [problem 0007](problems/0007-file-storage-stops-on-a-small-disk.md))
 
-**Improvements** (requested by the project owner while the parts above wait for a decision)
+**Improvements** (requested by the project owner)
 
 - [x] The headings of every page have an order that a screen reader can follow, and a test keeps it so
 - [x] PDFs that bring no fonts keep their headings and captions in Docker too ([problem 0010](problems/0010-pdfs-without-fonts-in-the-image.md))
 - [x] An answer can be stopped while it is written. The question returns to the field, nothing is saved, and the answer model stops
 - [x] Many questions at once no longer hold up the dashboard ([problem 0011](problems/0011-many-questions-stopped-the-dashboard.md))
+- [x] A short README with pictures. The manual is in the [guide](guide.md), and the part for developers in [development](development.md)
 
 **Exit criteria**
 

@@ -2,7 +2,7 @@
 {% macro cited(answer, id) %}
 <p class="passage">
   {%- for part in answer | split_citations -%}
-  {%- if part is string %}{{ part }}{% else %}<a class="cite" href="#source-{{ id }}-{{ part }}" aria-label="Source {{ part }}">{{ part }}</a>{% endif -%}
+  {%- if part is string %}{{ part }}{% else %}<a class="cite{% if not loop.previtem %} next{% endif %}" href="#source-{{ id }}-{{ part }}" aria-label="Source {{ part }}">{{ part }}</a>{% endif -%}
   {%- endfor -%}
 </p>
 {% endmacro %}

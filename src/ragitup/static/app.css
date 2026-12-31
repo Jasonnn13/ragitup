@@ -313,7 +313,8 @@ form + details, p + details, details + details, details + p { margin-top: 1rem; 
 .answer .passage, .greeting { margin: 0; font: 1.22rem/1.62 var(--serif); }
 /* Numbers as in a book: raised, right after their word. The padding makes them easy to hit. */
 .cite { padding: .5em .1em; border-radius: 4px; color: var(--accent); font: 600 .68em/0 "Inter", system-ui, sans-serif; text-decoration: none; vertical-align: .5em; }
-.cite + .cite { margin-left: .2em; }
+/* Directly after another number. A rule for neighbors would ignore the text between them. */
+.cite.next { margin-left: .2em; }
 .cite:hover { background: var(--tint); color: var(--ink); }
 .after { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; font-size: .92rem; }
 .rating { display: flex; gap: .25rem; }

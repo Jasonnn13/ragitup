@@ -1,5 +1,6 @@
 {% extends "assistant_page.html" if assistant else "base.html" %}
 {% from "model_options.html" import model_options %}
+{% block head %}<script src="/static/pick.js" defer></script>{% endblock %}
 {% set tab = "Settings" %}
 {% block title %}{{ assistant.name if assistant else "New assistant" }}{% endblock %}
 {% block above %}<p class="above"><a href="/assistants">All assistants</a></p>{% endblock %}
@@ -69,7 +70,7 @@
       <label class="check"><input type="checkbox" name="allow_files" aria-describedby="files-help" {% if form.allow_files %}checked{% endif %}> Let people attach files to a question</label>
       <small id="files-help">In every chat, in Discord and Telegram, and through the API. Up to {{ attachments.MAX_FILES }} files of {{ attachments.MAX_FILE_BYTES // 1024**2 }} MB at once, and {{ "{:,}".format(attachments.MAX_CHARACTERS) }} characters in a conversation, which is about 400 pages. Up to {{ "{:,}".format(excerpts.WHOLE_CHARACTERS) }} characters are sent to the answer model as a whole with every question of the conversation. Of longer files, only the passages that fit the question are sent. They never become knowledge, and are deleted with the conversation.</small>
       <label>Picture model
-        <select name="picture_model" aria-describedby="picture-help">
+        <select name="picture_model" aria-describedby="picture-help" data-models>
           <option value="">Default: {{ defaults.picture or "none, so no pictures" }}</option>
           {{ model_options(models.picture, form.picture_model, chosen.picture_model) }}
         </select>
@@ -81,7 +82,7 @@
       <h2>Answer model</h2>
       {% for problem in models_problems %}<p class="message problem">{{ problem }}</p>{% endfor %}
       <label>Model
-        <select name="llm">
+        <select name="llm" data-models>
           <option value="">Default{% if defaults.llm %}: {{ defaults.llm }}{% endif %}</option>
           {{ model_options(models.llm, form.llm, chosen.llm) }}
         </select>
@@ -104,7 +105,7 @@
       </label>
       <label class="check"><input type="checkbox" name="rerank" {% if form.rerank %}checked{% endif %}> Use a ranking model{% if not defaults.rerank %}, if one is chosen{% endif %}</label>
       <label>Ranking model
-        <select name="rerank_model">
+        <select name="rerank_model" data-models>
           <option value="">Default{% if defaults.rerank %}: {{ defaults.rerank }}{% endif %}</option>
           {{ model_options(models.rerank, form.rerank_model, chosen.rerank_model) }}
         </select>
@@ -119,7 +120,7 @@
         <small id="thorough-prompt-help">Optional. Used for choosing the searches, and for the answer together with the instructions above.</small>
       </label>
       <label>Filter model
-        <select name="filter_model" aria-describedby="filter-help">
+        <select name="filter_model" aria-describedby="filter-help" data-models>
           <option value="">None</option>
           {{ model_options(models.llm, form.filter_model, chosen.filter_model) }}
         </select>

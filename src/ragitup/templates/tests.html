@@ -1,6 +1,6 @@
 {% extends "assistant_page.html" %}
 {% set tab = "Tests" %}
-{% block head %}<script src="/static/htmx.min.js" defer></script>{% endblock %}
+{% block head %}<script src="/static/htmx.min.js" defer></script><script src="/static/pick.js" defer></script>{% endblock %}
 {% block content %}
 {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
 {% if tests %}

@@ -1,5 +1,6 @@
 {% extends "base_page.html" %}
 {% from "model_options.html" import model_options %}
+{% block head %}<script src="/static/pick.js" defer></script>{% endblock %}
 {% set tab = "Settings" %}
 {% block content %}
 <div class="with-margin">
@@ -114,7 +115,7 @@
   <p>It finds passages by meaning. You can change it until this knowledge base has its first passages. Files you already added are then processed again.</p>
   <form method="post" action="/knowledge/{{ base.id }}/model" class="stack">
     <label>Model
-      <select name="model" required>{{ model_options(models, base.embedding_model, search_model) }}</select>
+      <select name="model" required data-models>{{ model_options(models, base.embedding_model, search_model) }}</select>
     </label>
     <button class="quiet">Change search model</button>
   </form>

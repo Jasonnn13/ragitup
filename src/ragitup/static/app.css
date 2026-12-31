@@ -228,6 +228,43 @@ form + details, p + details, details + details, details + p { margin-top: 1rem; 
 .steps li::before { content: counter(step); display: grid; flex: none; place-items: center; width: 2.6rem; height: 2.6rem; border: 2px solid var(--accent); border-radius: 50%; font: 500 1.25rem/1 var(--serif); }
 .steps .done::before { content: "✓" / ""; border-color: transparent; background: var(--good-tint); color: var(--good); }
 .steps .failed::before { content: "✕" / ""; border-color: currentColor; color: var(--problem); }
+
+/* A pop-up is a sheet above the page. Its top stays in view. */
+.popup {
+  width: min(40rem, calc(100vw - 1.5rem));
+  max-height: min(46rem, calc(100dvh - 1.5rem));
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--page);
+  color: inherit;
+  box-shadow: 0 1.5rem 4rem rgb(0 0 0 / .3);
+  opacity: 0;
+  transform: translateY(.75rem);
+  transition: opacity .12s, transform .12s, display .12s allow-discrete, overlay .12s allow-discrete;
+}
+.popup[open] { opacity: 1; transform: none; transition-duration: .18s; }
+@starting-style { .popup[open] { opacity: 0; transform: translateY(.75rem); } }
+.popup::backdrop { background: rgb(0 0 0 / .45); }
+.popup-top { display: flex; position: sticky; z-index: 1; top: 0; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.1rem 1.5rem; background: var(--band); }
+.popup-top h2 { margin: 0; }
+.popup-top button { flex: none; border-color: var(--field-line); color: var(--ink); }
+.popup-body { padding: 1.5rem; }
+.popup .above { margin: 0 0 1rem; }
+.popup .stack { max-width: none; }
+.popup .with-margin { grid-template-columns: minmax(0, 1fr); }
+.popup .choices { grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); }
+.popup > p { padding: 0 1.5rem; }
+.found { padding-top: 1rem; }
+.found section + section { margin-top: 1.25rem; }
+.found h2 { margin: 0 0 .3rem; color: var(--soft); font: 600 .92rem/1.5 "Inter", system-ui, sans-serif; }
+.found ul { margin: 0; padding: 0; list-style: none; }
+.found button { width: 100%; padding: .55rem .75rem; border-color: transparent; background: none; color: inherit; font-weight: 400; text-align: left; overflow-wrap: anywhere; }
+.found button:hover { background: var(--sheet); filter: none; }
+.found [aria-current] { background: var(--tint); font-weight: 600; }
+.find { display: flex; gap: .5rem; }
+.find select { min-width: 0; }
+.find button { flex: none; }
 .steps .open { color: var(--soft); }
 .steps .open::before { border-color: var(--line); }
 .steps h3 { flex: 1; }

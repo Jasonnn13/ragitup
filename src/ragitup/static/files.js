@@ -4,6 +4,7 @@ if (upload) {
   const { files } = upload.elements;
   const status = upload.querySelector("[role=status]");
   upload.querySelector("button").hidden = true;
+  files.classList.add("at-once");
   files.addEventListener("change", () => {
     if (!files.files.length) return;
     const size = [...files.files].reduce((sum, file) => sum + file.size, 0);

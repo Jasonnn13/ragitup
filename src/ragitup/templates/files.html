@@ -5,12 +5,17 @@
 <div class="with-margin">
   <div>
     {% for problem in problems %}<p class="message problem" role="alert">{{ problem }}</p>{% endfor %}
-    <form method="post" action="/knowledge/{{ base.id }}/files" enctype="multipart/form-data" class="stack wide">
-      <label>Choose files or drop them here
+    <form method="post" id="add-files" action="/knowledge/{{ base.id }}/files" enctype="multipart/form-data" data-most="{{ max_upload_megabytes }}" class="stack wide">
+      <label>Add files
         <input type="file" name="files" accept="{{ accept }}" aria-describedby="files-help" multiple required>
-        <small id="files-help">PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), saved web pages (.html) and emails (.eml), photos and screenshots, plain text, Markdown or CSV. Hidden Excel sheets and columns, hidden slides and attachments of emails are not read. Up to {{ max_megabytes }} MB each, {{ max_upload_megabytes }} MB at once.</small>
+        <small id="files-help">Choose them or drop them here: PDF, Word, Excel, PowerPoint, web pages, emails, pictures or text, up to {{ max_megabytes }} MB each.</small>
       </label>
+      <p role="status" hidden></p>
       <button>Add files</button>
+      <details>
+        <summary>What is read</summary>
+        <p>Files that end in .pdf, .docx, .xlsx, .pptx, .html, .eml, .txt, .md or .csv, and photos and screenshots. Hidden Excel sheets and columns, hidden slides and attachments of emails are not read. Up to {{ max_upload_megabytes }} MB can be added at once.</p>
+      </details>
     </form>
     {% include "file_filter.html" %}
     {% include "chosen_files.html" %}

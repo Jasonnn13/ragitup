@@ -24,6 +24,16 @@ def test_pages_stay_out_of_the_cache_of_the_browser(admin: TestClient) -> None:
     assert "camera=()" in admin.get("/").headers["permissions-policy"]
 
 
+def test_cookie_is_only_sent_encrypted_when_the_app_is_reached_that_way(admin: TestClient) -> None:
+    for address, secure in (("http://testserver", False), ("https://testserver", True)):
+        response = TestClient(admin.app, address, follow_redirects=False).post("/login", data=ADMIN)
+        cookie = response.headers["set-cookie"]
+        assert "HttpOnly" in cookie and "SameSite=lax" in cookie
+        assert ("Secure" in cookie) is secure
+    # Without this, the app behind an HTTPS proxy takes every request for an unencrypted one.
+    assert 'FORWARDED_ALLOW_IPS: "*"' in (ROOT / "docker-compose.yml").read_text("utf-8")
+
+
 @pytest.mark.parametrize(
     "password",
     [

@@ -24,6 +24,8 @@ services:
       RAGITUP_SECRET_KEY: ${RAGITUP_SECRET_KEY:-}
       RAGITUP_ALLOWED_HOSTS: ${RAGITUP_ALLOWED_HOSTS:-}
       RAGITUP_PRIVATE_SITES: ${RAGITUP_PRIVATE_SITES:-}
+      # An HTTPS proxy in front of the app may say that a request arrived encrypted.
+      FORWARDED_ALLOW_IPS: "*"
     logging:
       driver: json-file
       options:

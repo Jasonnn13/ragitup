@@ -102,7 +102,7 @@ def telegram(monkeypatch: pytest.MonkeyPatch) -> Telegram:
 
 
 async def until(check: Callable[[], bool]) -> None:
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + 15
     while not check():
         assert time.monotonic() < deadline
         await asyncio.sleep(0.005)

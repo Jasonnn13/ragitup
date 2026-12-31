@@ -1,0 +1,25 @@
+# 0058: A label can take its value from a column of a table
+
+- **Status:** accepted
+- **Context:** In a table with one passage for each row, people ask for rows by their values, such as rooms below a price. Search by meaning and keywords cannot compare numbers or dates. RAGFlow gives each column a role: only searched, only a field to filter by, or both. Here, labels and their conditions exist for whole files ([0052](0052-labels-on-files.md), [0053](0053-filter-files-by-label.md)).
+- **Decision:**
+  - A label can name a column. Each row of a table with this column then has its own value. The builder chooses whether the passages still contain the column.
+  - A column without a label is searched, as before. The page **Labels** lists the columns that were found.
+  - The value of a row goes before the one of its file, also if the cell is empty or does not fit the kind of the label. Passages without the column have the value of their file.
+  - Numbers can have a currency sign, a percent sign and commas between thousands. Dates must be like `2026-12-31`. The file list says how many cells did not fit.
+  - The values are saved with the passage in PostgreSQL. A search sends the IDs of the rows that do not match to Qdrant, next to the files.
+- **Why:**
+  - Conditions, settings, the API and the explanation of bad answers work for rows without anything new to learn or to send.
+  - The kind of a label decides how values are compared, so "9" is less than "10".
+  - A price that cannot be read must not match by accident. This follows the rule of [0053](0053-filter-files-by-label.md): when in doubt, leave it out.
+  - With one place for all values, a change counts at once, and Qdrant never has an outdated copy.
+- **Rejected alternatives:**
+  - **A role for each column, as in RAGFlow:** a second kind of field next to labels, with conditions of its own.
+  - **Every column is a label from the start:** a table can have hundreds, and their kinds would be guesses.
+  - **Values in the entries of Qdrant:** faster above 100,000 rows. But a row can also have the value of its file, so changing that would write all its entries again.
+  - **Guess dates like 03/04/2026:** they mean different days in different countries.
+- **Consequences:**
+  - A new or changed column counts only after the files are processed again. Tables that are already there stay as they are.
+  - A number like "1,200" is read as one thousand two hundred, also if its author meant 1.2.
+  - With 100,000 rows, conditions add about one second to a search.
+  - Values of rows are not suggested in the form for conditions.

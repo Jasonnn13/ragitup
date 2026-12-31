@@ -105,9 +105,9 @@ PostgreSQL is the source of truth:
 | `provider`, `provider_model` | Connections with their address and encrypted key, and models added by hand |
 | `default_model` | The default for each model type. Models are stored as `<connection ID>:<model>` everywhere ([0019](decisions/0019-models-named-with-their-connection.md)) |
 | `knowledge_base` | Owner, private or public, name, embedding model, parsing and chunking settings |
-| `document` | File or synced page, its type, status and error, and whether it is turned off. A synced page also has its source, its address, a hash of its text and a mark if the text is not processed yet |
-| `label`, `document_label` | The labels of a knowledge base, and the value of each file with a mark if the LLM wrote it ([0052](decisions/0052-labels-on-files.md)) |
-| `chunk` | Text, position in the document, enabled flag, the ID of its Qdrant entry, and the keywords, questions and summary that the LLM wrote for it |
+| `document` | File or synced page, its type, status and error, the columns of its tables, and whether it is turned off. A synced page also has its source, its address, a hash of its text and a mark if the text is not processed yet |
+| `label`, `document_label` | The labels of a knowledge base, the column that a label takes its value from ([0058](decisions/0058-labels-from-columns.md)), and the value of each file with a mark if the LLM wrote it ([0052](decisions/0052-labels-on-files.md)) |
+| `chunk` | Text, position in the document, enabled flag, the ID of its Qdrant entry, the labels of a table row, and the keywords, questions and summary that the LLM wrote for it |
 | `chunk_part` | Small parts of a chunk and what the LLM wrote for it, each with a Qdrant entry of its own that leads to the chunk |
 | `written_extras` | What the LLM already wrote for a text of a document, so that it is not asked twice |
 | `described_picture` | What the picture model already wrote about a picture of a document, for the same reason |
@@ -136,7 +136,7 @@ Uploaded files and the text of synced pages are stored in one SeaweedFS bucket, 
 1. The upload is checked for type and size, saved, and added to the job table.
 2. The worker reads the file as a list of blocks: lines, paragraphs, headings and table rows. A file with no text fails with a reason. With the thorough PDF reader, Docling reads PDFs in a program of its own ([0029](decisions/0029-docling-for-pdfs.md)). The same program reads photos, screenshots and PDF pages that are only pictures, with either reader ([0036](decisions/0036-rapidocr-for-scans.md)). What is hidden in Excel and PowerPoint files is left out, except for rows ([0035](decisions/0035-own-readers-for-office-files.md)).
 3. Repeated page headers and footers and tables of contents are left out, unless that is turned off ([0031](decisions/0031-leave-out-page-text.md)).
-4. The blocks are split into chunks in the way chosen for the knowledge base: by length, question, heading, table row, page or slide, or not at all ([0030](decisions/0030-split-by-kind-of-document.md)). Chunk size is in tokens, estimated as four characters each. A file without headings or tables is split by length, and the file list says so. A long table gets chunks of its own, each with the column names.
+4. The blocks are split into chunks in the way chosen for the knowledge base: by length, question, heading, table row, page or slide, or not at all ([0030](decisions/0030-split-by-kind-of-document.md)). Chunk size is in tokens, estimated as four characters each. A file without headings or tables is split by length, and the file list says so. A long table gets chunks of its own, each with the column names. If each row is a chunk, the labels that name a column get their values here.
 5. If the knowledge base is set up that way, the LLM writes keywords, questions and a summary for each chunk, in one request with four at the same time ([0034](decisions/0034-write-extras-in-one-request.md)). If it fails, the document goes on without them, and the file list says so.
 6. If the knowledge base is set up that way, a program of its own takes the pictures out of the file, and the picture model describes them ([0054](decisions/0054-describe-pictures-with-a-model.md)). Each description becomes a chunk that says what it is. If it fails, the document goes on without them, and the file list says so.
 7. Chunks are sent to the embedding model in batches. If the knowledge base has a size for small passages, their parts are sent too ([0032](decisions/0032-search-small-passages-too.md)), and so is what the LLM wrote. The vector of the file name is mixed into each one with the file name weight.
@@ -179,7 +179,7 @@ The time of the next sync is set when a sync starts, so a request made during a 
 1. For a follow-up question, multi-turn optimization can rewrite it to stand on its own. This is one extra call to the LLM. Up to six earlier questions of the conversation are taken into account. The same happens with a question that came with a picture, which is then described first.
 2. If the assistant is set up that way, the LLM gives keywords for the question and translates it, in one extra call ([0033](decisions/0033-help-with-the-question.md)).
 3. The question and its translations are embedded with the model of each assigned knowledge base.
-4. Qdrant returns candidates from a keyword search and a vector search, filtered to enabled chunks in those knowledge bases, without the files that are turned off or do not meet the assistant's conditions for labels ([0053](decisions/0053-filter-files-by-label.md)). The app then checks them against PostgreSQL, and replaces small parts by the chunks they belong to.
+4. Qdrant returns candidates from a keyword search and a vector search, filtered to enabled chunks in those knowledge bases, without the files that are turned off or do not meet the assistant's conditions for labels ([0053](decisions/0053-filter-files-by-label.md)), and without the table rows that do not meet them. The app then checks them against PostgreSQL, and replaces small parts by the chunks they belong to.
 5. Both scores are scaled from 0 to 1 and combined: `keyword weight × keyword score + (1 − keyword weight) × vector score`. If a rerank model is set, its score replaces the vector score.
 6. Chunks below the similarity threshold are dropped, and the best Top N are kept. The priority of a knowledge base is added only to put them in order, so it never makes a bad chunk good enough.
 7. If people attached files to the conversation, all of their text follows as more numbered passages.
@@ -246,7 +246,7 @@ The builder enters what the answer should have said. No model is asked ([0026](d
 
 | Step | Went wrong if |
 | --- | --- |
-| The text is in the assistant's knowledge | No passage contains it, its knowledge base is not assigned, it or its file is turned off, its file does not meet the conditions for labels, or it was added or changed after the answer |
+| The text is in the assistant's knowledge | No passage contains it, its knowledge base is not assigned, it or its file is turned off, its file or table row does not meet the conditions for labels, or it was added or changed after the answer |
 | The search found it | It was not among the compared passages |
 | It scored high enough | It was below the lowest score, or behind the passages that were returned |
 | The answer model used it | It was given to the model, but the answer says something else, or a filter model left it out |

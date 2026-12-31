@@ -20,6 +20,8 @@ You need [Docker](https://docs.docker.com/get-docker/) with 4 GB of memory and 6
 
 With many files, define labels such as “Department” or “Valid until” in the **Labels** tab of a knowledge base. The answer model can fill them in for new files. The file list can then be filtered by them, and several files can be changed at once. In its settings, an assistant can be limited to files with certain labels, such as those that are still valid today.
 
+In a knowledge base that is split as **Table**, a label can take its value from a column. Search and assistants can then be limited to matching rows, such as “Price is at most 100”.
+
 To let people ask about their own files, open the **Settings** of an assistant and turn on **Let people attach files to a question** under **Advanced**. The files count only for that conversation.
 
 To make diagrams, charts and photos count too, choose a **Picture model** on the **Models** page. Then set how many pictures of each file are described, in the **Settings** of a knowledge base. The descriptions are found like any other passage. People can then also attach pictures to a question, if the assistant accepts files.

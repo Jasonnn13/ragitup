@@ -422,9 +422,9 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Tables** (RAGFlow's column roles)
 
-- [ ] For each column of a table: search in it, use it as a label of the row, or both. As before until a builder changes it
-- [ ] Filters for assistants, the test search, the search page, the API and test questions work on rows too
-- [ ] "Why is this answer bad?" says when the filter left out a row that has the answer
+- [x] For each column of a table: search in it, use it as a label of the row, or both. As before until a builder changes it ([0058](decisions/0058-labels-from-columns.md))
+- [x] Filters for assistants, the test search, the search page, the API and test questions work on rows too
+- [x] "Why is this answer bad?" says when the filter left out a row that has the answer
 
 **Files in the chat**
 

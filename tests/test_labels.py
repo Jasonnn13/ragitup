@@ -63,6 +63,16 @@ def test_bad_labels_are_refused(labelled: TestClient, form: dict[str, str], prob
     assert problem in response.text
 
 
+def test_label_that_someone_else_adds_at_the_same_time_is_refused(
+    labelled: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # It was not there yet when the names were compared.
+    monkeypatch.setattr("ragitup.knowledge.labels.is_taken", lambda *_: False)
+    response = labelled.post("/knowledge/1/labels", data=DEPARTMENT)
+    assert response.status_code == 400
+    assert "There is already a label with this name." in response.text
+
+
 def test_number_of_labels_is_limited(labelled: TestClient) -> None:
     for number in range(16):
         add(labelled, name=f"Label {number}", kind="text")

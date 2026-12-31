@@ -1,7 +1,5 @@
-import threading
-from collections.abc import Callable, Iterator, Sequence
-from contextlib import closing, contextmanager
-from functools import wraps
+from collections.abc import Iterator, Sequence
+from contextlib import closing
 
 from pydantic import BaseModel
 
@@ -10,6 +8,7 @@ from ragitup.assistants.answering import Answer, Web, answer, parse_variables
 from ragitup.assistants.attachments import AttachedFile, Upload, check_length, read_files
 from ragitup.assistants.excerpts import are_long, with_vectors
 from ragitup.assistants.looking import look_at, picture_model
+from ragitup.assistants.places import in_a_place
 from ragitup.assistants.thorough import Searching
 from ragitup.db import Connection, Row
 from ragitup.forms import (
@@ -40,8 +39,6 @@ MAX_LANGUAGES = 5
 NO_FILES = "This assistant does not accept files."
 # How many searches a builder can allow for a thorough answer. One would be a quick answer.
 SEARCHES = (2, 10)
-# Each answer holds a thread and up to two connections to the database. The pages need the rest.
-MAX_ANSWERS = 20
 TEXT_LIMITS = {
     "avatar": ("Picture", 16),
     "description": ("Description", 500),
@@ -53,13 +50,6 @@ TEXT_LIMITS = {
     "empty_reply": ("Reply when nothing is found", 1000),
     "thorough_prompt": ("Instructions for thorough answers", 5000),
 }
-
-
-_places = threading.BoundedSemaphore(MAX_ANSWERS)
-
-
-class TooBusy(FormError):
-    """So many answers are being written that another one would hold up everyone."""
 
 
 class AssistantForm(BaseModel):
@@ -208,27 +198,7 @@ def valid_question(question: str) -> str:
     return question
 
 
-@contextmanager
-def _place() -> Iterator[None]:
-    """Take one of the places for answers, or refuse at once if there is none."""
-    if not _places.acquire(blocking=False):
-        raise TooBusy("Many questions are being answered right now. Try again in a minute.")
-    try:
-        yield
-    finally:
-        _places.release()
-
-
-def _in_a_place[**P, T](answering: Callable[P, Iterator[T]]) -> Callable[P, Iterator[T]]:
-    @wraps(answering)
-    def limited(*args: P.args, **kwargs: P.kwargs) -> Iterator[T]:
-        with _place():
-            yield from answering(*args, **kwargs)
-
-    return limited
-
-
-@_in_a_place
+@in_a_place
 def ask(
     db: Connection,
     tools: Tools,

@@ -326,6 +326,7 @@ A streamed answer starts with the first piece of text. A problem before it gets 
 
 - **Embeddings exist only in Qdrant.** If its data is lost, the index can be restored from a backup. Without one, every chunk has to be embedded again, which costs money.
 - **One app process only.** The background threads and the bots must not run twice, so the app cannot be scaled across several processes or machines.
+- **At most 20 answers are written at the same time.** One more question is refused with a request to try again ([0062](decisions/0062-at-most-20-answers-at-once.md)).
 - **The warning about a full disk can come too late.** The app sees the space of the disk with its own data folder. In Docker Desktop that is a virtual disk, which can seem almost empty while the computer's disk is full. Volumes that were moved to other disks are not checked either.
 - **Sign-in can be blocked by others.** Someone who can reach the app and knows a username can keep that person from signing in, because Docker hides the addresses of visitors. People who are already signed in are not affected.
 - **A slow file delays the others.** Files are processed one at a time. The thorough PDF reader takes 1 to 5 seconds for each page and is stopped after 2 minutes plus 20 seconds for each page, at most 2 hours. A scanned page takes about 10 seconds, with a limit of 60. The other readers have no time limit. The dashboard stays usable.

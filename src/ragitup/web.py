@@ -7,6 +7,7 @@ from typing import Annotated
 from urllib.parse import urlsplit
 
 from fastapi import Depends, Request
+from fastapi.responses import PlainTextResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from ragitup.db import Connection
@@ -34,6 +35,21 @@ SECURITY_HEADERS = {
     "Referrer-Policy": "same-origin",
     "X-Content-Type-Options": "nosniff",
 }
+
+
+def protected(request: Request, response: Response) -> Response:
+    """Add the rules that the browser must follow for this response."""
+    for name, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+    if request.url.path.startswith("/static/fonts/") and response.status_code < 400:
+        # Checked again on each page, fonts arrive late, and the text jumps.
+        # A changed font needs a new file name.
+        rule = "public, max-age=31536000, immutable"
+    else:
+        # Browsers ask whether something changed, so an update never mixes old and new.
+        rule = "no-cache"
+    response.headers["Cache-Control"] = rule
+    return response
 
 
 class RedirectTo(Exception):
@@ -67,6 +83,16 @@ def body_problem(request: Request) -> tuple[int, str] | None:
     # The server has already checked that this is a number and that the body is not longer.
     if int(request.headers.get("content-length", 0)) > limit:
         return 413, f"This is too large. The limit is {limit // 1024**2} MB at once."
+    return None
+
+
+def refusal(request: Request) -> Response | None:
+    """Return the answer to a request that no page should see."""
+    if is_cross_site(request):
+        return PlainTextResponse("This request came from another website.", status_code=403)
+    if problem := body_problem(request):
+        status, message = problem
+        return PlainTextResponse(message, status_code=status)
     return None
 
 

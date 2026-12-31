@@ -7,7 +7,7 @@ import httpx
 import psycopg
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import PlainTextResponse, RedirectResponse, Response
+from fastapi.responses import RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from qdrant_client import QdrantClient
 
@@ -46,14 +46,7 @@ from ragitup.testing import routes as testing
 from ragitup.testing.tester import Tester
 from ragitup.tracing import routes as tracing
 from ragitup.tracing.tracer import Tracer
-from ragitup.web import (
-    PACKAGE,
-    SECURITY_HEADERS,
-    RedirectTo,
-    body_problem,
-    is_cross_site,
-    templates,
-)
+from ragitup.web import PACKAGE, RedirectTo, protected, refusal, templates
 from ragitup.websearch import routes as websearch
 
 logger = logging.getLogger(__name__)
@@ -172,22 +165,8 @@ def create_app(
     async def protect(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        if is_cross_site(request):
-            return PlainTextResponse("This request came from another website.", status_code=403)
-        if problem := body_problem(request):
-            status, message = problem
-            return PlainTextResponse(message, status_code=status)
-        response = await call_next(request)
-        for name, value in SECURITY_HEADERS.items():
-            response.headers.setdefault(name, value)
-        # Browsers ask whether a page or style changed, so an update never mixes old and new.
-        # Fonts are kept: checked again on each page they arrive late, and the text jumps.
-        # A changed font needs a new file name.
-        is_font = request.url.path.startswith("/static/fonts/") and response.status_code < 400
-        response.headers["Cache-Control"] = (
-            "public, max-age=31536000, immutable" if is_font else "no-cache"
-        )
-        return response
+        response = refusal(request) or await call_next(request)
+        return protected(request, response)
 
     # Without this, another website could point its own domain at this app (DNS rebinding).
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(config.allowed_hosts))

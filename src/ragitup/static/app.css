@@ -263,7 +263,7 @@ form + details, p + details, details + details, details + p { margin-top: 1rem; 
 .source:target, .source.lit { border-color: var(--accent); background: color-mix(in srgb, var(--tint) 45%, transparent); }
 .ask { display: flex; gap: .5rem; padding: .45rem; border: 1px solid var(--field-line); border-radius: 14px; background: var(--sheet); }
 .ask input, .ask select { min-width: 0; border: 0; background: none; }
-.ask select { width: auto; max-width: 14rem; border-right: 1px solid var(--line); border-radius: 0; }
+.ask select { flex: none; width: auto; max-width: 14rem; border-right: 1px solid var(--line); border-radius: 0; }
 .ask option { background: var(--sheet); }
 .ask button { flex: none; border-radius: 9px; }
 .ask:has(input:focus-visible) { outline: 3px solid var(--button, var(--accent)); outline-offset: 1px; }

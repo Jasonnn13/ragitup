@@ -477,6 +477,10 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 - [x] The mark of RagItUp beside its name. "Private" and "Public" stand in the same place everywhere
 - [x] Buttons show that they are working, and a page with unsaved settings asks before it is left
 - [x] The text stays in place when another page opens
+- [x] Help texts are short, with the rest behind "More"
+- [x] Knowledge bases are created on a page of their own, like assistants. The kinds of sources are a list that says what each one copies
+- [x] Accounts and backup are tabs beside your own account
+- [x] A drawing of its own on the Overview page
 
 **Security**
 

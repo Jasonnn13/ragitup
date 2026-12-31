@@ -212,9 +212,15 @@ def cited_numbers(answer: str) -> list[int]:
 
 
 def split_citations(answer: str) -> list[str | int]:
-    """Return the answer as text and passage numbers, in order."""
-    parts = re.split(r"\[(\d+)\]", answer)
-    return [int(part) if index % 2 else part for index, part in enumerate(parts)]
+    """Return the answer as text and passage numbers, in order.
+
+    A number follows its text without a space, so it never starts a line.
+    """
+    *cited, rest = re.split(r"\[(\d+)\]", answer)
+    return [
+        *(int(part) if index % 2 else part.rstrip(" ") for index, part in enumerate(cited)),
+        rest,
+    ]
 
 
 def _turns(history: list[Turn]) -> list[Message]:

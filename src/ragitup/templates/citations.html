@@ -6,10 +6,10 @@
   {%- endfor -%}
 </p>
 {% endmacro %}
-{% macro note(number, source, id, public) %}
-<details class="note source{% if source.url %} web{% endif %}" id="source-{{ id }}-{{ number }}">
-  <summary><strong>{{ number }}. {{ source.document_name }}</strong> {% if source.url %}<span class="soft site">Web page on {{ source.url | site }}</span> {% endif %}<span class="start" aria-hidden="true">{{ source.text | truncate(160) }}</span></summary>
-  <p class="passage">{{ source.text }}</p>
+{% macro note(number, source, answer, id, public) %}
+<details class="source" id="source-{{ id }}-{{ number }}">
+  <summary><span class="number">{{ number }}</span> <strong>{{ source.document_name }}</strong> {% if source.url %}<span class="soft">Web page on {{ source.url | site }}</span> {% endif %}<span class="start" aria-hidden="true">{{ source.text | quote(answer, number) }}</span></summary>
+  <p class="passage" tabindex="0">{{ source.text }}</p>
   {% if source.url %}<p><a href="{{ source.url }}" target="_blank" rel="noreferrer nofollow">Open the web page</a></p>
   {% elif source.attached %}<p class="soft">From an attached file.</p>
   {% elif public %}

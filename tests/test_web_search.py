@@ -302,7 +302,7 @@ def test_unusual_text_is_saved_and_shown_as_text(online: TestClient, web: Web) -
     web.results = [LAW | {"title": None, "content": "<b>20\0 days\ud800</b>"}]
     html = ask(online)["html"]
     assert "&lt;b&gt;20 days&lt;/b&gt;" in html
-    assert "1. law.example" in html
+    assert "<strong>law.example</strong>" in html
 
 
 def test_saved_test_does_not_expect_a_web_page(online: TestClient) -> None:

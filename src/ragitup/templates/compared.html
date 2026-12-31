@@ -12,7 +12,7 @@
   <button type="button" class="quiet small" value="{{ item.model }}" {% if used %}disabled{% endif %}>{{ "Used by this assistant" if used else "Use this model" }}</button>
   {% if item.answer.sources %}
   <div class="margin" role="group" aria-label="Sources">
-    {% for number, source in item.answer.sources | dictsort %}{{ note(number, source, id, false) }}{% endfor %}
+    {% for number, source in item.answer.sources | dictsort %}{{ note(number, source, item.answer.text, id, false) }}{% endfor %}
   </div>
   {% endif %}
   {% endif %}

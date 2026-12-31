@@ -188,6 +188,7 @@ The time of the next sync is set when a sync starts, so a request made during a 
 9. If nothing is left, the configured reply is returned without calling the LLM, and the question is marked as unanswered.
 10. Otherwise the numbered chunks go into the system prompt and the LLM's answer is streamed back ([0012](decisions/0012-stream-answers-as-json-lines.md)). If the LLM finds no answer in the chunks, the configured reply is given as in step 9 ([0013](decisions/0013-model-marks-missing-answers.md)).
 11. Citation numbers that do not match a supplied chunk are removed, and the message is saved with its sources. An answer that fails halfway is not saved.
+12. Beside the answer, the preview of each source starts at the sentence that fits the cited text best ([0068](decisions/0068-previews-start-at-the-proof.md)).
 
 If Langfuse is connected, the steps above are recorded with their texts, models and times. After the answer, a background thread sends them ([0020](decisions/0020-langfuse-over-opentelemetry.md)). A conversation is named by its number there, because its token would let someone continue it.
 

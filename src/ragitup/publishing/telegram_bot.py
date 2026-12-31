@@ -4,16 +4,19 @@ import asyncio
 import logging
 import re
 from contextlib import suppress
+from functools import partial
 from typing import Any
 
 import httpx
 
+from ragitup.assistants.attachments import MAX_FILE_BYTES, Upload
 from ragitup.publishing import bots
 from ragitup.publishing.bots import (
     AnswerFunction,
     ChosenFunction,
     Memory,
     TokenRejected,
+    sent_file,
     split_message,
 )
 
@@ -30,6 +33,16 @@ SEND_ATTEMPTS = 3
 CONFLICT = 409
 MAX_REFUSED = 20
 MAX_NAME = 200
+# Telegram sends each file of an album as a message of its own, shortly after one another.
+ALBUM_SECONDS = 1
+# What a message can contain, with a name for files that have none.
+FILES = {
+    "document": "file",
+    "video": "video.mp4",
+    "audio": "audio.mp3",
+    "voice": "voice.ogg",
+    "video_note": "video.mp4",
+}
 
 
 class TelegramError(Exception):
@@ -61,10 +74,13 @@ class Bot:
             transport=transport, timeout=httpx.Timeout(10, read=LONG_POLL + 15)
         )
         self._answering: set[asyncio.Task[None]] = set()
+        # The messages of albums that are still arriving, by the album's ID.
+        self._albums: dict[str, list[dict[str, Any]]] = {}
 
     async def start(self, token: str) -> None:
         """Answer messages until the bot is stopped."""
         self._address = f"{ADDRESS}/bot{token}"
+        self._files_address = f"{ADDRESS}/file/bot{token}"
         me = await self._call("getMe")
         self._id = me["id"]
         # Also the command of a group, such as /ask@helper_bot.
@@ -104,20 +120,32 @@ class Bot:
         await self._http.aclose()
 
     def _start_answer(self, message: dict[str, Any]) -> None:
+        album = message.get("media_group_id")
+        if album in self._albums:
+            self._albums[album].append(message)
+            return
+        messages = [message]
+        if album is not None:
+            self._albums[album] = messages
         # Not awaited, so one slow answer does not hold up the next question.
-        task = asyncio.create_task(self._reply(message))
+        task = asyncio.create_task(self._reply(messages, album))
         self._answering.add(task)
         task.add_done_callback(self._answering.discard)
 
-    async def _reply(self, message: dict[str, Any]) -> None:
+    async def _reply(self, messages: list[dict[str, Any]], album: str | None) -> None:
+        if album is not None:
+            await asyncio.sleep(ALBUM_SECONDS)
+            del self._albums[album]
         try:
-            await self._try_reply(message)
+            await self._try_reply(messages)
         except TelegramError as error:
             logger.warning("A reply could not be sent to Telegram: %s", error)
         except Exception:
             logger.exception("A message from Telegram could not be answered")
 
-    async def _try_reply(self, message: dict[str, Any]) -> None:
+    async def _try_reply(self, messages: list[dict[str, Any]]) -> None:
+        # Only one message of an album has the text.
+        message = next((item for item in messages if item.get("caption")), messages[0])
         sender = message.get("from")
         question = self._question(message)
         if sender is None or sender["is_bot"] or question is None:
@@ -129,6 +157,7 @@ class Bot:
         if chosen is not None and chat not in chosen:
             self._refuse(message["chat"])
             return
+        files = [file for item in messages for file in self._files(item)]
         target = {"chat_id": chat}
         if message.get("is_topic_message"):
             target["message_thread_id"] = message["message_thread_id"]
@@ -136,7 +165,7 @@ class Bot:
         typing = asyncio.create_task(self._show_typing(target))
         try:
             reply = await asyncio.to_thread(
-                self._answer, self._assistant_id, conversation, question
+                self._answer, self._assistant_id, conversation, question, files
             )
         finally:
             typing.cancel()
@@ -160,7 +189,7 @@ class Bot:
 
     def _question(self, message: dict[str, Any]) -> str | None:
         """Return the text without mention and command, or None if it was not meant for the bot."""
-        text = message.get("text", "")
+        text = message.get("text") or message.get("caption", "")
         private = message["chat"]["type"] == "private"
         replied_to = message.get("reply_to_message", {}).get("from", {}).get("id")
         if not private and replied_to != self._id and not self._mention.search(text):
@@ -168,6 +197,36 @@ class Bot:
         text = self._mention.sub("", text).strip()
         # Telegram sends /start when someone opens the bot.
         return re.sub(r"^/\w+(?=\s|$)", "", text).strip()
+
+    def _files(self, message: dict[str, Any]) -> list[Upload]:
+        found = [(name, message[kind]) for kind, name in FILES.items() if kind in message]
+        if "photo" in message:
+            # The same picture in several sizes, the largest last.
+            found.append(("photo.jpg", message["photo"][-1]))
+        return [
+            sent_file(
+                file.get("file_name") or name,
+                file.get("file_size", 0),
+                partial(self._download, file["file_id"]),
+            )
+            for name, file in found
+        ]
+
+    async def _download(self, file_id: str) -> bytes:
+        file = await self._call("getFile", file_id=file_id)
+        content = b""
+        try:
+            address = f"{self._files_address}/{file['file_path']}"
+            async with self._http.stream("GET", address) as response:
+                response.raise_for_status()
+                async for block in response.aiter_bytes(1024**2):
+                    content += block
+                    if len(content) > MAX_FILE_BYTES:  # The stated size was wrong.
+                        break
+        except httpx.HTTPError as error:
+            # Without the cause, which contains the address with the token.
+            raise TelegramError(f"A download failed with {type(error).__name__}") from None
+        return content
 
     async def _show_typing(self, target: dict[str, int]) -> None:
         with suppress(TelegramError, TokenRejected):

@@ -4,11 +4,15 @@ import asyncio
 import logging
 import re
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Coroutine, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import partial
-from typing import Any
+from io import BytesIO
+from typing import Any, BinaryIO
+
+from ragitup.assistants.attachments import Upload
+from ragitup.forms import FormError
 
 logger = logging.getLogger(__name__)
 
@@ -18,14 +22,15 @@ MAX_MESSAGE = 2000
 CONVERSATION_SECONDS = 3600
 FIRST_RETRY = 5
 LAST_RETRY = 300
+DOWNLOAD_SECONDS = 30
 
 # The chat app and the assistant's ID.
 Key = tuple[str, int]
 # The generation of the data and the ID in it, because a restore gives IDs another meaning.
 Conversation = tuple[int, int]
 Reply = tuple[str, Conversation | None]
-# Gets the assistant's ID, the conversation and the question. None means: do not reply.
-AnswerFunction = Callable[[int, Conversation | None, str], Reply | None]
+# Gets the assistant's ID, the conversation, the question and its files. None: do not reply.
+AnswerFunction = Callable[[int, Conversation | None, str, Sequence[Upload]], Reply | None]
 # Gets the assistant's ID. Returns the IDs of the chats that get answers, or None for all.
 ChosenFunction = Callable[[int], set[int] | None]
 
@@ -68,7 +73,7 @@ class Bots:
         self,
         apps: Mapping[str, ChatApp],
         wanted: Callable[[], dict[Key, str]],
-        answer: Callable[[str, int, Conversation | None, str], Reply | None],
+        answer: Callable[[str, int, Conversation | None, str, Sequence[Upload]], Reply | None],
         chosen: ChosenFunction,
     ) -> None:
         self._apps = apps
@@ -155,6 +160,26 @@ class Bots:
             await asyncio.sleep(delay)
             del self._problems[key]
             delay = min(delay * 2, LAST_RETRY)
+
+
+def sent_file(name: str, size: int, download: Callable[[], Coroutine[Any, Any, bytes]]) -> Upload:
+    """Return a file from a chat app. It is downloaded only when its content is needed.
+
+    Called in the event loop. The content is read in another thread, where questions are answered.
+    """
+    loop = asyncio.get_running_loop()
+
+    def read() -> BinaryIO:
+        waiting = asyncio.run_coroutine_threadsafe(download(), loop)
+        try:
+            return BytesIO(waiting.result(DOWNLOAD_SECONDS))
+        except Exception as error:  # Each chat app raises its own.
+            waiting.cancel()
+            # Only its type, because the text can contain the address of the file.
+            logger.warning("A file could not be downloaded: %s", type(error).__name__)
+            raise FormError(f"{name}: the file could not be downloaded. Send it again.") from None
+
+    return Upload(name, size, read)
 
 
 def split_message(text: str) -> list[str]:

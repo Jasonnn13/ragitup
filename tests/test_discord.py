@@ -1,7 +1,7 @@
 import asyncio
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from types import SimpleNamespace
@@ -13,6 +13,7 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
+from ragitup.assistants.attachments import Upload
 from ragitup.config import Config
 from ragitup.main import create_app
 from ragitup.publishing import bots
@@ -28,6 +29,7 @@ from ragitup.publishing.chat_apps import CHAT_APPS
 from ragitup.publishing.discord_bot import Bot
 from ragitup.retrieval.index import Index
 from tests.conftest import ADMIN, CONNECTION, DEFAULTS, FORM, LEAVE, Outside, stored_data, upload
+from tests.test_assistants import change
 
 TOKEN = "discord-token-for-tests"
 OTHER_TOKEN = "another-token-for-tests"
@@ -112,11 +114,11 @@ def test_bot_connects_and_answers_with_sources(client: TestClient) -> None:
     assert "Connected as helper" in page
     assert TOKEN not in page
     [bot] = FakeBot.running
-    reply = bot.answer(1, None, QUESTION)
+    reply = bot.answer(1, None, QUESTION, ())
     assert reply is not None
     text, conversation = reply
     assert text == "Yes [1].\n\nSources: [1] leave.txt"
-    assert bot.answer(1, conversation, QUESTION) == (text, conversation)
+    assert bot.answer(1, conversation, QUESTION, ()) == (text, conversation)
     assert "Discord" in client.get("/assistants/1/questions").text
 
 
@@ -124,10 +126,10 @@ def test_deleted_conversation_does_not_silence_the_bot(client: TestClient) -> No
     save_token(client)
     eventually(lambda: tokens() == [TOKEN])
     [bot] = FakeBot.running
-    first = bot.answer(1, None, QUESTION)
+    first = bot.answer(1, None, QUESTION, ())
     assert first is not None
     client.post("/assistants/1/questions/delete")
-    second = bot.answer(1, first[1], QUESTION)
+    second = bot.answer(1, first[1], QUESTION, ())
     assert second is not None
     assert second[0] == first[0]
     assert second[1] != first[1]
@@ -139,7 +141,7 @@ def test_unpublishing_disconnects_the_bot_and_silences_it(client: TestClient) ->
     [bot] = FakeBot.running
     set_state(client, "unpublish")
     assert tokens() == []
-    assert bot.answer(1, None, QUESTION) is None
+    assert bot.answer(1, None, QUESTION, ()) is None
     set_state(client, "publish")
     eventually(lambda: tokens() == [TOKEN])
 
@@ -208,7 +210,7 @@ def test_provider_problem_is_not_shown_in_discord(client: TestClient, outside: O
     save_token(client)
     eventually(lambda: tokens() == [TOKEN])
     outside.reply = lambda request: httpx.Response(402)
-    reply = FakeBot.running[0].answer(1, None, QUESTION)
+    reply = FakeBot.running[0].answer(1, None, QUESTION, ())
     assert reply == ("The assistant is not available right now. Try again later.", None)
 
 
@@ -216,8 +218,27 @@ ME = SimpleNamespace(id=7, bot=True)
 ADA = SimpleNamespace(id=1, bot=False)
 
 
+class SentFile:
+    """Stands in for a file of a message. It remembers whether it was downloaded."""
+
+    def __init__(self, filename: str, content: bytes, size: int | None = None) -> None:
+        self.filename = filename
+        self.size = len(content) if size is None else size
+        self.content = content
+        self.downloads = 0
+
+    async def read(self) -> bytes:
+        self.downloads += 1
+        if not self.content:
+            raise discord.DiscordException("https://cdn.example/secret")
+        return self.content
+
+
 class Message:
-    def __init__(self, content: str, author: Any = ADA, server: bool = True) -> None:
+    def __init__(
+        self, content: str, author: Any = ADA, server: bool = True, files: tuple[SentFile, ...] = ()
+    ) -> None:
+        self.attachments = files
         self.content = content
         self.author = author
         self.guild = SimpleNamespace(id=5) if server else None
@@ -243,7 +264,10 @@ def heard(monkeypatch: pytest.MonkeyPatch) -> Callable[..., list[tuple[Conversat
         threads = set()
 
         def answer(
-            assistant_id: int, conversation: Conversation | None, question: str
+            assistant_id: int,
+            conversation: Conversation | None,
+            question: str,
+            uploads: Sequence[Upload],
         ) -> tuple[str, Conversation]:
             questions.append((conversation, question))
             threads.add(threading.get_ident())
@@ -270,6 +294,66 @@ def test_bot_answers_mentions_and_direct_messages(heard: Callable[..., Any]) -> 
 def test_bot_ignores_other_messages_and_other_bots(heard: Callable[..., Any]) -> None:
     other_bot = SimpleNamespace(id=2, bot=True)
     assert heard(Message("Hello all"), Message("<@7> Loop?", author=other_bot)) == []
+
+
+def ask_with(client: TestClient, monkeypatch: pytest.MonkeyPatch, message: Message) -> str:
+    """Send a message to a real Bot of the assistant with the ID 1, and return the reply."""
+    save_token(client)
+    eventually(lambda: tokens() == [TOKEN])
+    monkeypatch.setattr(Bot, "user", ME)
+
+    async def run() -> None:
+        await Bot(1, FakeBot.running[0].answer).on_message(message)  # type: ignore[arg-type]
+
+    asyncio.run(run())
+    return "".join(message.replies)
+
+
+def test_bot_uses_attached_files_only_if_the_builder_allows_it(
+    client: TestClient, outside: Outside, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file = SentFile("invoice.txt", b"The total is 1,250 euros.")
+    refused = ask_with(client, monkeypatch, Message("<@7> Total?", files=(file,)))
+    assert refused == "This assistant does not accept files."
+    silent = Message("", server=False, files=(file,))
+    assert ask_with(client, monkeypatch, silent) == "This assistant does not accept files."
+    assert file.downloads == 0
+
+    change(client, allow_files="on")
+    message = Message("<@7> Total?", files=(file,))
+    assert "Yes" in ask_with(client, monkeypatch, message)
+    assert "The total is 1,250 euros." in outside.requests[-1].content.decode()
+    silent = Message("", server=False, files=(file,))
+    assert "Write your question" in ask_with(client, monkeypatch, silent)
+    assert file.downloads == 1
+
+    long = SentFile("manual.txt", b"Check the machine each week. " * 2_000)
+    message = Message("<@7> Total?", files=(long,))
+    assert "Only the passages of the long files" in ask_with(client, monkeypatch, message)
+
+
+@pytest.mark.parametrize(
+    ("file", "reason", "downloads"),
+    [
+        (SentFile("a.txt", b"A", 11 * 1024**2), "a.txt: the file is larger than 10 MB.", 0),
+        (SentFile("a.txt", b"A" * 11 * 1024**2, 1), "a.txt: the file is larger than 10 MB.", 1),
+        (SentFile("a.mp3", b"A"), "a.mp3: this type of file cannot be read.", 0),
+        (SentFile("a.txt", b""), "a.txt: the file could not be downloaded.", 1),
+    ],
+)
+def test_unsuitable_file_gets_a_reply_with_the_reason(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    file: SentFile,
+    reason: str,
+    downloads: int,
+) -> None:
+    change(client, allow_files="on")
+    message = Message("<@7> Total?", files=(file,))
+    assert reason in ask_with(client, monkeypatch, message)
+    assert file.downloads == downloads
+    assert "secret" not in caplog.text
 
 
 def test_people_do_not_share_a_conversation(heard: Callable[..., Any]) -> None:

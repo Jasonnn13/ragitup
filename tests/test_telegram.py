@@ -3,7 +3,7 @@ import json
 import logging
 import threading
 import time
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -11,15 +11,19 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from ragitup.assistants.attachments import Upload
 from ragitup.config import Config
 from ragitup.main import create_app
-from ragitup.publishing import bots
+from ragitup.publishing import bots, telegram_bot
 from ragitup.publishing.bots import Conversation
 from ragitup.publishing.chat_apps import CHAT_APPS
 from ragitup.publishing.telegram_bot import Bot
 from ragitup.retrieval.index import Index
 from tests.conftest import FORM, Outside, stored_data
+from tests.test_assistants import change
+from tests.test_attached_files import NETWORK, look_or_answer
 from tests.test_discord import eventually
+from tests.test_pictures import picture
 
 TOKEN = "123456:telegram-token-for-the-tests"
 QUESTION = "How many vacation days?"
@@ -38,6 +42,8 @@ class Telegram:
         self.heard: list[tuple[Conversation | None, str]] = []
         # Answers to give instead of the real ones, by method.
         self.problems: dict[str, list[httpx.Response | Exception]] = {}
+        # The content of files, by their ID.
+        self.files: dict[str, bytes] = {}
 
     def write(self, text: str | None, sender: dict[str, Any] = ADA, **more: Any) -> None:
         number = len(self.updates) + 1
@@ -47,8 +53,12 @@ class Telegram:
         self.updates.append({"update_id": number, "message": message | more})
 
     async def __call__(self, request: httpx.Request) -> httpx.Response:
-        _, bot, method = request.url.path.split("/")
         assert request.url.host == "api.telegram.org"
+        if request.url.path.startswith(f"/file/bot{TOKEN}/documents/"):
+            self.calls.append("download")
+            content = self.files[request.url.path.rpartition("/")[2]]
+            return httpx.Response(200 if content else 500, content=content)
+        _, bot, method = request.url.path.split("/")
         self.calls.append(method)
         if bot != f"bot{TOKEN}":
             return problem(401, "Unauthorized")
@@ -69,6 +79,8 @@ class Telegram:
                 result = [item for item in self.updates if item["update_id"] >= offset]
             if not result:
                 await asyncio.sleep(0.01)
+        elif method == "getFile":
+            result = {"file_path": f"documents/{values['file_id']}"}
         elif method == "sendMessage":
             self.sent.append(values)
         # Not json=…, which cannot send half a character.
@@ -105,7 +117,10 @@ def run(
     """Run a bot while the steps happen."""
 
     def answer(
-        assistant_id: int, conversation: Conversation | None, question: str
+        assistant_id: int,
+        conversation: Conversation | None,
+        question: str,
+        uploads: Sequence[Upload],
     ) -> tuple[str, Conversation]:
         telegram.heard.append((conversation, question))
         return reply(question), (5, 42)
@@ -308,6 +323,92 @@ def test_assistant_answers_in_telegram(
     asked = client.get("/assistants/1/questions").text
     assert "Telegram" in asked
     assert "/start" not in asked
+
+
+def document(name: str, size: int = 10, **more: Any) -> dict[str, Any]:
+    return {
+        "document": {"file_id": name, "file_name": name, "file_size": size},
+        "text": None,
+    } | more
+
+
+def connect(client: TestClient, monkeypatch: pytest.MonkeyPatch, **settings: str) -> None:
+    monkeypatch.setattr(telegram_bot, "ALBUM_SECONDS", 0.2)
+    change(client, **settings)
+    save_token(client)
+    eventually(lambda: "Connected as @helper_bot" in page(client))
+
+
+def test_files_are_used_only_if_the_builder_allows_it(
+    client: TestClient, telegram: Telegram, outside: Outside, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connect(client, monkeypatch)
+    telegram.files = {"invoice.txt": b"The total is 1,250 euros."}
+    telegram.write(**document("invoice.txt", caption="Total?"))
+    eventually(lambda: telegram.texts() == ["This assistant does not accept files."])
+    assert "getFile" not in telegram.calls
+
+    change(client, allow_files="on")
+    telegram.write(**document("invoice.txt", caption="Total?"))
+    eventually(lambda: len(telegram.sent) == 2)
+    assert "The total is 1,250 euros." in outside.requests[-1].content.decode()
+    # Without a question.
+    telegram.write(**document("invoice.txt"))
+    eventually(lambda: "Write your question" in telegram.texts()[-1])
+    assert telegram.calls.count("download") == 1
+
+
+def test_picture_is_described(
+    client: TestClient, telegram: Telegram, outside: Outside, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    outside.reply = look_or_answer()
+    connect(client, monkeypatch, allow_files="on", picture_model="1:acme/chat")
+    telegram.files = {"large": picture(format="JPEG")}
+    sizes = [{"file_id": "small", "file_size": 1}, {"file_id": "large", "file_size": 9}]
+    telegram.write(None, photo=sizes, caption="Where is it?")
+    eventually(lambda: len(telegram.sent) == 1)
+    assert NETWORK in outside.requests[-1].content.decode()
+
+
+def test_files_of_an_album_belong_together(
+    client: TestClient, telegram: Telegram, outside: Outside, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connect(client, monkeypatch, allow_files="on")
+    telegram.files = {"a.txt": b"First text.", "b.txt": b"Second text."}
+    telegram.write(**document("a.txt", media_group_id="5"))
+    telegram.write(**document("b.txt", media_group_id="5", caption="What is written there?"))
+    eventually(lambda: len(telegram.sent) == 1)
+    asked = outside.requests[-1].content.decode()
+    assert "First text." in asked
+    assert "Second text." in asked
+
+
+@pytest.mark.parametrize(
+    ("message", "reason", "downloads"),
+    [
+        (document("a.txt", 11 * 1024**2), "a.txt: the file is larger than 10 MB.", 0),
+        (document("huge.txt", 1), "huge.txt: the file is larger than 10 MB.", 1),
+        (document("a.exe"), "a.exe: this type of file cannot be read.", 0),
+        ({"text": None, "voice": {"file_id": "v"}}, "voice.ogg: this type of file", 0),
+        (document("lost.txt"), "lost.txt: the file could not be downloaded.", 1),
+    ],
+)
+def test_unsuitable_file_gets_a_reply_with_the_reason(
+    client: TestClient,
+    telegram: Telegram,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    message: dict[str, Any],
+    reason: str,
+    downloads: int,
+) -> None:
+    connect(client, monkeypatch, allow_files="on")
+    telegram.files = {"huge.txt": b"A" * 11 * 1024**2, "lost.txt": b""}
+    telegram.write(caption="Total?", **message)
+    eventually(lambda: len(telegram.sent) == 1)
+    assert reason in telegram.texts()[0]
+    assert telegram.calls.count("download") == downloads
+    assert TOKEN not in caplog.text
 
 
 def test_unpublished_assistant_is_silent(client: TestClient, telegram: Telegram) -> None:

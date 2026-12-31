@@ -35,6 +35,7 @@ MAX_QUESTION = 2000
 # Older questions are left out, so a long conversation does not get more and more expensive.
 MAX_HISTORY = 6
 MAX_LANGUAGES = 5
+NO_FILES = "This assistant does not accept files."
 # How many searches a builder can allow for a thorough answer. One would be a quick answer.
 SEARCHES = (2, 10)
 TEXT_LIMITS = {
@@ -226,7 +227,7 @@ def ask(
     if not earlier:  # A bot does not notice when a conversation was deleted.
         conversation_id = None
     if uploads and not assistant["allow_files"]:
-        raise FormError("This assistant does not accept files.")
+        raise FormError(NO_FILES)
     if thorough and not assistant["allow_thorough"]:
         raise FormError("This assistant gives only quick answers. Reload the page.")
     looks_with = picture_model(db, assistant)

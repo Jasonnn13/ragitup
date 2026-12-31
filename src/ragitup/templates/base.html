@@ -30,7 +30,7 @@
         {% endfor %}
       </nav>
       <form method="post" action="/logout">
-        <a href="/account">{{ request.state.account.username }}</a>
+        <a href="/account" {% if request.url.path.startswith(("/account", "/backup")) %}aria-current="true"{% endif %}>{{ request.state.account.username }}</a>
         <button>Sign out</button>
       </form>
     </div>

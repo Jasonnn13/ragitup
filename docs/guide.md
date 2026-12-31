@@ -39,7 +39,7 @@ The text of your files, synced pages, attached files and questions is sent to th
 
 ## Work with others
 
-Open **Accounts** at the side of the **Overview** page, add a person and send them the link that appears. With it they choose their own password. It works once, for 3 days. The app must be [open to your network](#open-it-to-your-network) for this.
+Click your name at the top, open the **Accounts** tab, add a person and send them the link that appears. With it they choose their own password. It works once, for 3 days. The app must be [open to your network](#open-it-to-your-network) for this.
 
 - **Builders** work with knowledge bases and assistants.
 - **Admins** can also manage accounts, models, web search, Langfuse and backups.
@@ -93,7 +93,7 @@ In the PowerShell of Windows, replace `grep -E` with `Select-String`. Docker kee
 
 ## Back up your data
 
-**Download:** open **Backup** at the side of the **Overview** page and download one file with everything: settings, documents, passages, conversations and tests. It contains your documents as readable text, so keep it in a safe place.
+**Download:** click your name at the top, open the **Backup** tab and download one file with everything: settings, documents, passages, conversations and tests. It contains your documents as readable text, so keep it in a safe place.
 
 **Restore:** choose the file on the same page. **This replaces everything in the app, including all accounts.** In a new installation, first create any account, which is then replaced by the one from the backup. Search works at once, because no text has to be sent to a model again. Do not keep the old installation running if it has a Discord or Telegram bot, or both will answer.
 

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Backup{% endblock %}
-{% block above %}<p class="above"><a href="/">Overview</a></p>{% endblock %}
+{% block below %}{% set tab = "Backup" %}{% include "account_tabs.html" %}{% endblock %}
 {% block content %}
 {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
 <div class="with-margin">

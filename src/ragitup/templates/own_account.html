@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Your account{% endblock %}
+{% block below %}{% set tab = "Your account" %}{% include "account_tabs.html" %}{% endblock %}
 {% block content %}
 {% if changed %}<p class="message good" role="status">Your password is changed. You are signed out everywhere else.</p>{% endif %}
 {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
@@ -18,7 +19,6 @@
   </form>
   <aside class="margin">
     <p>You are {{ "an admin. Admins also manage accounts, models and backups" if request.state.account.is_admin else "a builder. Builders work with knowledge bases and assistants" }}.</p>
-    {% if request.state.account.is_admin %}<p><a href="/accounts">All accounts</a></p>{% endif %}
     <h2>Lost a device?</h2>
     <form method="post" action="/logout/everywhere"><button class="quiet">Sign out everywhere</button></form>
     {% if keys %}

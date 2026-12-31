@@ -1,0 +1,7 @@
+{% if request.state.account.is_admin %}
+<nav class="tabs" aria-label="Accounts">
+  {% for url, label in [("/account", "Your account"), ("/accounts", "Accounts"), ("/backup", "Backup")] %}
+  <a href="{{ url }}" {% if tab == label %}aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+{% endif %}

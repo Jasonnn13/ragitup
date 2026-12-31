@@ -12,6 +12,7 @@ from ragitup.sources.download import Downloader
 from ragitup.sources.origin import MAX_PAGES, Content, Listing, Page, SourceError
 
 API = "https://slack.com/api"
+DAY = 24 * 3600
 MAX_BYTES = 20 * 1024 * 1024
 MAX_MESSAGES = 200_000
 MAX_KEPT_CHARACTERS = 50_000_000
@@ -57,7 +58,8 @@ class Slack:
             name = profile.get("display_name") or person.get("real_name") or person.get("name")
             self._people[str(person.get("id"))] = _one_line(name or "Someone")
         now = int(time.time())
-        oldest = str(now - self._days * 24 * 3600)
+        # From midnight, because a page has a whole day. Otherwise the oldest one gets shorter.
+        oldest = str((now // DAY - self._days) * DAY)
         pages: list[Page] = []
         count = size = 0
         for channel, name in self._channels():
@@ -82,7 +84,7 @@ class Slack:
                 page_id = f"{channel}-{day}"
                 self._pages[page_id] = channel, f"#{name} {day}", messages
                 link = f"{workspace}archives/{channel}/p{messages[0]['ts'].replace('.', '')}"
-                fresh = now - FRESH_DAYS * 24 * 3600
+                fresh = now - FRESH_DAYS * DAY
                 new_replies = any(float(m.get("latest_reply") or 0) > fresh for m in messages)
                 pages.append(Page(page_id, link, None if new_replies else _version(messages)))
         if not pages:

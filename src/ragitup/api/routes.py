@@ -67,6 +67,7 @@ def get_key(request: Request, db: Db) -> Row:
             "This API key does not work. Send one in a header: Authorization: Bearer YOUR_KEY",
             {"WWW-Authenticate": "Bearer"},
         )
+    request.state.key = key
     return key
 
 

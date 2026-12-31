@@ -32,6 +32,7 @@ def content_policy(framed_by: str = "'none'") -> str:
 
 SECURITY_HEADERS = {
     "Content-Security-Policy": content_policy(),
+    "Permissions-Policy": "camera=(), geolocation=(), microphone=()",
     "Referrer-Policy": "same-origin",
     "X-Content-Type-Options": "nosniff",
 }
@@ -41,7 +42,10 @@ def protected(request: Request, response: Response) -> Response:
     """Add the rules that the browser must follow for this response."""
     for name, value in SECURITY_HEADERS.items():
         response.headers.setdefault(name, value)
-    if request.url.path.startswith("/static/fonts/") and response.status_code < 400:
+    if hasattr(request.state, "account") or hasattr(request.state, "key"):
+        # Otherwise private pages can be read with the back button after a sign-out.
+        rule = "no-store"
+    elif request.url.path.startswith("/static/fonts/") and response.status_code < 400:
         # Checked again on each page, fonts arrive late, and the text jumps.
         # A changed font needs a new file name.
         rule = "public, max-age=31536000, immutable"

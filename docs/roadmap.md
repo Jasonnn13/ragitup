@@ -1,6 +1,6 @@
 # Roadmap
 
-**Current phase: [14. Easier and safer](#phase-14-easier-and-safer).** Phases 1 to 13 are done, except for the [open tests](#open-tests). The stack is described in [architecture.md](architecture.md).
+**Current phase: none.** Phases 1 to 14 are done, except for the [open tests](#open-tests). The next phase is planned from the [backlog](#backlog) when the project owner agrees. The stack is described in [architecture.md](architecture.md).
 
 Phases 1 to 5 make up the first version: one complete path from content to a published assistant. The open tests need real accounts or people. The reasons behind the project are in [IDEA.md](../IDEA.md).
 
@@ -19,7 +19,7 @@ Phases 1 to 5 make up the first version: one complete path from content to a pub
 | 11. Channels and extras | More places to chat and more ways to answer                                                  | Done, except for open tests |
 | 12. Organized knowledge | Builders keep many files in order, and assistants understand pictures                        | Done, except for open tests |
 | 13. Compare and share   | Builders choose a model by its answers, and other people can start the app quickly           | Done, except for open tests |
-| 14. Easier and safer    | Setting up takes fewer steps on every screen, and the app holds up against common attacks    | Current                     |
+| 14. Easier and safer    | Setting up takes fewer steps on every screen, and the app holds up against common attacks    | Done, except for open tests |
 
 A phase starts only when the previous one meets its exit criteria and the project owner agrees. The owner agreed to start phases 6 to 14 with these tests open.
 
@@ -44,6 +44,8 @@ A phase starts only when the previous one meets its exit criteria and the projec
 - [ ] Phase 12: allow a person and a group for a real Telegram bot
 - [ ] Phase 12: add a real Discord bot to a server with the link on the Publish page
 - [ ] Phase 13: compare real answer models, and see their tokens
+- [ ] Phase 14: connect one of the added providers with a real key
+- [ ] Phase 14: watch two or three people without technical knowledge set up an assistant, one of them on a phone
 
 ## New design
 

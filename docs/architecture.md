@@ -63,6 +63,7 @@ src/ragitup/
   web.py          shared by all pages: templates, database access, request checks
   overview.py     start page: setup steps, then a question box and what needs attention
   config.py       reads settings from the environment
+  characters.py   repairs characters that a service or file cut in half
   db.py           connects to the database and applies migrations
   migrations/     numbered SQL files
   sqlite_copy.py  copies the data of an installation from before PostgreSQL, once

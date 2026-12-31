@@ -297,7 +297,9 @@ def main() -> None:
         blocks = _convert(source, job["ranges"], job["scans"])
     except Exception as error:
         sys.exit(type(error).__name__)
-    result.write_text(json.dumps(blocks), encoding="utf-8")
+    # A PDF can contain half a character, which could not be saved later.
+    text = json.dumps(blocks, ensure_ascii=False)
+    result.write_text(text, encoding="utf-8", errors="replace")
 
 
 if __name__ == "__main__":

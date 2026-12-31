@@ -10,6 +10,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 
 from ragitup.accounts import store
+from ragitup.audit import record
 from ragitup.db import Connection, Row
 from ragitup.sharing import count_owned, hand_over
 
@@ -234,13 +235,20 @@ def _check_password(db: Connection, guard: SignInGuard, username: str, password:
         account = store.find_account(db, username)
         # The ID, so that every way to write a name counts as the same account.
         name = account["id"] if account else username.lower()
-        guard.check(name)
+        account_id = account["id"] if account else None
+        try:
+            guard.check(name)
+        except AccountError:
+            record("sign_in_paused", suspicious=True, account=account_id)
+            raise
         # An account that nobody has used yet has no password.
         known = account["password_hash"] if account else None
         try:
             _hasher.verify(known or _UNKNOWN_ACCOUNT_HASH, password[: MAX_PASSWORD + 1])
         except VerifyMismatchError:
             guard.add_failure(name)
+            # Not the name that was typed, which can be a password in the wrong field.
+            record("sign_in_failed", suspicious=True, account=account_id)
             return None
         guard.forget(name)
     return account if known else None
@@ -291,6 +299,7 @@ def _start_session(db: Connection, account_id: int) -> str:
     token = secrets.token_urlsafe(32)
     now = int(time.time())
     store.add_session(db, _hash(token), account_id, now, now + SESSION_SECONDS)
+    record("sign_in", account=account_id)
     return token
 
 

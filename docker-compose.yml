@@ -24,6 +24,11 @@ services:
       RAGITUP_SECRET_KEY: ${RAGITUP_SECRET_KEY:-}
       RAGITUP_ALLOWED_HOSTS: ${RAGITUP_ALLOWED_HOSTS:-}
       RAGITUP_PRIVATE_SITES: ${RAGITUP_PRIVATE_SITES:-}
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
     # Without this, looking up a stopped Qdrant container takes 8 seconds.
     dns_opt:
       - timeout:1

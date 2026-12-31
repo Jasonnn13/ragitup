@@ -19,6 +19,7 @@ from ragitup.api import pages as api_pages
 from ragitup.api.routes import create_api
 from ragitup.assistants import routes as assistants
 from ragitup.assistants.cleaner import Cleaner
+from ragitup.audit import record_request, show_log
 from ragitup.backup import routes as backup
 from ragitup.backup.service import save_before_update
 from ragitup.config import Config
@@ -59,7 +60,9 @@ def create_app(
     chat_apps: Mapping[str, ChatApp] = CHAT_APPS,
 ) -> FastAPI:
     """Build the app. Tests pass stand-ins for other services, and their own index."""
-    config = config or Config.from_env()
+    if config is None:
+        config = Config.from_env()
+        show_log()
     index = index or Index(
         QdrantClient(url=config.qdrant_url, timeout=30, check_compatibility=False)
     )
@@ -172,6 +175,7 @@ def create_app(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         response = refusal(request) or await call_next(request)
+        record_request(request, response.status_code)
         return protected(request, response)
 
     # Without this, another website could point its own domain at this app (DNS rebinding).

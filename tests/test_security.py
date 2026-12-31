@@ -1,13 +1,16 @@
 """Checks for the OWASP Top 10 that belong to no single feature. See docs/security.md."""
 
+import json
+import logging
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
 from ragitup.accounts import store as accounts
 from ragitup.api import service as api
-from tests.conftest import ADMIN
+from tests.conftest import ADMIN, KEY, join
 from tests.test_api import new_key
 
 ROOT = Path(__file__).parent.parent
@@ -39,6 +42,66 @@ def test_passwords_that_are_easy_to_guess_are_refused(visitor: TestClient, passw
     response = visitor.post("/setup", data={**ADMIN, "password": password})
     assert response.status_code == 400
     assert "easy to guess" in response.text
+
+
+def records(caplog: pytest.LogCaptureFixture) -> list[tuple[str, str, dict[str, Any]]]:
+    """Return the level, the event and the details of what the app recorded since the last call."""
+    found = []
+    for item in caplog.records:
+        if item.name == "ragitup.audit":
+            event, details = item.getMessage().split(" ", 1)
+            found.append((item.levelname, event, json.loads(details)))
+    caplog.clear()
+    return found
+
+
+def test_sign_ins_are_recorded(admin: TestClient, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, "ragitup")
+    admin.post("/login", data=ADMIN)
+    assert ("INFO", "sign_in", {"account": 1}) in records(caplog)
+    # People type their password in the wrong field, so an unknown name is not recorded.
+    admin.post("/login", data={"username": "my secret password", "password": "x"})
+    assert "my secret" not in caplog.text
+    assert ("WARNING", "sign_in_failed", {"account": None}) in records(caplog)
+    for _ in range(6):
+        admin.post("/login", data={**ADMIN, "password": "wrong"})
+    found = records(caplog)
+    assert found.count(("WARNING", "sign_in_failed", {"account": 1})) == 5
+    assert ("WARNING", "sign_in_paused", {"account": 1}) in found
+
+
+def test_changes_and_refused_requests_are_recorded(
+    builder: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    ben = join(builder, "Ben")
+    caplog.set_level(logging.INFO, "ragitup")
+    builder.post("/accounts/2", data={"action": "admin"})
+    change = {"method": "POST", "path": "/accounts/2", "status": 303, "account": 1, "key": None}
+    assert records(caplog) == [("INFO", "change", change)]
+
+    builder.post("/accounts/2", data={"action": "builder"})
+    records(caplog)
+    ben.get("/backup")
+    refused = {"method": "GET", "path": "/backup", "status": 403, "account": 2, "key": None}
+    assert records(caplog) == [("WARNING", "refused", refused)]
+
+    secret = new_key(builder, "/knowledge/1")
+    program = TestClient(builder.app)
+    program.get("/api/v1/files", headers={"authorization": f"Bearer {secret}x"})
+    program.request("DELETE", "/api/v1/files/7", headers={"authorization": f"Bearer {secret}"})
+    builder.post("/accounts", headers={"Origin": "http://evil.example"})
+    # A line break in an address must not look like another entry.
+    builder.post("/knowledge/1%0A2026-01-01 INFO sign_in", headers={"Origin": "null"})
+    assert secret not in caplog.text and KEY not in caplog.text
+    assert all("\n" not in item.getMessage() for item in caplog.records)
+    found = [(event, d["status"], d["key"]) for _, event, d in records(caplog)]
+    assert found == [
+        ("change", 200, None),
+        ("refused", 401, None),
+        ("change", 404, 1),
+        ("refused", 403, None),
+        ("refused", 403, None),
+    ]
 
 
 def test_unexpected_problems_reveal_nothing(

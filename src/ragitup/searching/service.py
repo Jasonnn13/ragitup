@@ -32,7 +32,7 @@ def list_passages(db: Connection, account_id: int, chunk_ids: list[int]) -> list
         " JOIN knowledge_base ON knowledge_base.id = knowledge_base_id"
         f" WHERE chunk.id = ANY(%(ids)s) AND {VISIBLE.format('knowledge_base')}"
         " ORDER BY array_position(%(ids)s::bigint[], chunk.id)",
-        {"ids": chunk_ids, "account": account_id},
+        {"ids": [id for id in chunk_ids if id < 2**63], "account": account_id},
     ).fetchall()
 
 

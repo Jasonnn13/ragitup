@@ -165,3 +165,7 @@ The tests need Qdrant, PostgreSQL and SeaweedFS, started as shown above. `tests/
 - [Architecture](docs/architecture.md)
 - [Decisions](docs/decisions)
 - [Problems](docs/problems)
+
+## License
+
+[MIT](LICENSE). The models, packages and programs that RagItUp uses have [their own licenses](docs/licenses.md).

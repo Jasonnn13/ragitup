@@ -436,7 +436,7 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 - [ ] All checks run on GitHub for every push. Prepared, and starts with the next push
 - [ ] A ready-made image, so that a tester needs only Docker, one file and one command. It is published only after the project owner agrees. Prepared: a tag such as `v0.1.0` publishes it ([0061](decisions/0061-publish-the-image-on-github.md))
-- [ ] A license, chosen by the project owner. The licenses of the models and programs in the image are [listed](licenses.md)
+- [x] The MIT license, chosen by the project owner ([0063](decisions/0063-mit-license.md)). The licenses of the models and programs in the image are [listed](licenses.md)
 - [x] The file storage works on a small disk, and the app warns before the disk is full ([0060](decisions/0060-small-volumes-and-a-disk-warning.md), [problem 0007](problems/0007-file-storage-stops-on-a-small-disk.md))
 
 **Improvements** (requested by the project owner while the parts above wait for a decision)

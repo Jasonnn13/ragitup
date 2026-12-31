@@ -24,7 +24,7 @@ ENV HF_HUB_OFFLINE=1
 RUN apt-get update \
     && apt-get install -y --no-install-recommends fonts-liberation \
     && rm -r /var/lib/apt/lists/*
-COPY README.md ./
+COPY README.md LICENSE ./
 COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-editable
 

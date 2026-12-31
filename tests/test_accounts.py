@@ -26,6 +26,7 @@ PUBLIC = {
 }
 
 
+@pytest.mark.empty_database
 def test_first_visit_leads_to_setup_and_then_the_dashboard(visitor: TestClient) -> None:
     assert visitor.get("/").headers["location"] == "/setup"
     assert visitor.get("/login").headers["location"] == "/setup"

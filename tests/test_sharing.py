@@ -238,6 +238,7 @@ def test_picture_description_and_language(builder: TestClient, outside: Outside)
         assert "Enter one language" in response.text
 
 
+@pytest.mark.empty_database
 def test_content_from_before_sharing_belongs_to_the_first_admin(db: Connection) -> None:
     migrate(db, last=12)
     db.execute(
@@ -250,6 +251,7 @@ def test_content_from_before_sharing_belongs_to_the_first_admin(db: Connection) 
     assert base == {"owner_id": 2, "is_public": False}
 
 
+@pytest.mark.empty_database
 def test_published_assistant_keeps_its_knowledge_after_the_update(db: Connection) -> None:
     migrate(db, last=11)
     db.execute("INSERT INTO account (username, password_hash) VALUES ('ada', 'x')")

@@ -5,7 +5,7 @@ import time
 import uuid
 import zlib
 from collections.abc import Callable, Iterator
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -21,7 +21,7 @@ from qdrant_client import QdrantClient
 
 from ragitup.assistants.service import NEW
 from ragitup.config import Config
-from ragitup.db import Connection, Database, open_database
+from ragitup.db import Connection, Database, migrate, open_database
 from ragitup.files import BUCKET, USER
 from ragitup.knowledge import parsing
 from ragitup.main import create_app
@@ -119,13 +119,35 @@ def postgres() -> Iterator[Connection]:
         yield db
 
 
+@contextmanager
+def new_database(postgres: Connection, copy_of: str = "template1") -> Iterator[str]:
+    """Yield the address of a database on a real PostgreSQL server, and remove it afterwards."""
+    name = f"test_{uuid.uuid4().hex[:12]}"
+    query = SQL("CREATE DATABASE {} TEMPLATE {}")
+    postgres.execute(query.format(Identifier(name), Identifier(copy_of)))
+    try:
+        yield f"{POSTGRES.rpartition('/')[0]}/{name}"
+    finally:
+        postgres.execute(SQL("DROP DATABASE {} WITH (FORCE)").format(Identifier(name)))
+
+
+@pytest.fixture(scope="session")
+def with_tables(postgres: Connection) -> Iterator[str]:
+    """The name of a database with all tables. Copying it is faster than creating them."""
+    with new_database(postgres) as url:
+        with open_database(url) as pool, pool.connection() as db:
+            migrate(db)
+        yield url.rpartition("/")[2]
+
+
 @pytest.fixture
-def database_url(postgres: Connection) -> Iterator[str]:
-    """The address of an empty part of a real PostgreSQL server, removed after the test."""
-    schema = f"test_{uuid.uuid4().hex[:12]}"
-    postgres.execute(SQL("CREATE SCHEMA {}").format(Identifier(schema)))
-    yield f"{POSTGRES}?options=-csearch_path%3D{schema}"
-    postgres.execute(SQL("DROP SCHEMA {} CASCADE").format(Identifier(schema)))
+def database_url(
+    request: pytest.FixtureRequest, postgres: Connection, with_tables: str
+) -> Iterator[str]:
+    """The address of a database for this test, which has all tables unless it asks for none."""
+    empty = request.node.get_closest_marker("empty_database")
+    with new_database(postgres, "template1" if empty else with_tables) as url:
+        yield url
 
 
 @pytest.fixture

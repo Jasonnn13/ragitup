@@ -52,6 +52,7 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["empty_database: starts without any tables, like a new installation"]
 filterwarnings = [
     "error",
     # discord.py imports it for voice, which RagItUp does not use.

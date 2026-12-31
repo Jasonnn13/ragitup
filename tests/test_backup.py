@@ -31,9 +31,9 @@ from tests.conftest import (
     CONNECTION,
     FORM,
     LEAVE,
-    POSTGRES,
     Outside,
     ask,
+    new_database,
     passages,
     saved_files,
     storage,
@@ -74,20 +74,21 @@ QUIET = {name: replace(app, create=QuietBot) for name, app in CHAT_APPS.items()}
 
 @pytest.fixture
 def install(
-    config: Config, outside: Outside, qdrant: QdrantClient, postgres: Connection
+    config: Config,
+    outside: Outside,
+    qdrant: QdrantClient,
+    postgres: Connection,
+    with_tables: str,
 ) -> Iterator[Install]:
     """Return a function that starts another, empty installation with its own data."""
     with ExitStack() as stack:
 
         def start(**settings: Any) -> tuple[TestClient, Config]:
             name = f"test_{uuid.uuid4().hex[:12]}"
-            schema = Identifier(name)
-            postgres.execute(SQL("CREATE SCHEMA {}").format(schema))
-            stack.callback(postgres.execute, SQL("DROP SCHEMA {} CASCADE").format(schema))
             own = replace(
                 config,
                 data_dir=config.data_dir.parent / name,
-                database_url=f"{POSTGRES}?options=-csearch_path%3D{name}",
+                database_url=stack.enter_context(new_database(postgres, with_tables)),
                 files_prefix=f"{name}/",
                 **settings,
             )
@@ -493,6 +494,7 @@ def test_problem_with_the_search_service_keeps_the_database(
     assert "No backup was made." in response.text
 
 
+@pytest.mark.empty_database
 def test_backup_of_an_older_version_is_updated(database: Database, install: Install) -> None:
     target = io.BytesIO()
     with database.connection() as db, zipfile.ZipFile(target, "w") as archive:
@@ -516,6 +518,7 @@ def test_backup_of_an_older_version_is_updated(database: Database, install: Inst
     assert max(row["version"] for row in after["migration"]) == newest_version()
 
 
+@pytest.mark.empty_database
 def test_database_is_copied_before_an_update(
     config: Config, outside: Outside, index: Index, db: Connection
 ) -> None:
@@ -538,6 +541,7 @@ def test_database_is_copied_before_an_update(
             assert single(db, "SELECT name FROM provider")["name"] == "Before"
 
 
+@pytest.mark.empty_database
 def test_new_installation_makes_no_copy(admin: TestClient, config: Config) -> None:
     assert "Copies made before updates" not in admin.get("/backup").text
     assert not (config.data_dir / "backups").exists()

@@ -19,6 +19,7 @@
       <nav aria-label="Main">
         {% for url, label in [("/", "Overview"), ("/knowledge", "Knowledge"), ("/assistants", "Assistants"), ("/search", "Search")] + ([("/models", "Models")] if request.state.account.is_admin else []) %}
         <a href="{{ url }}" {% if (section or request.url.path) == url or (url != "/" and request.url.path.startswith(url)) %}aria-current="page"{% endif %}>{{ label }}</a>
+  <script src="/static/app.js" defer></script>
         {% endfor %}
       </nav>
       <form method="post" action="/logout">

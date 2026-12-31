@@ -165,6 +165,11 @@ button, .button, ::file-selector-button {
 ::file-selector-button { margin-right: 1rem; border-color: var(--accent); background: none; color: var(--accent); }
 button:hover, .button:hover { filter: brightness(.92); }
 button:disabled { opacity: .6; cursor: default; }
+button:active, .button:active { transform: translateY(1px); }
+/* The page or a script says that the request is on its way. */
+button[aria-busy] { cursor: progress; opacity: .7; }
+button[aria-busy]::after { content: ""; display: inline-block; width: .8em; height: .8em; margin-left: .6em; border: 2px solid; border-right-color: transparent; border-radius: 50%; vertical-align: -.08em; animation: turn .8s linear infinite; }
+@keyframes turn { to { transform: rotate(1turn); } }
 button.quiet, .button.quiet { border-color: var(--accent); background: none; color: var(--accent); }
 button.danger { border-color: var(--problem); background: none; color: var(--problem); }
 button.small, .button.small, .margin button { padding: .3rem .75rem; }
@@ -432,5 +437,5 @@ form + details, p + details, details + details, details + p { margin-top: 1rem; 
   .ask:has(.attach ~ .attach ~ .attach) button { margin-left: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; }
+  * { animation-duration: 0s !important; transition: none !important; }
 }

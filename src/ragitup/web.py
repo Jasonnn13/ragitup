@@ -48,7 +48,8 @@ def get_db(request: Request) -> Iterator[Connection]:
         yield db
 
 
-Db = Annotated[Connection, Depends(get_db)]
+# Given back before the response is sent, because writing an answer can take minutes.
+Db = Annotated[Connection, Depends(get_db, scope="function")]
 
 
 def body_problem(request: Request) -> tuple[int, str] | None:

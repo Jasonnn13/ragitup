@@ -32,13 +32,14 @@ from ragitup.providers.store import get_default_models
 from ragitup.retrieval.filters import check_filter, read_filter
 from ragitup.retrieval.index import IndexUnavailable
 from ragitup.retrieval.search import search, search_settings
-from ragitup.web import MAX_BODY_BYTES, Db
+from ragitup.web import MAX_BODY_BYTES, Db, protected
 from ragitup.websearch.tavily import WebSearchError
 
 logger = logging.getLogger(__name__)
 
 FILES_PER_PAGE = 100
 NOT_NOW = "This is not possible right now. Try again later."
+UNEXPECTED = "Something unexpected went wrong. The log of the app has the details."
 NO_WEB = "The web could not be searched. Try again later, or ask without it."
 
 router = APIRouter()
@@ -291,6 +292,11 @@ def create_api(state: State) -> FastAPI:
     async def no_web(request: Request, exc: WebSearchError) -> Response:
         logger.warning("The web could not be searched: %s", exc)
         return JSONResponse(_error(503, NO_WEB), 503)
+
+    @api.exception_handler(Exception)
+    async def unexpected(request: Request, exc: Exception) -> Response:
+        # The server logs it after this.
+        return protected(request, JSONResponse(_error(500, UNEXPECTED), 500))
 
     for problem in (ProviderError, IndexUnavailable, FilesUnavailable, psycopg.OperationalError):
         api.add_exception_handler(problem, unavailable)

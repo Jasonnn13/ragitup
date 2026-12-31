@@ -161,6 +161,12 @@ def create_app(
         logger.error("The database could not be used", exc_info=exc)
         return templates.TemplateResponse(request, "unavailable.html", status_code=503)
 
+    @app.exception_handler(Exception)
+    async def unexpected(request: Request, exc: Exception) -> Response:
+        # The server logs it after this. The middleware below does not see this response.
+        page = templates.TemplateResponse(request, "unexpected.html", status_code=500)
+        return protected(request, page)
+
     @app.middleware("http")
     async def protect(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]

@@ -1,6 +1,6 @@
 # Licenses of what the image contains
 
-RagItUp itself has no license yet, so nobody else may copy or change it. The project owner chooses one before the project becomes public. None of the parts below prevents that choice, because the app uses them without changing them.
+RagItUp itself has the [MIT license](../LICENSE) ([0063](decisions/0063-mit-license.md)). None of the parts below prevents that, because the app uses them without changing them.
 
 ## Models
 

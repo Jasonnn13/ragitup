@@ -55,6 +55,17 @@ def test_passwords_that_are_easy_to_guess_are_refused(visitor: TestClient, passw
     assert "easy to guess" in response.text
 
 
+def test_names_are_shown_as_text_and_never_run(builder: TestClient) -> None:
+    name = """"><img src=x onerror=alert(1)>'; DROP TABLE account; -- {{ 7 * 7 }}"""
+    assert builder.post("/knowledge/1/settings", data={"name": name}).status_code in {303, 400}
+    assert builder.post("/knowledge", data={"name": name}).status_code == 303
+    for path in ("/knowledge", "/knowledge/2", "/knowledge/2/settings", "/assistants/new"):
+        page = builder.get(path)
+        assert page.status_code == 200
+        assert "&lt;img src=x" in page.text and "{{ 7 * 7 }}" in page.text
+        assert "<img src=x" not in page.text
+
+
 def records(caplog: pytest.LogCaptureFixture) -> list[tuple[str, str, dict[str, Any]]]:
     """Return the level, the event and the details of what the app recorded since the last call."""
     found = []

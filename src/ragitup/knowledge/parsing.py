@@ -10,7 +10,7 @@ import shutil
 import tempfile
 import zipfile
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from email import message_from_bytes
 from email.header import decode_header
@@ -36,6 +36,7 @@ from pptx.table import Table as SlideTable
 from pptx.table import _Cell as SlideCell
 from pypdf import PageObject, PdfReader
 
+from ragitup.characters import without_halves
 from ragitup.knowledge.layout import Box, LayoutError, read_layout, read_scans
 from ragitup.knowledge.webpage import (
     BrokenWebPage,
@@ -196,7 +197,7 @@ def _limited(blocks: Iterable[Block]) -> Iterator[Block]:
         length += len(block.text)
         if length > MAX_CHARACTERS or count > MAX_BLOCKS:
             raise UnreadableFile(TOO_LONG)
-        yield block
+        yield replace(block, text=without_halves(block.text))
 
 
 def _read_pdf(

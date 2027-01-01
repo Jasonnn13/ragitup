@@ -5,6 +5,8 @@ import logging
 import secrets
 from collections.abc import Callable, Iterator
 
+from psycopg.errors import ForeignKeyViolation
+
 from ragitup.assistants import store
 from ragitup.assistants.answering import answer_model
 from ragitup.assistants.comparing import Report
@@ -20,6 +22,7 @@ from ragitup.websearch.tavily import WebSearchError
 logger = logging.getLogger(__name__)
 
 NOT_AVAILABLE = "The assistant is not available right now. Try again later."
+DELETED = "This assistant or conversation was deleted just now. Reload the page."
 NO_WEB = "The web could not be searched. Turn web search off and ask again."
 
 
@@ -86,6 +89,8 @@ def _with_problems(
     except WebSearchError as error:
         logger.warning("The web could not be searched: %s", error)
         yield _line(error=NO_WEB if public else f"{NO_WEB} The reason: {error}")
+    except ForeignKeyViolation:  # There is nothing left that the answer could be saved with.
+        yield _line(error=DELETED)
     except Exception:
         logger.exception("A question could not be answered")
         yield _line(

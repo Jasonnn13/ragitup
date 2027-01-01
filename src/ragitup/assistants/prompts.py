@@ -1,7 +1,7 @@
 """Builds the text sent to the answer model, and reads the marks it puts in its answers."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 NO_ANSWER = "NO_ANSWER"
 # Follows the name of a file, so that the model understands questions about "this file".
@@ -67,6 +67,8 @@ with other words for them that documents may use, in the language of the questio
 _PLACEHOLDER = re.compile(r"\{([a-z][a-z0-9_]*)\}")
 # Starts only at the first of several spaces, or many spaces would take minutes.
 _CITATION = re.compile(r"(?<!\s)\s*\[(\d+(?:\s*,\s*\d+)*)\]")
+# What the end of a piece can be the start of.
+_UNFINISHED = re.compile(r"(?<!\s)\s*(?:\[[\d\s,]*)?\Z")
 
 Message = dict[str, str]
 Turn = tuple[str, str]
@@ -196,25 +198,66 @@ def read_filter(reply: str, count: int) -> set[int]:
 
 def keep_citations(answer: str, count: int) -> str:
     """Remove citations that do not point to one of the numbered passages."""
-
-    def valid(match: re.Match[str]) -> str:
-        # Python refuses to read numbers with thousands of digits.
-        short = [number for number in match[1].split(",") if len(number.strip()) < 5]
-        numbers = dict.fromkeys(int(number) for number in short)
-        kept = "".join(f"[{number}]" for number in numbers if 1 <= number <= count)
-        return f" {kept}" if kept else ""
-
-    return _CITATION.sub(valid, answer).strip()
+    return _CITATION.sub(lambda match: _cite(_valid_numbers(match, count)), answer).strip()
 
 
-def cited_numbers(answer: str) -> list[int]:
-    return sorted({int(number) for number in re.findall(r"\[(\d+)\]", answer)})
+class Numbering:
+    """Numbers the passages of one answer in the order in which it first cites them.
+
+    The model cites passages by their place in its instructions, so its numbers skip those that
+    it did not use. The answer may come in pieces, and all of them get the same numbers.
+    """
+
+    def __init__(self, count: int) -> None:
+        self._count = count
+        self._rest = ""
+        # The new number of each passage, by the number that the model knows.
+        self.given: dict[int, int] = {}
+
+    def add(self, piece: str) -> str:
+        """Return the text that is ready. The start of a citation waits for its end."""
+        text = self._rest + piece
+        end = _UNFINISHED.search(text)
+        cut = end.start() if end else len(text)
+        self._rest = text[cut:]
+        return self.renumber(text[:cut])
+
+    def finish(self) -> str:
+        rest, self._rest = self._rest, ""
+        return self.renumber(rest).rstrip()
+
+    def renumber(self, text: str) -> str:
+        """Give the passages in this text their new numbers. Other numbers are removed."""
+        return _CITATION.sub(
+            lambda match: _cite(
+                self.given.setdefault(number, len(self.given) + 1)
+                for number in _valid_numbers(match, self._count)
+            ),
+            text,
+        )
+
+
+def _valid_numbers(match: re.Match[str], count: int) -> list[int]:
+    # Python refuses to read numbers with thousands of digits.
+    short = [number for number in match[1].split(",") if len(number.strip()) < 5]
+    return [number for number in dict.fromkeys(map(int, short)) if 1 <= number <= count]
+
+
+def _cite(numbers: Iterable[int]) -> str:
+    kept = "".join(f"[{number}]" for number in numbers)
+    return f" {kept}" if kept else ""
 
 
 def split_citations(answer: str) -> list[str | int]:
-    """Return the answer as text and passage numbers, in order."""
-    parts = re.split(r"\[(\d+)\]", answer)
-    return [int(part) if index % 2 else part for index, part in enumerate(parts)]
+    """Return the answer as text and passage numbers, in order.
+
+    A number follows its text without a space, so it never starts a line.
+    """
+    *cited, rest = re.split(r"\[(\d+)\]", answer)
+    return [
+        *(int(part) if index % 2 else part.rstrip(" ") for index, part in enumerate(cited)),
+        rest,
+    ]
 
 
 def _turns(history: list[Turn]) -> list[Message]:

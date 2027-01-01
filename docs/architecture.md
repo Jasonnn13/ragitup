@@ -63,6 +63,7 @@ src/ragitup/
   web.py          shared by all pages: templates, database access, request checks
   overview.py     start page: setup steps, then a question box and what needs attention
   config.py       reads settings from the environment
+  characters.py   repairs characters that a service or file cut in half
   db.py           connects to the database and applies migrations
   migrations/     numbered SQL files
   sqlite_copy.py  copies the data of an installation from before PostgreSQL, once
@@ -105,7 +106,7 @@ PostgreSQL is the source of truth:
 | `account`, `session`, `account_link` | People with their role, active sign-ins, and links to choose a password |
 | `provider`, `provider_model` | Connections with their address and encrypted key, and models added by hand |
 | `default_model` | The default for each model type. Models are stored as `<connection ID>:<model>` everywhere ([0019](decisions/0019-models-named-with-their-connection.md)) |
-| `knowledge_base` | Owner, private or public, name, embedding model, parsing and chunking settings |
+| `knowledge_base` | Owner, private or public, name ([0070](decisions/0070-the-database-refuses-taken-names.md)), embedding model, parsing and chunking settings |
 | `document` | File or synced page, its type, status and error, the columns of its tables, and whether it is turned off. A synced page also has its source, its address, a hash of its text and a mark if the text is not processed yet |
 | `label`, `document_label` | The labels of a knowledge base, the column that a label takes its value from ([0058](decisions/0058-labels-from-columns.md)), and the value of each file with a mark if the LLM wrote it ([0052](decisions/0052-labels-on-files.md)) |
 | `chunk` | Text, position in the document, enabled flag, the ID of its Qdrant entry, the labels of a table row, and the keywords, questions and summary that the LLM wrote for it |
@@ -187,7 +188,8 @@ The time of the next sync is set when a sync starts, so a request made during a 
 8. If the person chose to search the web, the question is sent to Tavily, and the text of up to five web pages follows as numbered passages too.
 9. If nothing is left, the configured reply is returned without calling the LLM, and the question is marked as unanswered.
 10. Otherwise the numbered chunks go into the system prompt and the LLM's answer is streamed back ([0012](decisions/0012-stream-answers-as-json-lines.md)). If the LLM finds no answer in the chunks, the configured reply is given as in step 9 ([0013](decisions/0013-model-marks-missing-answers.md)).
-11. Citation numbers that do not match a supplied chunk are removed, and the message is saved with its sources. An answer that fails halfway is not saved.
+11. Citation numbers that do not match a supplied chunk are removed. The others are replaced while the answer is written, so that its sources are numbered 1, 2, 3 in the order in which they are first cited ([0069](decisions/0069-number-sources-in-the-order-of-the-answer.md)). The message is saved with its sources. An answer that fails halfway is not saved.
+12. Beside the answer, the preview of each source starts at the sentence that fits the cited text best ([0068](decisions/0068-previews-start-at-the-proof.md)).
 
 If Langfuse is connected, the steps above are recorded with their texts, models and times. After the answer, a background thread sends them ([0020](decisions/0020-langfuse-over-opentelemetry.md)). A conversation is named by its number there, because its token would let someone continue it.
 
@@ -308,7 +310,7 @@ A streamed answer starts with the first piece of text. A problem before it gets 
 
 [How each category of the OWASP Top 10 is handled](security.md)
 
-- **Sign-in:** passwords are hashed with Argon2. Sessions use `HttpOnly`, `SameSite` cookies, and the server stores only a hash of each session token. Sign-in checks one password at a time and pauses an account for 30 seconds after five failures. Passwords made of a common word, a row of keys or the username are refused. People choose their password with a link that works once ([0044](decisions/0044-links-to-choose-a-password.md)).
+- **Sign-in:** passwords are hashed with Argon2. Sessions use `HttpOnly`, `SameSite` cookies, and the server stores only a hash of each session token. Sign-in checks one password at a time and pauses an account for 30 seconds after five failures. Passwords made of a common word, a row of keys or the username are refused. People choose their password with a link that works once ([0044](decisions/0044-links-to-choose-a-password.md)). After the sign-in, people return to the page that they asked for, but never to another website.
 - **Requests from other websites:** refused for anything that changes data ([0010](decisions/0010-csrf-by-request-headers.md)). Only known host names are accepted. Pages that need an account are not kept in the browser, so nobody can go back to them after a sign-out.
 - **Published assistants:** have no sign-in and rely on the private network ([0014](decisions/0014-private-network-for-embedded-users.md)). Visitors see the text of cited passages, but no links to the dashboard and no technical errors. An hourly limit per assistant caps the cost, and a thorough answer counts as many questions as it may search. A visitor can rate only answers in a conversation whose token they have. The user ID from a website is not checked and gives no access. Files from visitors, also in Discord and Telegram, are read in a separate program with limits, and their text counts as content, not as instructions, like every passage.
 - **Authorization:** checked on the server for every dashboard route, not only hidden in the page. Public are only sign-in, first-time setup, the page to choose a password, `/chat/…` and `/embed/…`. `/api/v1` needs a key for every address. A knowledge base or assistant opens only for its owner, or for everyone with an account if it is public ([0045](decisions/0045-private-or-public.md)). Accounts, models, web search, Langfuse and backups are for admins ([0043](decisions/0043-admins-and-builders.md)). Turning an account off ends its sessions and API keys at once.

@@ -10,6 +10,8 @@ from psycopg.rows import dict_row
 from psycopg.types.string import StrDumper
 from psycopg_pool import ConnectionPool
 
+from ragitup.characters import without_halves
+
 MIGRATIONS = Path(__file__).parent / "migrations"
 
 Row = dict[str, Any]
@@ -19,10 +21,10 @@ Database = ConnectionPool[Connection]
 
 
 class _Text(StrDumper):
-    """Leaves out the NUL character. PostgreSQL refuses it, and some files contain it."""
+    """Repairs what PostgreSQL refuses and some files contain: NUL and half characters."""
 
     def dump(self, obj: str) -> Buffer | None:
-        return super().dump(obj.replace("\0", ""))
+        return super().dump(without_halves(obj.replace("\0", "")))
 
 
 def open_database(url: str) -> Database:

@@ -1,5 +1,7 @@
+import re
 import time
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
@@ -10,6 +12,8 @@ from ragitup.db import Connection, Row
 from ragitup.web import Db, RedirectTo, templates
 
 SESSION_COOKIE = "ragitup_session"
+# Browsers read "//name" and "/\name" as another website, and leave out tabs and line breaks.
+_OWN_PAGE = re.compile(r"/(?![/\\])[!-\[\]-~]*")
 
 public = APIRouter()
 
@@ -17,7 +21,7 @@ public = APIRouter()
 def require_account(request: Request, db: Db) -> Row:
     account = service.signed_in_account(db, request.cookies.get(SESSION_COOKIE))
     if account is None:
-        raise RedirectTo("/login" if store.account_exists(db) else "/setup")
+        raise RedirectTo(_login_url(request) if store.account_exists(db) else "/setup")
     # For the head of every page.
     request.state.account = account
     return account
@@ -59,10 +63,10 @@ def set_up(
 
 
 @public.get("/login")
-def show_login(request: Request, db: Db) -> Response:
+def show_login(request: Request, db: Db, next: str = "") -> Response:
     if not store.account_exists(db):
         raise RedirectTo("/setup")
-    return templates.TemplateResponse(request, "login.html")
+    return templates.TemplateResponse(request, "login.html", {"next": next})
 
 
 @public.post("/login")
@@ -71,13 +75,14 @@ def log_in(
     db: Db,
     username: Annotated[str, Form()] = "",
     password: Annotated[str, Form()] = "",
+    next: Annotated[str, Form()] = "",
 ) -> Response:
     try:
         token = service.sign_in(db, request.app.state.sign_in_guard, username, password)
     except service.AccountError as error:
-        context = {"username": username, "error": str(error)}
+        context = {"username": username, "next": next, "error": str(error)}
         return templates.TemplateResponse(request, "login.html", context, status_code=400)
-    return _start_session(request, token)
+    return _start_session(request, token, next if _OWN_PAGE.fullmatch(next) else "/")
 
 
 @public.get("/join")
@@ -135,6 +140,16 @@ def log_out_everywhere(db: Db, account: SignedIn) -> Response:
 def log_out(request: Request, db: Db) -> Response:
     service.sign_out(db, request.cookies[SESSION_COOKIE])
     return _signed_out()
+
+
+def _login_url(request: Request) -> str:
+    """Return the address of the sign-in, which leads back to the page that was asked for."""
+    page = request.url.path + (f"?{request.url.query}" if request.url.query else "")
+    return (
+        f"/login?next={quote(page, safe='')}"
+        if request.method == "GET" and page != "/"
+        else "/login"
+    )
 
 
 def _signed_out() -> Response:

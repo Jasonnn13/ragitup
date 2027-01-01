@@ -313,7 +313,7 @@ def test_key_opens_nothing_else(assistant: TestClient, program: Program) -> None
     assert program.post("/search", json={"question": "vacation"}).status_code == 403
     assert program.post("/files", files={"files": ("a.txt", b"a")}).status_code == 403
     # Neither a cookie nor a key opens the other side.
-    assert program.client.get("/assistants/1").headers["location"] == "/login"
+    assert program.client.get("/").headers["location"] == "/login"
     assert assistant.get("/api/v1/models").status_code == 401
 
 

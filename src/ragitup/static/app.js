@@ -20,6 +20,13 @@ document.addEventListener("submit", (event) => {
   event.submitter?.setAttribute("aria-busy", "true");
 });
 
+// Texts of the answer model, which are loaded after the page. Lists try again by themselves.
+for (const type of ["htmx:response:error", "htmx:error"]) {
+  document.addEventListener(type, ({ target }) => {
+    if (target.matches?.("[hx-post]")) target.textContent = "This could not be loaded. Search again to retry.";
+  });
+}
+
 window.addEventListener("beforeunload", (event) => {
   if (unsaved) event.preventDefault();
 });

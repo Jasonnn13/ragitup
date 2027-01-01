@@ -11,10 +11,11 @@ from starlette.datastructures import UploadFile
 from ragitup.accounts.routes import SignedIn, require_account
 from ragitup.assistants import attachments, comparing, excerpts, prompts, service, store
 from ragitup.assistants.answering import answer_model
+from ragitup.assistants.quoting import quote
 from ragitup.assistants.service import AssistantForm
 from ragitup.assistants.streaming import answer_lines, compared_lines
 from ragitup.db import Connection, Row, generation
-from ragitup.forms import FormError
+from ragitup.forms import ChangedMeanwhile, FormError
 from ragitup.knowledge.filter_form import FilterForm, filter_context
 from ragitup.knowledge.routes import ToolsDep
 from ragitup.knowledge.service import Tools
@@ -37,6 +38,7 @@ CHANNELS = {
 }
 
 templates.env.filters["split_citations"] = prompts.split_citations
+templates.env.filters["quote"] = quote
 templates.env.filters["site"] = site
 templates.env.globals["attachments"] = attachments
 templates.env.globals["excerpts"] = excerpts
@@ -296,6 +298,8 @@ def save_settings(
     try:
         service.save(db, tools, account, assistant, form)
     except (FormError, ProviderError) as error:
+        if isinstance(error, ChangedMeanwhile):
+            form.version = assistant["version"]  # Saving again replaces them knowingly.
         return _settings_page(request, db, tools, form, assistant=assistant, error=str(error))
     return RedirectResponse(f"/assistants/{assistant['id']}/settings?saved=1", status_code=303)
 

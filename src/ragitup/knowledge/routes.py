@@ -11,7 +11,7 @@ from starlette.datastructures import FormData, UploadFile
 from ragitup.accounts.routes import SignedIn, require_account
 from ragitup.db import Connection, Row
 from ragitup.files import FilesUnavailable
-from ragitup.forms import FormError
+from ragitup.forms import ChangedMeanwhile, FormError
 from ragitup.knowledge import label_store, labels, listing, parsing, service, store
 from ragitup.knowledge.enriching import writes_extras
 from ragitup.knowledge.filter_form import FilterFields, FilterForm, filter_context
@@ -232,6 +232,7 @@ def save_settings(
     db: Db,
     account: SignedIn,
     base: Base,
+    version: Text = "",
     name: Text = "",
     sharing: Text = "",
     avatar: Text = "",
@@ -259,6 +260,7 @@ def save_settings(
     picture_prompt: Text = "",
 ) -> Response:
     form = {
+        "version": version,
         "name": name,
         "sharing": sharing,
         "avatar": avatar,
@@ -288,6 +290,8 @@ def save_settings(
     try:
         service.save_settings(db, account, base, **form)
     except FormError as error:
+        if isinstance(error, ChangedMeanwhile):
+            form["version"] = base["version"]  # Saving again replaces them knowingly.
         return _settings_page(request, db, base, form=form, error=str(error))
     return _go(f"/knowledge/{base['id']}/settings?saved=1")
 

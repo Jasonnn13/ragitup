@@ -183,7 +183,8 @@ def test_visitor_who_leaves_early_is_recorded(traced: TestClient, outside: Outsi
         started = generation(db)
         question = "How many vacation days?"
         answer: Any = service.ask(db, app.state.tools, started, row, "web", None, question)
-        assert next(answer) == "Yes "
+    # The space waits, because it belongs to a source number that may follow.
+    assert next(answer) == "Yes"
     answer.close()
     whole, *_, last = spans(outside)
     assert last["attributes"]["observation.output"] == "Yes "

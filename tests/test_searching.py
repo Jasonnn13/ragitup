@@ -70,6 +70,11 @@ def test_summary_cites_the_passages(library: TestClient, outside: Outside) -> No
     assert "do not answer this" in library.post("/search/summary", data=form).text
 
 
+def test_passage_number_that_cannot_exist(library: TestClient) -> None:
+    form = {"question": "vacation days", "passage": ["9" * 25]}
+    assert library.post("/search/summary", data=form).status_code == 200
+
+
 def test_related_searches(library: TestClient, outside: Outside) -> None:
     assert 'hx-post="/search/related"' in look(library, "vacation days", 1, related="on")
     outside.reply = says('1. Sick leave\n- "Trips <abroad>"\n\nvacation days\n', "x" * 300)

@@ -141,6 +141,7 @@ def test_ids_of_deleted_rows_stay_used(old_file: Path, db: Connection) -> None:
     assert single(db, query)["id"] == 9
 
 
+@pytest.mark.empty_database
 def test_app_continues_with_the_old_data_and_copies_it_only_once(
     old_file: Path, config: Config, outside: Outside, index: Index
 ) -> None:

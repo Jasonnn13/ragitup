@@ -10,11 +10,13 @@ from pathlib import Path, PurePath
 from typing import BinaryIO
 
 import httpx
+from psycopg.errors import UniqueViolation
 
 from ragitup.crypto import Vault
 from ragitup.db import Connection, Row
 from ragitup.files import Files, FilesUnavailable
 from ragitup.forms import (
+    ChangedMeanwhile,
     FormError,
     is_taken,
     valid_languages,
@@ -41,7 +43,7 @@ from ragitup.providers import service as providers
 from ragitup.providers.client import ProviderError
 from ragitup.providers.models import Models
 from ragitup.providers.store import get_default_models
-from ragitup.retrieval.index import Entry, Index, IndexUnavailable
+from ragitup.retrieval.index import Entry, Index, IndexUnavailable, ModelChanged
 from ragitup.sharing import is_owner
 from ragitup.tracing.tracer import Tracer
 
@@ -119,15 +121,19 @@ def create_knowledge_base(
         raise FormError(NAME_TAKEN)
     # Each article of a law stands on its own. Short sections of other texts belong together.
     combine = parser != "laws"
-    return store.add_knowledge_base(
-        db, account["id"], name, embedding_model, parser, combine, sharing == "public"
-    )
+    try:
+        return store.add_knowledge_base(
+            db, account["id"], name, embedding_model, parser, combine, sharing == "public"
+        )
+    except UniqueViolation as error:  # Someone else added it a moment ago.
+        raise FormError(NAME_TAKEN) from error
 
 
 def save_settings(
     db: Connection,
     account: Row,
     base: Row,
+    version: str,
     name: str,
     sharing: str,
     avatar: str,
@@ -200,7 +206,12 @@ def save_settings(
             "Instructions for pictures", picture_prompt, describing.MAX_PROMPT
         ),
     }
-    store.update_knowledge_base(db, base["id"], settings)
+    try:
+        saved = store.update_knowledge_base(db, base["id"], settings, version)
+    except UniqueViolation as error:  # It was taken a moment ago, or is public elsewhere.
+        raise FormError(NAME_TAKEN) from error
+    if not saved:
+        raise ChangedMeanwhile
 
 
 def change_model(db: Connection, tools: Tools, base: Row, model: str) -> None:
@@ -285,7 +296,7 @@ def save_page(
 
 def process_again(db: Connection, document_ids: list[int]) -> None:
     with db.transaction():
-        for document_id in document_ids:
+        for document_id in store.lock_documents(db, document_ids):
             jobs.enqueue(db, document_id)
 
 
@@ -375,7 +386,7 @@ def process_document(db: Connection, tools: Tools, document_id: int) -> None:
         message = "The saved file is missing. Delete it here and add it again."
         raise JobFailed(message, temporary=False) from error
     except (IndexUnavailable, FilesUnavailable) as error:
-        raise JobFailed(str(error), temporary=True) from error
+        raise JobFailed(str(error), temporary=not isinstance(error, ModelChanged)) from error
     keep = [entry.point_id for entry in entries] if saved else []
     _clean_up(lambda: tools.index.remove_document(model, document_id, keep))
 

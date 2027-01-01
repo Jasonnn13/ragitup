@@ -2,7 +2,7 @@
 {% set root = "/knowledge/%s" % base.id if base else "/files" %}
 {% set query = wanted.query %}
 {% macro at(path, number) %}{{ path }}?page={{ number }}{% if query %}&amp;{{ query }}{% endif %}{% endmacro %}
-<div id="files" class="list" {% if working %}hx-get="{{ at(root ~ ("/files" if base else "/list"), page) }}" hx-trigger="load delay:2s" hx-swap="outerHTML"{% endif %}>
+<div id="files" class="list" {% if working %}hx-get="{{ at(root ~ ("/files" if base else "/list"), page) }}" hx-trigger="load delay:2s, every 10s" hx-swap="outerHTML"{% endif %}>
   {% if wanted.narrows %}<p class="soft">{{ "{:,}".format(total) }} {{ "file" if total == 1 else "files" }} found. <a href="{{ root }}">Show all</a></p>{% endif %}
   {% if documents %}
   <h2 class="hidden">Files</h2>

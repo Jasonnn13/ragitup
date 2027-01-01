@@ -6,10 +6,12 @@ from contextlib import asynccontextmanager
 import httpx
 import psycopg
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from qdrant_client import QdrantClient
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from ragitup import overview
 from ragitup.accounts import management
@@ -147,6 +149,9 @@ def create_app(
 
     @app.exception_handler(RedirectTo)
     async def redirect(request: Request, exc: RedirectTo) -> Response:
+        if "hx-request" in request.headers:
+            # Loads the whole page again. Else the other page would open inside a part of this one.
+            return Response(headers={"HX-Refresh": "true"})
         return RedirectResponse(exc.url, status_code=303)
 
     @app.exception_handler(403)
@@ -155,9 +160,22 @@ def create_app(
             request, "not_allowed.html", {"reason": exc.detail}, status_code=403
         )
 
-    @app.exception_handler(404)
-    async def not_found(request: Request, exc: HTTPException) -> Response:
+    @app.exception_handler(StarletteHTTPException)
+    async def not_found(request: Request, exc: StarletteHTTPException) -> Response:
+        # Also 405, when a browser opens the address of a form again.
+        return templates.TemplateResponse(
+            request, "not_found.html", status_code=exc.status_code, headers=exc.headers
+        )
+
+    @app.exception_handler(psycopg.errors.ForeignKeyViolation)
+    async def deleted(request: Request, exc: psycopg.errors.ForeignKeyViolation) -> Response:
+        # Someone deleted what a new row belongs to, after this request looked it up.
         return templates.TemplateResponse(request, "not_found.html", status_code=404)
+
+    @app.exception_handler(RequestValidationError)
+    async def not_understood(request: Request, exc: RequestValidationError) -> Response:
+        status = 404 if request.method == "GET" else 400
+        return templates.TemplateResponse(request, "not_found.html", status_code=status)
 
     @app.exception_handler(psycopg.OperationalError)
     async def database_unavailable(request: Request, exc: psycopg.OperationalError) -> Response:

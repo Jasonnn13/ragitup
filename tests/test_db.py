@@ -19,12 +19,14 @@ def tables(db: Connection) -> set[str]:
     return {row["tablename"] for row in db.execute(query)}
 
 
+@pytest.mark.empty_database
 def test_migrations_run_once_and_can_be_repeated(db: Connection) -> None:
     migrate(db)
     migrate(db)
     assert {"account", "session"} <= tables(db)
 
 
+@pytest.mark.empty_database
 def test_failed_migration_leaves_the_database_unchanged(db: Connection, tmp_path: Path) -> None:
     (tmp_path / "0001_good.sql").write_text("CREATE TABLE good (id INTEGER);")
     (tmp_path / "0002_bad.sql").write_text("CREATE TABLE half (id INTEGER); NOT SQL;")
@@ -34,6 +36,7 @@ def test_failed_migration_leaves_the_database_unchanged(db: Connection, tmp_path
     assert single(db, "SELECT max(version) AS version FROM migration")["version"] == 1
 
 
+@pytest.mark.empty_database
 def test_existing_knowledge_base_keeps_its_way_of_reading(db: Connection, tmp_path: Path) -> None:
     for file in sorted(MIGRATIONS.glob("*.sql"))[:3]:
         shutil.copy(file, tmp_path)

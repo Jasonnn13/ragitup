@@ -149,11 +149,13 @@ def next_waiting(db: Connection) -> Row | None:
 
 def save_verdict(db: Connection, result_id: int, verdict: Verdict) -> None:
     with db.transaction():
-        db.execute(
+        saved = db.execute(
             "UPDATE test_result SET status = 'checked', answer = %s, file_found = %s, correct = %s,"
             " reason = %s WHERE id = %s",
             (verdict.answer, verdict.file_found, verdict.correct, verdict.reason, result_id),
         )
+        if not saved.rowcount:
+            return  # Someone deleted the assistant meanwhile.
         save_searches(db, verdict.searches, result_id=result_id)
         _end_if_complete(db, result_id)
 

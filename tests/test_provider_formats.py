@@ -218,6 +218,22 @@ def test_voyage_ranking() -> None:
     assert voyage.rerank("rerank-3", "q", ["a", "b"]) == [0.1, 0.8]
 
 
+@pytest.mark.parametrize("vector", [None, [], [None, 0.5], ["0.5"], "abc", [float("nan"), 0.5]])
+def test_unusable_vector_is_explained(vector: Any) -> None:
+    # Some model servers send null or NaN when a model fails.
+    answer = json.dumps({"data": [{"index": 0, "embedding": vector}]})
+    broken = client("compatible", lambda r: httpx.Response(200, text=answer))
+    with pytest.raises(ProviderError, match="vectors that could not be read"):
+        broken.embed("m", ["a"], "query")
+
+
+def test_ranking_without_a_number_is_explained() -> None:
+    answer = json.dumps({"results": [{"index": 0, "relevance_score": float("nan")}]})
+    broken = client("compatible", lambda r: httpx.Response(200, text=answer))
+    with pytest.raises(ProviderError, match="ranking that could not be read"):
+        broken.rerank("m", "q", ["a"])
+
+
 def test_redirect_does_not_receive_the_key() -> None:
     hosts = []
 

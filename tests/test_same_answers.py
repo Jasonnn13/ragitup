@@ -1,5 +1,6 @@
 """Web search and thorough answers outside the web chat: in chat apps, the API and tests."""
 
+import re
 from typing import Any
 
 import httpx
@@ -147,6 +148,40 @@ def test_program_chooses_for_each_question(
     found = sources(thorough=True, web=True)
     assert [source["document"] for source in found[:2]] == ["travel.txt", "staff.txt"]
     assert [source["url"] for source in found] == ["", "", LAW["url"]]
+
+
+@pytest.mark.parametrize("stream", [True, False])
+def test_numbers_do_not_skip_and_still_point_to_their_source(
+    program: Program, able: TestClient, model: Model, stream: bool
+) -> None:
+    model.answer = lambda sent: "The law [3]. Jonas Beck [2][3], and nothing [8]."
+    response = program.ask(ASKED, stream=stream, thorough=True, web=True)
+    if stream:
+        *pieces, answer, _ = events(response.text)
+        text = "".join(piece["choices"][0]["delta"]["content"] for piece in pieces)
+    else:
+        answer = response.json()
+        text = answer["choices"][0]["message"]["content"]
+    assert text == "The law [1]. Jonas Beck [2] [1], and nothing."
+    assert [source["number"] for source in answer["sources"]] == [1, 2]
+    law, staff = answer["sources"]
+    assert law["url"] == LAW["url"]
+    assert staff["document"] == "staff.txt"
+    # The saved conversation says the same.
+    questions = able.get("/assistants/1/questions").text
+    [address] = set(re.findall(r"/assistants/1\?conversation=[\w-]+", questions))
+    page = able.get(address).text
+    assert page.index(str(LAW["url"])) < page.index("staff.txt")
+
+
+def test_bot_numbers_its_sources_in_order(able: TestClient, model: Model) -> None:
+    model.answer = lambda sent: "The law [3]. Jonas Beck [2]."
+    choose(able, "discord", thorough="1", web="1")
+    text, sources = write(able, "discord").split("\n\nSources: ")
+    assert text == "The law [1]. Jonas Beck [2]."
+    assert sources.startswith("[1] ")
+    assert str(LAW["url"]) in sources.split(", [2] ")[0]
+    assert sources.endswith("[2] staff.txt")
 
 
 def test_only_the_last_message_of_a_program_is_sent_to_the_web(

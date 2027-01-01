@@ -20,7 +20,7 @@
   </div>
   {% if sources %}
   <div class="margin" role="group" aria-label="Sources">
-    {% for source in sources %}{{ note(source.number, source, message.id, public) }}{% endfor %}
+    {% for source in sources %}{{ note(source.number, source, message.answer, message.id, public) }}{% endfor %}
   </div>
   {% endif %}
 </article>

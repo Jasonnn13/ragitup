@@ -1,6 +1,7 @@
 """Talks to one model provider in the OpenAI API format, which most providers follow."""
 
 import json
+import math
 import re
 from base64 import b64encode
 from collections.abc import Iterator
@@ -8,6 +9,8 @@ from dataclasses import dataclass
 from typing import Any, ClassVar
 
 import httpx
+
+from ragitup.characters import without_halves
 
 MODEL_TYPES = ("llm", "embedding", "rerank", "picture")
 # Seconds to wait for a connection, and for a list of models.
@@ -124,6 +127,8 @@ class Client:
             # Voyage calls the list "data", all others "results".
             items = answer["results"] if "results" in answer else answer["data"]
             found = {item["index"]: float(item["relevance_score"]) for item in items}
+            if not all(map(math.isfinite, found.values())):
+                raise ValueError("a score is not a number")
         except (KeyError, TypeError, ValueError) as error:
             raise self._unreadable("a ranking") from error
         return [found.get(index, 0.0) for index in range(len(texts))]
@@ -201,14 +206,20 @@ class Client:
             if len(found) == 1 and len(texts) > 1:
                 # Some models that also read pictures join all texts into one vector.
                 return [self._embed_batch(model, [text], input_type)[0] for text in texts]
-            return [found[index] for index in range(len(texts))]
-        except (KeyError, TypeError, AttributeError) as error:
+            vectors = [found[index] for index in range(len(texts))]
+            # The sum shows whether there are only numbers. Some servers send null or NaN.
+            if not all(vector and math.isfinite(sum(vector)) for vector in vectors):
+                raise ValueError("a vector is empty or not made of numbers")
+            return vectors
+        except (KeyError, TypeError, ValueError, AttributeError) as error:
             raise self._unreadable("vectors") from error
 
     def _stream(
         self, path: str, body: dict[str, Any], tokens: Tokens | None = None
     ) -> Iterator[str]:
         options: dict[str, Any] = {"headers": self._headers(), "json": body}
+        # The first half of a character, whose second half may be in the next piece.
+        half = ""
         try:
             with self._http.stream(
                 "POST", self._url(path), timeout=self._timeout(), **options
@@ -225,12 +236,16 @@ class Client:
                         continue
                     try:
                         event = json.loads(data)
-                        yield self._piece(event)
+                        text = half + self._piece(event)
+                        half = text[-1:] if "\ud800" <= text[-1:] <= "\udbff" else ""
+                        yield without_halves(text.removesuffix(half))
                         for name, count in self._usage(event).items() if tokens else ():
                             if isinstance(count, int):
                                 setattr(tokens, name, count)
                     except (ValueError, KeyError, TypeError, AttributeError) as error:
                         raise self._unreadable("an answer") from error
+                if half:
+                    yield without_halves(half)
         except httpx.ReadTimeout as error:
             raise self._too_slow() from error
         except httpx.HTTPError as error:
@@ -339,7 +354,7 @@ def _reason(response: httpx.Response, api_key: str) -> str:
             found = found.get(name, found)
     if not isinstance(found, str):
         return ""
-    text = " ".join(found.split())
+    text = " ".join(without_halves(found).split())
     if api_key:
         text = text.replace(api_key, "...")
     return text if len(text) <= MAX_REASON else f"{text[:MAX_REASON]}..."

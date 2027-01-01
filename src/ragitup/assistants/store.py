@@ -44,7 +44,8 @@ def list_assistants(db: Connection, account_id: int) -> list[Row]:
 def get_assistant(db: Connection, assistant_id: int) -> Row | None:
     """Return an assistant with its owner's name, whether it is published and what it can use."""
     row: Row | None = db.execute(
-        "SELECT assistant.*, username AS owner, coalesce(published, false) AS published,"
+        "SELECT assistant.*, assistant.xmin::text AS version, username AS owner,"
+        " coalesce(published, false) AS published,"
         " allow_web AND EXISTS (SELECT 1 FROM tavily) AS searches_web,"
         " allow_files AND (picture_model <> ''"
         " OR EXISTS (SELECT 1 FROM default_model WHERE type = 'picture')) AS reads_pictures"
@@ -60,8 +61,12 @@ def save_assistant(
     assistant_id: int | None,
     values: Mapping[str, Value],
     knowledge_base_ids: list[int],
-) -> int:
-    """Add an assistant, or change the one with this ID. The caller fixes the column names."""
+    version: str = "",
+) -> int | None:
+    """Add an assistant, or change the one with this ID. The caller fixes the column names.
+
+    Return its ID, or None if it no longer has the given version. An empty one always fits.
+    """
     columns = ", ".join(values)
     marks = ", ".join(f"%({name})s" for name in values)
     with db.transaction():
@@ -72,10 +77,13 @@ def save_assistant(
                 values,
             )["id"]
         else:
-            db.execute(
-                f"UPDATE assistant SET ({columns}) = ({marks}) WHERE id = %(id)s",  # noqa: S608
-                {**values, "id": assistant_id},
+            saved = db.execute(
+                f"UPDATE assistant SET ({columns}) = ({marks}) WHERE id = %(id)s"  # noqa: S608
+                " AND %(version)s IN ('', xmin::text)",
+                {**values, "id": assistant_id, "version": version},
             )
+            if not saved.rowcount:
+                return None
         db.execute("DELETE FROM assistant_knowledge_base WHERE assistant_id = %s", (assistant_id,))
         db.cursor().executemany(
             "INSERT INTO assistant_knowledge_base (assistant_id, knowledge_base_id)"

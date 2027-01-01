@@ -4,6 +4,8 @@ import re
 from collections.abc import Mapping
 from datetime import date
 
+from psycopg.errors import UniqueViolation
+
 from ragitup.db import Connection, Row
 from ragitup.forms import FormError, is_taken, valid_name, valid_text
 from ragitup.knowledge import label_store as store
@@ -18,6 +20,7 @@ KINDS = {
 MAX_LABELS = 20
 MAX_OPTIONS = 100
 MAX_VALUE = 200
+NAME_TAKEN = "There is already a label with this name."
 _NUMBER = re.compile(r"(-?)0*([0-9]{1,15})(?:\.([0-9]{1,6}))?")
 _DATE = re.compile(r"\d{4}-\d\d-\d\d")
 
@@ -41,12 +44,12 @@ def save_label(
     kind = known["kind"] if known else kind
     if kind not in KINDS:
         raise FormError("Choose what the label contains.")
-    name = " ".join(valid_name(name).split())
+    name = valid_name(name)
     # The address of a filtered list has both in one part, as "Department=HR".
     if "=" in name:
         raise FormError("The name of a label cannot contain “=”.")
     if is_taken(name, labels, known["id"] if known else None):
-        raise FormError("There is already a label with this name.")
+        raise FormError(NAME_TAKEN)
     chosen = _valid_options(options) if kind == "choice" else []
     if known and kind == "choice":
         for value, files in store.used_values(db, known["id"]).items():
@@ -65,7 +68,10 @@ def save_label(
         "from_column": from_column,
         "searched": bool(searched) or not from_column,
     }
-    store.save_label(db, label)
+    try:
+        store.save_label(db, label)
+    except UniqueViolation as error:  # Someone else added it a moment ago.
+        raise FormError(NAME_TAKEN) from error
 
 
 def read_values(labels: list[Row], fields: Mapping[str, object]) -> dict[int, str]:

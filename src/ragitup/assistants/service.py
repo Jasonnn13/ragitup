@@ -1,6 +1,7 @@
 from collections.abc import Iterator, Sequence
 from contextlib import closing
 
+from psycopg.errors import UniqueViolation
 from pydantic import BaseModel
 
 from ragitup.assistants import prompts, store
@@ -12,6 +13,7 @@ from ragitup.assistants.places import in_a_place
 from ragitup.assistants.thorough import Searching
 from ragitup.db import Connection, Row
 from ragitup.forms import (
+    ChangedMeanwhile,
     FormError,
     is_taken,
     optional_decimal,
@@ -36,6 +38,7 @@ MAX_QUESTION = 2000
 # Older questions are left out, so a long conversation does not get more and more expensive.
 MAX_HISTORY = 6
 MAX_LANGUAGES = 5
+NAME_TAKEN = "There is already an assistant with this name."
 NO_FILES = "This assistant does not accept files."
 # How many searches a builder can allow for a thorough answer. One would be a quick answer.
 SEARCHES = (2, 10)
@@ -55,6 +58,8 @@ TEXT_LIMITS = {
 class AssistantForm(BaseModel):
     """The fields as text. An unchecked box is empty, like everything a browser leaves out."""
 
+    # Of the saved settings when the page was opened.
+    version: str = ""
     name: str = ""
     sharing: str = ""
     avatar: str = ""
@@ -138,7 +143,7 @@ def save(
     if (assistant is None or name != assistant["name"]) and is_taken(
         name, store.list_assistants(db, account["id"]), assistant["id"] if assistant else None
     ):
-        raise FormError("There is already an assistant with this name.")
+        raise FormError(NAME_TAKEN)
     if assistant is None:
         values["owner_id"] = account["id"]
     if assistant is None or is_owner(assistant, account):
@@ -168,7 +173,15 @@ def save(
         # A saved model is not checked again, so other settings can be saved while offline.
         if model and (assistant is None or model != assistant[field]):
             providers.open_saved(db, tools.vault, tools.http).require(model_type, model)
-    return store.save_assistant(db, assistant["id"] if assistant else None, values, chosen)
+    try:
+        assistant_id = store.save_assistant(
+            db, assistant["id"] if assistant else None, values, chosen, form.version
+        )
+    except UniqueViolation as error:  # It was taken a moment ago, or is public elsewhere.
+        raise FormError(NAME_TAKEN) from error
+    if assistant_id is None:
+        raise ChangedMeanwhile
+    return assistant_id
 
 
 def filter_problem(db: Connection, assistant: Row) -> str:

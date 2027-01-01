@@ -31,8 +31,8 @@ def get_knowledge_base(db: Connection, knowledge_base_id: int) -> Row | None:
     """Return a knowledge base with the name of its owner."""
     return _one(
         db,
-        "SELECT knowledge_base.*, username AS owner FROM knowledge_base"
-        " JOIN account ON account.id = owner_id WHERE knowledge_base.id = %s",
+        "SELECT knowledge_base.*, knowledge_base.xmin::text AS version, username AS owner"
+        " FROM knowledge_base JOIN account ON account.id = owner_id WHERE knowledge_base.id = %s",
         (knowledge_base_id,),
     )
 
@@ -59,10 +59,11 @@ def add_knowledge_base(
 
 
 def update_knowledge_base(
-    db: Connection, knowledge_base_id: int, settings: dict[str, str | int | None]
-) -> None:
+    db: Connection, knowledge_base_id: int, settings: dict[str, str | int | None], version: str
+) -> bool:
+    """Return False if it no longer has this version. An empty one always fits."""
     with db.transaction():
-        db.execute(
+        saved = db.execute(
             "UPDATE knowledge_base SET name = %(name)s, parser = %(parser)s,"
             " is_public = coalesce(%(is_public)s, is_public), avatar = %(avatar)s,"
             " description = %(description)s, language = %(language)s,"
@@ -76,9 +77,10 @@ def update_knowledge_base(
             " priority = %(priority)s, write_keywords = %(write_keywords)s,"
             " write_questions = %(write_questions)s, write_summary = %(write_summary)s,"
             " picture_limit = %(picture_limit)s, picture_prompt = %(picture_prompt)s"
-            " WHERE id = %(id)s",
-            {**settings, "id": knowledge_base_id},
+            " WHERE id = %(id)s AND %(version)s IN ('', xmin::text)",
+            {**settings, "id": knowledge_base_id, "version": version},
         )
+    return saved.rowcount > 0
 
 
 def can_change_model(db: Connection, knowledge_base_id: int) -> bool:
@@ -99,6 +101,7 @@ def change_model(db: Connection, knowledge_base_id: int, embedding_model: str) -
 
 def delete_knowledge_base(db: Connection, knowledge_base_id: int) -> None:
     with db.transaction():
+        lock_documents(db, list_document_ids(db, knowledge_base_id))
         db.execute("DELETE FROM knowledge_base WHERE id = %s", (knowledge_base_id,))
 
 
@@ -226,13 +229,26 @@ def rename_document(db: Connection, document_id: int, name: str) -> None:
         db.execute("UPDATE document SET name = %s WHERE id = %s", (name, document_id))
 
 
+def lock_documents(db: Connection, document_ids: list[int]) -> list[int]:
+    """Keep others from changing these documents until the end of the caller's transaction.
+
+    Return those that still exist. The order is fixed, so two of these cannot wait for each other.
+    """
+    rows = db.execute(
+        "SELECT id FROM document WHERE id = ANY(%s) ORDER BY id FOR UPDATE", (document_ids,)
+    )
+    return [row["id"] for row in rows]
+
+
 def set_documents_enabled(db: Connection, document_ids: list[int], enabled: bool) -> None:
     with db.transaction():
+        lock_documents(db, document_ids)
         db.execute("UPDATE document SET enabled = %s WHERE id = ANY(%s)", (enabled, document_ids))
 
 
 def delete_documents(db: Connection, document_ids: list[int]) -> None:
     with db.transaction():
+        lock_documents(db, document_ids)
         db.execute("DELETE FROM document WHERE id = ANY(%s)", (document_ids,))
 
 

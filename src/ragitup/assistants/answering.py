@@ -199,14 +199,20 @@ def write_answer(
         _system_prompt(assistant, passages, thorough), history, question
     )
     options = {name: assistant[name] for name in MODEL_OPTIONS if assistant[name] is not None}
+    numbering = prompts.Numbering(len(passages) if assistant["show_citations"] else 0)
     text = ""
-    shown = 0
+    waiting = ""
+    started = False
     for piece in models.chat(model, messages, options, tokens):
         text += piece
+        waiting += piece
         # Hold back a possible NO_ANSWER, which must not appear on the page.
         if not prompts.NO_ANSWER.startswith(text.strip()[: len(prompts.NO_ANSWER)]):
-            yield text[shown:]
-            shown = len(text)
+            # Someone may keep these pieces, so they need the numbers of the finished answer.
+            if ready := numbering.add(waiting):
+                yield ready
+                started = True
+            waiting = ""
     if not text.strip():
         raise ProviderError("The model sent an empty answer. Try again or choose another model.")
 
@@ -215,8 +221,10 @@ def write_answer(
     if said_no and len(text) < 3:  # Some models add a full stop.
         yield nothing_found
         return
-    text = prompts.keep_citations(text, len(passages) if assistant["show_citations"] else 0)
-    sources = {number: passages[number - 1] for number in prompts.cited_numbers(text)}
+    if started and (rest := numbering.finish()):
+        yield rest
+    text = numbering.renumber(text).strip()
+    sources = {new: passages[number - 1] for number, new in numbering.given.items()}
     yield Answer(
         text,
         found.searches,

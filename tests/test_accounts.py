@@ -1,7 +1,9 @@
+import html
 import re
 import time
 from collections.abc import Iterator
 from typing import Any
+from urllib.parse import quote
 
 import pytest
 from fastapi import FastAPI
@@ -26,6 +28,7 @@ PUBLIC = {
 }
 
 
+@pytest.mark.empty_database
 def test_first_visit_leads_to_setup_and_then_the_dashboard(visitor: TestClient) -> None:
     assert visitor.get("/").headers["location"] == "/setup"
     assert visitor.get("/login").headers["location"] == "/setup"
@@ -64,7 +67,43 @@ def test_every_private_page_redirects_a_signed_out_visitor(admin: TestClient) ->
     assert {("GET", "/"), ("POST", "/logout"), ("GET", "/accounts")} <= set(requests)
     for method, path in requests:
         response = admin.request(method, path)
-        assert (response.status_code, response.headers["location"]) == (303, "/login")
+        back = f"?next={quote(path, safe='')}" if method == "GET" and path != "/" else ""
+        assert (response.status_code, response.headers["location"]) == (303, f"/login{back}")
+
+
+def test_sign_in_leads_back_to_the_page(assistant: TestClient) -> None:
+    assistant.cookies.clear()
+    login = assistant.get("/assistants/1?conversation=a%26b").headers["location"]
+    page = assistant.get(login).text
+    [back] = re.findall(r'name="next" value="([^"]*)"', page)
+    assert html.unescape(back) == "/assistants/1?conversation=a%26b"
+    form = ADMIN | {"next": html.unescape(back)}
+    page = assistant.post("/login", data=form | {"password": "wrong"}).text
+    assert f'name="next" value="{back}"' in page
+    assert assistant.post("/login", data=form).headers["location"] == html.unescape(back)
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "https://evil.example",
+        "//evil.example",
+        "/\\evil.example",
+        "/\t/evil.example",
+        "\\\\evil",
+        "x",
+    ],
+)
+def test_sign_in_never_leads_to_another_website(admin: TestClient, address: str) -> None:
+    assert admin.post("/login", data=ADMIN | {"next": address}).headers["location"] == "/"
+
+
+def test_list_that_refreshes_itself_does_not_show_the_sign_in(builder: TestClient) -> None:
+    builder.cookies.clear()
+    response = builder.get("/knowledge/1/files", headers={"HX-Request": "true"})
+    # Loads the page again, which then leads to the sign-in and back.
+    assert response.headers["hx-refresh"] == "true"
+    assert response.text == ""
 
 
 def test_only_admins_see_the_tabs_for_accounts_and_backup(admin: TestClient) -> None:
@@ -363,7 +402,7 @@ def test_own_password_is_changed(admin: TestClient) -> None:
 
     response = admin.post("/account", data=form)
     assert "password is changed" in admin.get(response.headers["location"]).text
-    assert other.get("/account").headers["location"] == "/login"
+    assert other.get("/account").headers["location"] == "/login?next=%2Faccount"
     assert other.post("/login", data=ADMIN).status_code == 400
     assert other.post("/login", data=ADMIN | {"password": form["password"]}).status_code == 303
 

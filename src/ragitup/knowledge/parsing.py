@@ -167,8 +167,22 @@ def read_blocks(
     pages chooses pages of a PDF. Empty means all of them. With scans, the text in the pictures of
     pages without any other text is read too. Adds the pictures of a PDF to places.
     """
-    if path.stat().st_size == 0:
-        raise UnreadableFile("This file is empty.")
+    if kind == "pdf":
+        _refuse_empty(path)
+        chosen = page_ranges(pages) if pages else []
+        found = _read_pdf(path, chosen, thorough, scans, [] if places is None else places)
+        blocks = list(_limited(found))
+    else:
+        blocks = list(each_block(path, kind))
+    if not any(block.text.strip() for block in blocks):
+        hint = " If this is a scan, turn on “Read scanned pages” in the settings."
+        raise NoText("No text was found." + (hint if kind == "pdf" and not scans else ""))
+    return blocks
+
+
+def each_block(path: Path, kind: str) -> Iterator[Block]:
+    """Read any file but a PDF, only as far as it is needed."""
+    _refuse_empty(path)
     readers = {
         "docx": _read_docx,
         "xlsx": _read_xlsx,
@@ -179,16 +193,12 @@ def read_blocks(
         "eml": _read_email,
         "picture": _read_picture,
     }
-    if kind == "pdf":
-        chosen = page_ranges(pages) if pages else []
-        found = _read_pdf(path, chosen, thorough, scans, [] if places is None else places)
-    else:
-        found = readers[kind](path)
-    blocks = list(_limited(found))
-    if not any(block.text.strip() for block in blocks):
-        hint = " If this is a scan, turn on “Read scanned pages” in the settings."
-        raise NoText("No text was found." + (hint if kind == "pdf" and not scans else ""))
-    return blocks
+    return _limited(readers[kind](path))
+
+
+def _refuse_empty(path: Path) -> None:
+    if path.stat().st_size == 0:
+        raise UnreadableFile("This file is empty.")
 
 
 def _limited(blocks: Iterable[Block]) -> Iterator[Block]:

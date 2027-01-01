@@ -1,0 +1,17 @@
+{% if problem %}<p class="message problem">{{ problem }}</p>
+{% else %}
+{% for part in parts %}
+{% if part.kind == "slide" %}<p class="soft slide">Slide {{ part.text }}</p>
+{% elif part.kind == "heading" %}{% set tag = "h%d" % [part.level + 2, 6] | min %}<{{ tag }}>{{ part.text }}</{{ tag }}>
+{% elif part.kind == "table" %}
+<div class="table"><table>
+  {% for row in part.rows %}
+  <tr>{% for text, span in row %}<td{% if span > 1 %} colspan="{{ span }}"{% endif %}>{{ text }}</td>{% endfor %}</tr>
+  {% endfor %}
+</table></div>
+{% else %}<p>{{ part.text }}</p>
+{% endif %}
+{% else %}<p class="soft">There is no text in this file. Download it to see what is in it.</p>
+{% endfor %}
+{% if more %}<p class="message">This is only the beginning of a long file. Download it to see the rest.</p>{% endif %}
+{% endif %}

@@ -466,7 +466,7 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 
 **Models**
 
-- [x] The model providers of RAGFlow that offer answer, search or ranking models
+- [x] The model providers of RAGFlow that offer answer, embedding or ranking models
 - [x] Providers come first on the Models page, because everything else needs them
 - [x] Adding and changing a provider, Tavily or Langfuse happens in a pop-up. A wrong key is explained there
 - [x] A search field for long lists of providers and models
@@ -483,6 +483,7 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 - [x] Knowledge bases are created on a page of their own, like assistants. The kinds of sources are a list that says what each one copies
 - [x] Accounts and backup are tabs beside your own account
 - [x] A drawing of its own on the Overview page
+- [x] A file of any type is shown beside its passages, and a click on a passage shows its place ([0074](decisions/0074-show-the-file-beside-its-passages.md))
 
 **Security**
 

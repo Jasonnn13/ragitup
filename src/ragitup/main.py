@@ -32,6 +32,7 @@ from ragitup.files import Files, copy_folder
 from ragitup.jobs.worker import Worker
 from ragitup.knowledge import label_routes as labels
 from ragitup.knowledge import routes as knowledge
+from ragitup.knowledge import viewing_routes as viewing
 from ragitup.knowledge.service import Tools, process_document
 from ragitup.knowledge.store import set_status
 from ragitup.providers import routes as providers
@@ -136,6 +137,7 @@ def create_app(
     app.include_router(websearch.router)
     app.include_router(knowledge.router)
     app.include_router(labels.router)
+    app.include_router(viewing.router)
     app.include_router(sources.router)
     app.include_router(assistants.router)
     app.include_router(testing.router)

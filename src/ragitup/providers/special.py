@@ -51,7 +51,7 @@ class OpenRouter(Client):
 
 
 class Anthropic(Client):
-    """Uses the Messages API. Anthropic has no search or ranking models."""
+    """Uses the Messages API. Anthropic has no embedding or ranking models."""
 
     def list_models(self) -> dict[str, list[Model]]:
         answer = self._get("/models", {"limit": "1000"})

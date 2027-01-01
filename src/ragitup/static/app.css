@@ -38,7 +38,7 @@
 * { box-sizing: border-box; }
 
 /* The width stays the same from a short page to a long one. The embedded chat scrolls inside. */
-html:not(:has(.public)) { overflow-y: scroll; }
+html:not(:has(.public, .viewer)) { overflow-y: scroll; }
 
 body {
   margin: 0;
@@ -402,6 +402,53 @@ form + details, p + details, details + details, details + p { margin-top: 1rem; 
 .with-preview { --margin: 25rem; }
 #preview { position: sticky; top: 1.5rem; width: 100%; height: 36rem; border: 1px solid var(--line); border-radius: 12px; }
 .preview { padding: 1.5rem; }
+
+/* A file beside its passages. Each side scrolls on its own. */
+.viewer .page, .viewer .band > * { max-width: none; }
+.viewer .title { padding-block: .75rem; }
+.viewer h1 { font-size: 1.5rem; }
+.viewer .page { padding-block: 1rem; }
+.panes { display: grid; gap: 1rem; }
+.pane { position: relative; overflow-y: auto; margin: 0; padding: 0 1.25rem 1.25rem; border: 1px solid var(--line); border-radius: 12px; }
+.pane-top { display: flex; position: sticky; z-index: 1; top: 0; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; margin-inline: -1.25rem; padding: .8rem 1.25rem; background: var(--page); }
+.pane-top h2 { margin: 0; font-size: 1.25rem; }
+.find { display: flex; gap: .5rem; }
+.file-settings > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); gap: 1.5rem 2.5rem; }
+.file-settings section { margin: 0; }
+.file-settings h2 { font-size: 1.15rem; }
+.file-settings form + form, .file-settings form + p, .file-settings .actions + form { margin-top: 1.2rem; }
+.file-settings + .results { margin-top: 1rem; }
+.results li:has([data-show]:not([hidden])) .passage { cursor: pointer; }
+.results > .shown { margin-inline: -1.25rem; padding-inline: 1.25rem; background: color-mix(in srgb, var(--tint) 45%, var(--page)); }
+#file img { display: block; max-width: 100%; margin-inline: auto; }
+.sheet { position: relative; margin-bottom: 2.4rem; background: #fff; color: #1f1e1b; box-shadow: 0 0 0 1px var(--line); }
+.sheet::after { content: attr(data-page); position: absolute; top: 100%; left: 0; padding-top: .3rem; color: var(--soft); font-size: .85rem; }
+.sheet canvas { display: block; width: 100%; height: 100%; }
+/* Invisible text over the drawn page, for marking, copying and reading aloud. PDF.js sets its place. */
+.textLayer { --scale-round-x: 1px; --scale-round-y: 1px; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); position: absolute; overflow: clip; inset: 0; color-scheme: only light; line-height: 1; text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; }
+.textLayer :is(span, br) { position: absolute; color: transparent; white-space: pre; cursor: text; transform-origin: 0 0; }
+.textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) { --font-height: 0; --scale-x: 1; --rotate: 0deg; font-size: calc(var(--text-scale-factor) * var(--font-height)); transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(calc(1 / var(--min-font-size))); }
+.textLayer .markedContent { display: contents; }
+.textLayer ::highlight(passage) { background: rgb(255 176 32 / .4); }
+.read { font: 1.05rem/1.6 var(--serif); }
+.read ::highlight(passage) { background: light-dark(#ffdf9e, #6b4a12); }
+.read p { max-width: none; white-space: pre-line; overflow-wrap: anywhere; }
+.read :is(h3, h4, h5, h6) { margin: 1.5rem 0 .5rem; }
+.read .slide { margin: 2rem 0 .75rem; padding-top: .75rem; border-top: 1px solid var(--line); font: .9rem/1.5 "Inter", system-ui, sans-serif; }
+.read .slide:first-child { margin-top: 0; border: 0; }
+.table { overflow-x: auto; margin-bottom: 1.25rem; }
+.table table { border-collapse: collapse; font: .9rem/1.45 "Inter", system-ui, sans-serif; }
+.table tr:first-child { font-weight: 600; }
+.table td { min-width: 4rem; max-width: 24rem; padding: .4rem .6rem; border: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+@media (max-width: 58rem) {
+  .panes > .pane:first-child { height: 60vh; }
+}
+@media (min-width: 58.01rem) {
+  .viewer { display: flex; flex-direction: column; height: 100vh; }
+  .viewer main, .viewer .page { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+  .viewer .page { width: 100%; }
+  .panes { flex: 1; grid-template-columns: repeat(2, minmax(0, 1fr)); min-height: 0; }
+}
 
 /* The chat outside the dashboard. */
 .public main { display: flex; flex-direction: column; min-height: 100vh; }

@@ -13,7 +13,7 @@ import pytest
 from ragitup.web import PACKAGE
 
 # The status with the text, or with the address that a redirect leads to.
-Reply = tuple[int, str]
+Reply = tuple[int, str | bytes]
 LOST: Reply = (0, "")  # The connection ends without an answer.
 # Receives the method and the address.
 Answer = Callable[[str, str], Reply]
@@ -43,7 +43,7 @@ def page_after(answer: Answer, path: str, folder: Path, seconds: int = 30) -> st
         def do_GET(self) -> None:
             file = PACKAGE / self.path.partition("?")[0].lstrip("/")
             if self.path.startswith("/static/") and file.is_file():
-                kind = "text/javascript" if file.suffix == ".js" else "text/css"
+                kind = "text/javascript" if file.suffix in {".js", ".mjs"} else "text/css"
                 self._send(200, file.read_bytes(), kind)
             else:
                 self._answer()
@@ -58,10 +58,11 @@ def page_after(answer: Answer, path: str, folder: Path, seconds: int = 30) -> st
                 self.close_connection = True
             elif status == 303:
                 self.send_response(303)
-                self.send_header("location", text)
+                self.send_header("location", str(text))
                 self.end_headers()
             else:
-                self._send(status, text.encode(), "text/html; charset=utf-8")
+                content = text if isinstance(text, bytes) else text.encode()
+                self._send(status, content, "text/html; charset=utf-8")
 
         def _send(self, status: int, content: bytes, kind: str) -> None:
             self.send_response(status)

@@ -14,6 +14,7 @@ from tests.conftest import FORM, LEAVE, Outside, join, passages, upload
 from tests.test_assistants import change, chat
 from tests.test_explaining import explain, why
 from tests.test_knowledge import SETTINGS
+from tests.test_pictures import picture
 from tests.test_testing import Model, add, run
 
 DEMO = {"color": "#336699", "position": "right", "theme": "auto"}
@@ -94,7 +95,9 @@ def test_public_content_opens_for_everyone(content: TestClient, outside: Outside
     publish(content)
     ben = join(content, "Ben")
     for method, path in requests_about_content(content):
-        if method == "GET":
+        if path.endswith("/picture"):  # The file of this test is a text.
+            assert ben.get(path).status_code == 404
+        elif method == "GET":
             needed = DEMO if "/preview" in path else {"other": "1"} if "/runs/" in path else {}
             status = ben.get(path, params=needed).status_code
             assert status in {200, 303}, path
@@ -103,6 +106,9 @@ def test_public_content_opens_for_everyone(content: TestClient, outside: Outside
     assert "Handbook" in ben.get("/assistants/new").text
     assert "travel.txt" in upload(ben, "travel.txt", b"Trains are booked by the front desk.")
     assert "[1]" in chat(ben, "How many vacation days?")[0]["text"]
+    content.post("/knowledge/1/files", files={"files": ("plan.png", picture())})
+    [photo] = re.findall(r'href="(/documents/\d+)"[^>]*>plan\.png', ben.get("/knowledge/1").text)
+    assert ben.get(f"{photo}/picture").content == picture()
     assert change(ben, name="People helper", sharing="public").status_code == 303
     assert "People helper" in content.get("/assistants").text
 

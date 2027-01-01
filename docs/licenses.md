@@ -37,6 +37,7 @@ The image starts from `python:3.12-slim`, which is Debian 13. The licenses of it
 ## Pages of the dashboard
 
 - **htmx:** Zero-Clause BSD
+- **PDF.js:** Apache 2.0. Its decoders for scans and its two symbol fonts have BSD licenses. The texts are in `src/ragitup/static/pdfjs`
 - **Fonts Inter and Source Serif 4:** SIL Open Font License 1.1. The texts are beside the fonts in `src/ragitup/static/fonts`
 
 ## Other containers

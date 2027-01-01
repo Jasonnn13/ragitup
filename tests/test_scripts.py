@@ -48,3 +48,45 @@ def test_summary_that_fails_says_so(assistant: TestClient, tmp_path: Path, reply
     assert "Writing the summary" not in shown
     assert "This could not be loaded. Search again to retry." in shown
     assert "Broken" not in shown
+
+
+@pytest.mark.parametrize(
+    ("path", "form"), [("/assistants/1", "#ask"), ("/assistants/1/compare", "#compare")]
+)
+def test_question_is_kept_when_the_sign_in_ended(
+    assistant: TestClient, tmp_path: Path, path: str, form: str
+) -> None:
+    page = assistant.get(path).text
+    asks = f"""<script>
+      addEventListener("load", () => {{
+        const form = document.querySelector("{form}");
+        for (const select of form.querySelectorAll("select")) {{
+          select.append(new Option("Some model", select.name + Math.random(), true, true));
+        }}
+        form.question.value = "How many vacation days?";
+        form.requestSubmit();
+      }});
+    </script>"""
+    shows = f"""<script>
+      setInterval(() => {{
+        document.title = `Typed: ${{document.querySelector("{form}").question.value}}`;
+      }}, 100);
+    </script>"""
+    login = '<form method="post" action="/login"></form><script>document.forms[0].submit()</script>'
+    steps = []
+
+    def answer(method: str, address: str) -> Reply:
+        if address == "/favicon.ico":
+            return 404, ""
+        steps.append(f"{method} {address}")
+        signed_in = "POST /login" in steps
+        if method == "POST":
+            return 303, path if address == "/login" else "/login"
+        if address == "/login":
+            return 200, login
+        if signed_in:
+            return 200, page + shows
+        return (200, page + asks) if len(steps) == 1 else (303, "/login")
+
+    shown = page_after(answer, path, tmp_path)
+    assert "Typed: How many vacation days?" in shown, steps

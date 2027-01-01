@@ -6,7 +6,23 @@ const problem = document.querySelector("#chat-problem");
 const button = form?.querySelector("button");
 const files = form?.elements.files;
 const attached = document.querySelector("#attached");
+const inDashboard = location.pathname.startsWith("/assistants/");
 let running; // Stops the answer that is being written, if there is one.
+
+// The sign-in has ended. The same page opens again after the next one, with the question.
+function signInAgain(form, question) {
+  sessionStorage.setItem(`unsent ${form.action}`, question);
+  location.reload();
+}
+
+// A published chat in another website may not be allowed to use the storage, and needs no sign-in.
+function restoreQuestion(form) {
+  const key = `unsent ${form?.action}`;
+  const question = inDashboard && form && sessionStorage.getItem(key);
+  if (!question) return;
+  sessionStorage.removeItem(key);
+  form.question.value = question;
+}
 
 async function* readLines(response) {
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -20,11 +36,11 @@ async function* readLines(response) {
   }
 }
 
-async function ask(exchange) {
+async function ask(exchange, question) {
   const answer = exchange.querySelector(".answer p");
   const response = await fetch(form.action, { method: "POST", body: new FormData(form), signal: running.signal });
   if (response.redirected) {
-    location.reload(); // The sign-in has expired.
+    signInAgain(form, question);
     return;
   }
   if (!response.ok) throw new Error("The question could not be sent. Reload the page and try again.");
@@ -43,7 +59,7 @@ async function ask(exchange) {
       form.conversation.value = line.conversation;
       if (files) removeFiles();
       // In the dashboard, reloading the page keeps the conversation.
-      if (location.pathname.startsWith("/assistants/") && !form.preview) {
+      if (inDashboard && !form.preview) {
         history.replaceState(null, "", `?conversation=${line.conversation}`);
       }
       return;
@@ -93,7 +109,7 @@ form?.addEventListener("submit", async (event) => {
   problem.hidden = true;
   chat.setAttribute("aria-busy", "true");
   try {
-    const sent = ask(exchange);
+    const sent = ask(exchange, question);
     form.question.value = "";
     await sent;
   } catch (error) {
@@ -145,8 +161,10 @@ for (const [type, lit] of [["mouseover", true], ["mouseout", false], ["focusin",
   });
 }
 
+restoreQuestion(form);
+
 // The overview sends its question here.
-const sent = location.pathname.startsWith("/assistants/") && sessionStorage.getItem("question");
+const sent = inDashboard && sessionStorage.getItem("question");
 if (form && sent) {
   sessionStorage.removeItem("question");
   form.question.value = sent;

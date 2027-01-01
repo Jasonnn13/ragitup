@@ -1,6 +1,7 @@
 // Asks several models the same question and shows their answers side by side.
 // The server sends one JSON object per line: {model, text}, then {model, html} for each model, or {error}.
-// chat.js, which the page loads first, has readLines, chat, problem and the links to sources.
+// chat.js, which the page loads first, has readLines, chat, problem, the links to sources, and what
+// keeps a question until the next sign-in.
 const comparison = document.querySelector("#compare");
 
 async function askAll(article, models) {
@@ -8,7 +9,7 @@ async function askAll(article, models) {
   const started = new Set();
   const response = await fetch(comparison.action, { method: "POST", body: new FormData(comparison) });
   if (response.redirected) {
-    location.reload(); // The sign-in has expired.
+    signInAgain(comparison, comparison.question.value);
     return;
   }
   if (!response.ok) throw new Error("The question could not be sent. Reload the page and try again.");
@@ -29,6 +30,8 @@ async function askAll(article, models) {
   }
   if (waiting) throw new Error("The answers were cut off. Try again.");
 }
+
+restoreQuestion(comparison);
 
 comparison?.addEventListener("submit", async (event) => {
   event.preventDefault();

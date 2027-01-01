@@ -31,6 +31,17 @@ class IndexUnavailable(Exception):
     """Qdrant did not answer or refused a request. The message is shown on the page."""
 
 
+class ModelChanged(IndexUnavailable):
+    """The vectors do not fit those that were saved before. Trying again does not help."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "The search model now gives vectors of another length, so it does not fit the files"
+            " that it processed before. Use its earlier version, or add the files to a new"
+            " knowledge base with another search model."
+        )
+
+
 @dataclass(frozen=True)
 class Entry:
     point_id: str
@@ -48,6 +59,8 @@ def _reported() -> Iterator[None]:
     except ResponseHandlingException as error:
         raise IndexUnavailable("The search service (Qdrant) is not responding.") from error
     except UnexpectedResponse as error:
+        if error.status_code == 400 and b"dimension" in error.content:
+            raise ModelChanged from error
         raise IndexUnavailable(
             f"The search service (Qdrant) refused a request (HTTP {error.status_code})."
         ) from error

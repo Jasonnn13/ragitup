@@ -42,7 +42,7 @@ from ragitup.providers import service as providers
 from ragitup.providers.client import ProviderError
 from ragitup.providers.models import Models
 from ragitup.providers.store import get_default_models
-from ragitup.retrieval.index import Entry, Index, IndexUnavailable
+from ragitup.retrieval.index import Entry, Index, IndexUnavailable, ModelChanged
 from ragitup.sharing import is_owner
 from ragitup.tracing.tracer import Tracer
 
@@ -382,7 +382,7 @@ def process_document(db: Connection, tools: Tools, document_id: int) -> None:
         message = "The saved file is missing. Delete it here and add it again."
         raise JobFailed(message, temporary=False) from error
     except (IndexUnavailable, FilesUnavailable) as error:
-        raise JobFailed(str(error), temporary=True) from error
+        raise JobFailed(str(error), temporary=not isinstance(error, ModelChanged)) from error
     keep = [entry.point_id for entry in entries] if saved else []
     _clean_up(lambda: tools.index.remove_document(model, document_id, keep))
 

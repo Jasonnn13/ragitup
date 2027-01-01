@@ -1,4 +1,5 @@
 import html
+import json
 import os
 import re
 import uuid
@@ -20,10 +21,12 @@ from tests.conftest import (
     DEFAULTS,
     Outside,
     ask,
+    openrouter,
     passages,
     upload,
     wait_for_files,
 )
+from tests.test_assistants import chat
 from tests.test_knowledge import SETTINGS
 
 HANDBOOK = {
@@ -282,3 +285,17 @@ def test_half_made_collection_is_finished(index: Index, qdrant: QdrantClient) ->
     index.add("acme/embed", 1, [entry])
     assert {"text", "document_id"} <= qdrant.get_collection(name).payload_schema.keys()
     assert index.find("acme/embed", [1], "vacation", [1.0, 0.0], 5)
+
+
+def test_search_model_that_changed_is_explained(assistant: TestClient, outside: Outside) -> None:
+    def reply(request: httpx.Request) -> httpx.Response:
+        if not request.url.path.endswith("/embeddings"):
+            return openrouter(request)
+        texts = json.loads(request.content)["input"]
+        items = [{"index": n, "embedding": [0.1, 0.2, 0.3]} for n in range(len(texts))]
+        return httpx.Response(200, json={"data": items})
+
+    outside.reply = reply
+    assert "vectors of another length" in chat(assistant, "How many vacation days?")[-1]["error"]
+    # Trying again would not help, so the file fails at once.
+    assert "vectors of another length" in upload(assistant, "new.txt", b"Some text here.")

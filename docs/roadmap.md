@@ -483,6 +483,7 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 - [x] Knowledge bases are created on a page of their own, like assistants. The kinds of sources are a list that says what each one copies
 - [x] Accounts and backup are tabs beside your own account
 - [x] A drawing of its own on the Overview page
+- [x] A file of any type is shown beside its passages, and a click on a passage shows its place ([0074](decisions/0074-show-the-file-beside-its-passages.md))
 
 **Security**
 

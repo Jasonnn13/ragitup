@@ -1,0 +1,24 @@
+# 0074: A file is shown beside its passages
+
+- **Status:** accepted
+- **Context:** The page of a file showed only its passages. To see whether something was read badly, people had to download the file and search in it. The project owner wants it like in RAGFlow: the file on the left, the passages on the right, and a click on a passage shows its place. A file can contain scripts that would act for the person signed in.
+- **Decision:**
+  - PDFs are drawn by PDF.js 6.5.438 of Mozilla, from `static/pdfjs`. Pictures are shown as they are. TIFF pictures, which browsers cannot show, become one JPEG.
+  - All other files are shown as headings, text and tables, from the same readers that make the passages. Only the first 5,000 lines or 500,000 characters are read.
+  - The place of a passage is found in the browser, by comparing the letters without spaces. No place is saved.
+  - The settings of the file are behind “File settings”, above the passages.
+- **Why:**
+  - Comparing the text works for files that were added before, and for every way to split them.
+  - Our own readers leave nothing of a file that could run, and need no other package.
+  - PDF.js can mark text, which the PDF viewers of the browsers cannot do for a page.
+- **Rejected alternatives:**
+  - **The PDF viewer of the browser in a frame:** nothing of 2.4 MB to add, but it cannot mark a passage, and phones show only the first page or nothing.
+  - **Saving the place of each passage while reading, as RAGFlow does:** exact for scans too, but every file has to be processed again, and each reader and way to split has to carry the places along.
+  - **Turning Word, Excel and PowerPoint files into PDFs with LibreOffice:** they would look as they were made, but the image would grow by several hundred megabytes.
+  - **Showing web pages and emails in a closed frame:** they could still load pictures from other servers, which tells their owners who reads them.
+- **Consequences:**
+  - Word, Excel and PowerPoint files lose their look and pictures in the viewer. The page says so and offers the download.
+  - Passages from scans, from described pictures and those changed by hand are often not found. The page says so.
+  - PDF.js has to be updated by hand: download the package `pdfjs-dist` from npm and replace the files. We use its build for older browsers.
+  - The browser may not run WebAssembly here, so JPEG 2000 and JBIG2 scans are decoded by scripts, which is slower.
+  - PDFs in Chinese, Japanese or Korean that do not contain their fonts can show wrong letters, because the tables for them (1.4 MB) are left out.

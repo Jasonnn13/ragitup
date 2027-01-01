@@ -75,7 +75,7 @@ src/ragitup/
   addresses.py    checks the address of a service that the admin connects
   accounts/       first-time setup, sign-in, sessions, and the page where admins manage accounts
   providers/      provider connections, default models, one client per API format
-  knowledge/      knowledge bases, files, labels, parsing, PDF layout, web pages, pictures, cleaning, splitting, chunk editing
+  knowledge/      knowledge bases, files, labels, parsing, PDF layout, web pages, pictures, cleaning, splitting, chunk editing, file viewer (decision 0074)
   retrieval/      Qdrant index, keyword scores, hybrid search and reranking
   assistants/     assistant settings, prompts, answers, conversations, comparing models
   testing/        test questions, runs, judging answers
@@ -89,7 +89,7 @@ src/ragitup/
   tracing/        Langfuse settings, recording and sending the steps of a question
   websearch/      Tavily's API key, and searching the web
   templates/      HTML pages, all based on base.html (layout: decision 0023, help texts: 0067)
-  static/         styles and scripts, such as pop-ups from existing pages (decision 0065)
+  static/         styles and scripts, such as pop-ups from existing pages (decision 0065); pdfjs/ draws PDFs
 tests/
 ```
 

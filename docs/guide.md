@@ -11,6 +11,12 @@ How to use RagItUp and run it for others. To start it, see the [README](../READM
 5. Below a bad answer, open **Why is this answer bad?** to see where the right text got lost and what to change.
 6. Open its **Publish** tab to get a link, a chat button for your website, or a bot for Discord or Telegram. Anyone on Telegram can find a bot by its username, so for internal knowledge, let it answer only chosen people and groups.
 
+## Check how a file was read
+
+Click the name of a file in a knowledge base. The file is on the left, and the passages that search and answers use are on the right. Click a passage to see its place in the file. Correct it under **Change**, or turn it off. PDFs and pictures look as they were made, and other files are shown as plain text and tables.
+
+Passages from scans and pictures cannot always be found in the file. The name, labels and pages of the file are under **File settings**.
+
 ## Keep many files in order
 
 With many files, define labels such as “Department” or “Valid until” in the **Labels** tab of a knowledge base. The answer model can fill them in for new files. The file list can then be filtered by them, and several files can be changed at once. In its settings, an assistant can be limited to files with certain labels, such as those that are still valid today.

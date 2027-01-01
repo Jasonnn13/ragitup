@@ -9,6 +9,7 @@
 {% if saved %}<p class="message good" role="status">Settings saved. They apply to files you add from now on.</p>{% endif %}
 {% if error %}<p class="message problem" role="alert">{{ error }}</p>{% endif %}
 <form method="post" class="stack" data-guard>
+  <input type="hidden" name="version" value="{{ form.version }}" autocomplete="off">
   <label>Name
     <input name="name" value="{{ form.name }}" maxlength="100" required>
   </label>

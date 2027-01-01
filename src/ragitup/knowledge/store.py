@@ -31,8 +31,8 @@ def get_knowledge_base(db: Connection, knowledge_base_id: int) -> Row | None:
     """Return a knowledge base with the name of its owner."""
     return _one(
         db,
-        "SELECT knowledge_base.*, username AS owner FROM knowledge_base"
-        " JOIN account ON account.id = owner_id WHERE knowledge_base.id = %s",
+        "SELECT knowledge_base.*, knowledge_base.xmin::text AS version, username AS owner"
+        " FROM knowledge_base JOIN account ON account.id = owner_id WHERE knowledge_base.id = %s",
         (knowledge_base_id,),
     )
 
@@ -59,10 +59,11 @@ def add_knowledge_base(
 
 
 def update_knowledge_base(
-    db: Connection, knowledge_base_id: int, settings: dict[str, str | int | None]
-) -> None:
+    db: Connection, knowledge_base_id: int, settings: dict[str, str | int | None], version: str
+) -> bool:
+    """Return False if it no longer has this version. An empty one always fits."""
     with db.transaction():
-        db.execute(
+        saved = db.execute(
             "UPDATE knowledge_base SET name = %(name)s, parser = %(parser)s,"
             " is_public = coalesce(%(is_public)s, is_public), avatar = %(avatar)s,"
             " description = %(description)s, language = %(language)s,"
@@ -76,9 +77,10 @@ def update_knowledge_base(
             " priority = %(priority)s, write_keywords = %(write_keywords)s,"
             " write_questions = %(write_questions)s, write_summary = %(write_summary)s,"
             " picture_limit = %(picture_limit)s, picture_prompt = %(picture_prompt)s"
-            " WHERE id = %(id)s",
-            {**settings, "id": knowledge_base_id},
+            " WHERE id = %(id)s AND %(version)s IN ('', xmin::text)",
+            {**settings, "id": knowledge_base_id, "version": version},
         )
+    return saved.rowcount > 0
 
 
 def can_change_model(db: Connection, knowledge_base_id: int) -> bool:

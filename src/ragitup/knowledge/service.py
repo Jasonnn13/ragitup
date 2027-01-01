@@ -16,6 +16,7 @@ from ragitup.crypto import Vault
 from ragitup.db import Connection, Row
 from ragitup.files import Files, FilesUnavailable
 from ragitup.forms import (
+    ChangedMeanwhile,
     FormError,
     is_taken,
     valid_languages,
@@ -132,6 +133,7 @@ def save_settings(
     db: Connection,
     account: Row,
     base: Row,
+    version: str,
     name: str,
     sharing: str,
     avatar: str,
@@ -205,9 +207,11 @@ def save_settings(
         ),
     }
     try:
-        store.update_knowledge_base(db, base["id"], settings)
+        saved = store.update_knowledge_base(db, base["id"], settings, version)
     except UniqueViolation as error:  # It was taken a moment ago, or is public elsewhere.
         raise FormError(NAME_TAKEN) from error
+    if not saved:
+        raise ChangedMeanwhile
 
 
 def change_model(db: Connection, tools: Tools, base: Row, model: str) -> None:

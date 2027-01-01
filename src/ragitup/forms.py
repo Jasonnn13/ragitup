@@ -13,6 +13,16 @@ class FormError(Exception):
     """A problem the person filling in the form can fix. The message is shown on the page."""
 
 
+class ChangedMeanwhile(FormError):
+    """Saving would replace settings that the person filling in the form has not seen."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "These settings were changed after you opened this page. To see them, open the page in"
+            " another tab. To replace them with what is here, save again."
+        )
+
+
 def valid_name(name: str) -> str:
     # Names that differ only in their spaces look the same on a page.
     name = " ".join(name.split())

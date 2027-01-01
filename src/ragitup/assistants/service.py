@@ -13,6 +13,7 @@ from ragitup.assistants.places import in_a_place
 from ragitup.assistants.thorough import Searching
 from ragitup.db import Connection, Row
 from ragitup.forms import (
+    ChangedMeanwhile,
     FormError,
     is_taken,
     optional_decimal,
@@ -57,6 +58,8 @@ TEXT_LIMITS = {
 class AssistantForm(BaseModel):
     """The fields as text. An unchecked box is empty, like everything a browser leaves out."""
 
+    # Of the saved settings when the page was opened.
+    version: str = ""
     name: str = ""
     sharing: str = ""
     avatar: str = ""
@@ -171,9 +174,14 @@ def save(
         if model and (assistant is None or model != assistant[field]):
             providers.open_saved(db, tools.vault, tools.http).require(model_type, model)
     try:
-        return store.save_assistant(db, assistant["id"] if assistant else None, values, chosen)
+        assistant_id = store.save_assistant(
+            db, assistant["id"] if assistant else None, values, chosen, form.version
+        )
     except UniqueViolation as error:  # It was taken a moment ago, or is public elsewhere.
         raise FormError(NAME_TAKEN) from error
+    if assistant_id is None:
+        raise ChangedMeanwhile
+    return assistant_id
 
 
 def filter_problem(db: Connection, assistant: Row) -> str:

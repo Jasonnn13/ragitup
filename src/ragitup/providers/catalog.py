@@ -42,7 +42,7 @@ class Provider:
 WELL_KNOWN = {
     "openrouter": Provider(
         "OpenRouter",
-        "Answer, search and ranking models of many companies with one key, some free",
+        "Answer, embedding and ranking models of many companies with one key, some free",
         "https://openrouter.ai/api/v1",
         OpenRouter,
         "https://openrouter.ai/keys",
@@ -77,7 +77,7 @@ WELL_KNOWN = {
     ),
     "cohere": Provider(
         "Cohere",
-        "Answer, search and ranking models",
+        "Answer, embedding and ranking models",
         "https://api.cohere.com",
         Cohere,
         "https://dashboard.cohere.com/api-keys",
@@ -96,14 +96,14 @@ WELL_KNOWN = {
     ),
     "voyage": Provider(
         "Voyage AI",
-        "Search and ranking models",
+        "Embedding and ranking models",
         "https://api.voyageai.com/v1",
         Voyage,
         "https://dashboard.voyageai.com",
     ),
     "jina": Provider(
         "Jina AI",
-        "Search and ranking models",
+        "Embedding and ranking models",
         "https://api.jina.ai/v1",
         Jina,
         "https://jina.ai/api-dashboard",
@@ -168,7 +168,7 @@ MORE = {
     ),
     "qwen": Provider(
         "Alibaba Qwen",
-        "Answer, search and ranking models",
+        "Answer, embedding and ranking models",
         "https://dashscope-intl.aliyuncs.com",
         Qwen,
         "https://modelstudio.console.alibabacloud.com",
@@ -197,7 +197,7 @@ MORE = {
     ),
     "astraflow": Provider(
         "Astraflow",
-        "Answer, search and ranking models of many companies with one key",
+        "Answer, embedding and ranking models of many companies with one key",
         "https://api.modelverse.cn/v1",
         Other,
         "https://astraflow.ucloud.cn",
@@ -218,7 +218,7 @@ MORE = {
     ),
     "baidu": Provider(
         "Baidu Qianfan",
-        "Answer, search and ranking models",
+        "Answer, embedding and ranking models",
         "https://qianfan.baidubce.com/v2",
         Other,
         "https://console.bce.baidu.com/qianfan/ais/console/apiKey",
@@ -274,7 +274,7 @@ MORE = {
     ),
     "empiriolabs": Provider(
         "EmpirioLabs AI",
-        "Answer, search and ranking models of many companies with one key",
+        "Answer, embedding and ranking models of many companies with one key",
         "https://api.empiriolabs.ai/v1",
         EmpirioLabs,
         "https://platform.empiriolabs.ai/dashboard/api-keys",
@@ -288,7 +288,7 @@ MORE = {
     ),
     "gitee": Provider(
         "Gitee AI",
-        "Answer, search and ranking models of many companies with one key",
+        "Answer, embedding and ranking models of many companies with one key",
         "https://api.moark.ai/v1",
         Other,
         "https://ai.gitee.com/dashboard/settings/tokens",
@@ -303,7 +303,7 @@ MORE = {
     ),
     "greenpt": Provider(
         "GreenPT",
-        "Answer, search and ranking models",
+        "Answer, embedding and ranking models",
         "https://api.greenpt.ai/v1",
         Other,
         "https://greenpt.ai",
@@ -317,7 +317,7 @@ MORE = {
     ),
     "huaweicloud": Provider(
         "Huawei Cloud",
-        "Answer, search and ranking models",
+        "Answer, embedding and ranking models",
         "https://api.modelarts-maas.com",
         HuaweiCloud,
         "https://www.huaweicloud.com",
@@ -346,7 +346,7 @@ MORE = {
     ),
     "jiekouai": Provider(
         "Jiekou.AI",
-        "Answer, search and ranking models of many companies with one key",
+        "Answer, embedding and ranking models of many companies with one key",
         "https://api.jiekou.ai/openai/v1",
         OpenList,
         "https://jiekou.ai",
@@ -391,7 +391,7 @@ MORE = {
     ),
     "n1n": Provider(
         "n1n",
-        "Answer, search and ranking models of many companies with one key",
+        "Answer, embedding and ranking models of many companies with one key",
         "https://api.n1n.ai/v1",
         Other,
         "https://n1n.ai",
@@ -406,7 +406,7 @@ MORE = {
     ),
     "novita": Provider(
         "Novita AI",
-        "Answer, search and ranking models of many companies with one key",
+        "Answer, embedding and ranking models of many companies with one key",
         "https://api.novita.ai/openai/v1",
         OpenList,
         "https://novita.ai/settings/key-management",
@@ -449,7 +449,7 @@ MORE = {
     ),
     "ppio": Provider(
         "PPIO",
-        "Answer, search and ranking models of many companies with one key",
+        "Answer, embedding and ranking models of many companies with one key",
         "https://api.ppio.com/openai/v1",
         OpenList,
         "https://ppio.com/settings/key-management",
@@ -470,7 +470,7 @@ MORE = {
     ),
     "siliconflow": Provider(
         "SiliconFlow",
-        "Answer, search and ranking models of many companies with one key",
+        "Answer, embedding and ranking models of many companies with one key",
         "https://api.siliconflow.com/v1",
         Other,
         "https://cloud.siliconflow.com/account/ak",
@@ -507,7 +507,7 @@ MORE = {
     ),
     "together": Provider(
         "Together AI",
-        "Answer, search and ranking models of many companies with one key",
+        "Answer, embedding and ranking models of many companies with one key",
         "https://api.together.ai/v1",
         Other,
         "https://api.together.ai/settings/api-keys",
@@ -521,7 +521,7 @@ MORE = {
     ),
     "trustedrouter": Provider(
         "TrustedRouter",
-        "Answer, search and ranking models of many companies with one key",
+        "Answer, embedding and ranking models of many companies with one key",
         "https://api.trustedrouter.com/v1",
         OpenList,
         "https://trustedrouter.com/keys",
@@ -578,7 +578,7 @@ MORE = {
     ),
     "zhipu": Provider(
         "Z.ai GLM",
-        "Answer, search and ranking models",
+        "Answer, embedding and ranking models",
         "https://api.z.ai/api/paas/v4",
         Other,
         "https://z.ai/manage-apikey/apikey-list",

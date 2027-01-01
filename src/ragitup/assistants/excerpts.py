@@ -23,7 +23,7 @@ def are_long(files: Sequence[AttachedFile]) -> bool:
 
 
 def with_vectors(models: Models, model: str, files: Sequence[AttachedFile]) -> list[AttachedFile]:
-    """Return the files with a vector of this search model for each passage.
+    """Return the files with a vector of this embedding model for each passage.
 
     A file that already has them is returned as it is.
     """
@@ -47,7 +47,7 @@ def choose_passages(
 ) -> list[tuple[str, str]]:
     """Return the name of the file and the text of the best passages, in the order of the files.
 
-    The files need vectors of the same search model. The newest files always keep their first
+    The files need vectors of the same embedding model. The newest files always keep their first
     passage, which says what they are about.
     """
     [wanted] = models.embed(files[0].embedding_model, [question], "query")

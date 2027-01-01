@@ -284,7 +284,7 @@ def ask(
             base_ids = store.assigned_knowledge(db, assistant["id"])
             newly_long: list[AttachedFile] = []
             if are_long(files + new_files):
-                model = store.search_model(db, base_ids)
+                model = store.embedding_model(db, base_ids)
                 new_files = with_vectors(models, model, new_files)
                 known = with_vectors(models, model, files)
                 newly_long = [file for file in known if file not in files]

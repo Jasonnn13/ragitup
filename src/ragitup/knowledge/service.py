@@ -168,7 +168,7 @@ def save_settings(
     if not ends or len(ends) > 20:
         raise FormError("Enter 1 to 20 places to split at, separated by spaces.")
     small = whole_number("Small passages", part_size, 0, 1024)
-    if 0 < small < 20:  # Else one large file becomes millions of texts for the search model.
+    if 0 < small < 20:  # Else one large file becomes millions of texts for the embedding model.
         raise FormError("Small passages need at least 20 tokens. Enter 0 to turn them off.")
     name = valid_name(name)
     visible = store.list_knowledge_bases(db, account["id"])
@@ -215,10 +215,10 @@ def save_settings(
 
 
 def change_model(db: Connection, tools: Tools, base: Row, model: str) -> None:
-    """Use another search model, if there are no passages yet. Then process all files again."""
+    """Use another embedding model, if there are no passages yet. Then process all files again."""
     providers.open_saved(db, tools.vault, tools.http).require("embedding", model)
     if not store.change_model(db, base["id"], model):
-        raise FormError("The search model can change only while there are no passages.")
+        raise FormError("The embedding model can change only while there are no passages.")
     process_again(db, store.list_document_ids(db, base["id"]))
 
 
@@ -338,7 +338,7 @@ def download_name(document: Row) -> str:
 
 
 def delete_documents(db: Connection, tools: Tools, model: str, document_ids: list[int]) -> None:
-    """Delete documents of one knowledge base, which uses this search model."""
+    """Delete documents of one knowledge base, which uses this embedding model."""
     tools.files.check()
     tools.index.remove_documents(model, document_ids)
     store.delete_documents(db, document_ids)
@@ -373,7 +373,7 @@ def process_document(db: Connection, tools: Tools, document_id: int) -> None:
         chunks, entries = _embedded(db, tools, document, document_id, found.texts, extras)
         for n, values in enumerate(found.labels):
             chunks[n] = replace(chunks[n], labels=values)
-        # Later than the search model, whose problems would repeat this request.
+        # Later than the embedding model, whose problems would repeat this request.
         unlabelled = labelling.write_labels(db, open_models, document, start)
         note = " ".join(filter(None, (found.note, missing, unlabelled))) or None
         tools.index.add(model, document["knowledge_base_id"], entries)

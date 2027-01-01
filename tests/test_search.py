@@ -287,7 +287,7 @@ def test_half_made_collection_is_finished(index: Index, qdrant: QdrantClient) ->
     assert index.find("acme/embed", [1], "vacation", [1.0, 0.0], 5)
 
 
-def test_search_model_that_changed_is_explained(assistant: TestClient, outside: Outside) -> None:
+def test_embedding_model_that_changed_is_explained(assistant: TestClient, outside: Outside) -> None:
     def reply(request: httpx.Request) -> httpx.Response:
         if not request.url.path.endswith("/embeddings"):
             return openrouter(request)

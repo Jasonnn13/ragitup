@@ -115,7 +115,7 @@ def test_file_is_ready_also_if_the_model_fails(
     assert len(tags(writing)) == 3
 
 
-def test_problem_with_the_search_model_does_not_repeat_the_request(
+def test_problem_with_the_embedding_model_does_not_repeat_the_request(
     writing: TestClient, outside: Outside
 ) -> None:
     answer = writes(lambda text: REPLY)

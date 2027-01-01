@@ -579,7 +579,7 @@ def _files_page(
         "labels": label_store.list_labels(db, base["id"]),
         "assistants": store.list_users(db, base, request.state.account["id"]),
         "parsers": service.PARSERS,
-        "search_model": model_label(db, base["embedding_model"]),
+        "embedding_label": model_label(db, base["embedding_model"]),
         "writes": writes_extras(base),
         "accept": ",".join(parsing.KINDS),
         "max_megabytes": service.MAX_FILE_BYTES // 1024**2,
@@ -595,7 +595,7 @@ def _form_of(base: Row) -> dict[str, Any]:
 
 def _settings_page(request: Request, db: Connection, base: Row, **context: Any) -> Response:
     users = store.list_users(db, base, request.state.account["id"])
-    search_model = model_label(db, base["embedding_model"])
+    embedding_label = model_label(db, base["embedding_model"])
     context |= {
         "base": base,
         "parsers": service.PARSERS,
@@ -603,7 +603,7 @@ def _settings_page(request: Request, db: Connection, base: Row, **context: Any) 
         "writes": writes_extras(base),
         "chunks": store.count_chunks(db, base["id"]),
         "free_model": "free" in get_default_models(db).get("llm", ""),
-        "search_model": search_model,
+        "embedding_label": embedding_label,
         "picture_model": model_label(db, get_default_models(db).get("picture")),
         "need_public": [user for user in users if user["needs_public"]],
     }

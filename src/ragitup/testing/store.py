@@ -81,7 +81,7 @@ def list_files(db: Connection, assistant_id: int) -> list[str]:
     return [row["name"] for row in rows]
 
 
-def count_search_models(db: Connection, assistant_id: int) -> int:
+def count_embedding_models(db: Connection, assistant_id: int) -> int:
     count: int = single(
         db,
         "SELECT count(DISTINCT embedding_model) AS count FROM knowledge_base"

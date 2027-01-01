@@ -35,8 +35,8 @@
     {% if writes %}<p>The answer model gets one request for each passage of a new file. <a href="/knowledge/{{ base.id }}/settings">Change</a></p>{% endif %}
     {% if base.picture_limit %}<p>The picture model gets one request for each picture of a new file, for up to {{ base.picture_limit }}. <a href="/knowledge/{{ base.id }}/settings">Change</a></p>{% endif %}
     {% if labels | selectattr("written") | list %}<p>The answer model gets one request for each new file, to fill in <a href="/knowledge/{{ base.id }}/labels">labels</a>.</p>{% endif %}
-    <h2>Search model</h2>
-    <p>{{ search_model }}</p>
+    <h2>Embedding model</h2>
+    <p>{{ embedding_label }}</p>
   </aside>
 </div>
 {% endblock %}

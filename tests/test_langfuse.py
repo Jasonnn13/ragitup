@@ -68,7 +68,13 @@ def test_question_is_sent_with_passages_answer_models_and_times(
     token = ask(traced, "How many vacation days?")["conversation"]
     steps = {span["name"]: span for span in spans(outside)}
     whole, search = steps["HR helper"], steps["Search"]
-    assert list(steps) == ["HR helper", "Search", "Search model", "Ranking model", "Answer model"]
+    assert list(steps) == [
+        "HR helper",
+        "Search",
+        "Embedding model",
+        "Ranking model",
+        "Answer model",
+    ]
     assert "parentSpanId" not in whole
     parents = [steps[name]["parentSpanId"] for name in list(steps)[1:]]
     assert parents == [whole["spanId"], search["spanId"], search["spanId"], whole["spanId"]]
@@ -77,7 +83,7 @@ def test_question_is_sent_with_passages_answer_models_and_times(
     assert whole["attributes"]["observation.output"] == "Yes [1]."
     [passage] = json.loads(search["attributes"]["observation.output"])
     assert (passage["document"], passage["text"]) == ("leave.txt", LEAVE.decode())
-    models = [steps[f"{kind} model"]["attributes"] for kind in ("Search", "Ranking", "Answer")]
+    models = [steps[f"{kind} model"]["attributes"] for kind in ("Embedding", "Ranking", "Answer")]
     names = [attributes["observation.model.name"] for attributes in models]
     assert names == ["acme/embed", "acme/rank", "acme/chat"]
     sent = json.loads(models[2]["observation.input"])
@@ -102,7 +108,7 @@ def test_follow_up_belongs_to_the_same_conversation(traced: TestClient, outside:
     steps = spans(outside, 2)
     assert steps[0]["attributes"]["session.id"] == "conversation-1"
     # The model first rewrites the question, here to its fixed answer, which finds nothing.
-    names = ["HR helper", "Answer model", "Search", "Search model", "Ranking model"]
+    names = ["HR helper", "Answer model", "Search", "Embedding model", "Ranking model"]
     assert [step["name"] for step in steps] == names
     assert steps[2]["attributes"]["observation.input"] == "Yes [1]."
     assert steps[0]["attributes"]["trace.metadata.unanswered"] == "yes"

@@ -226,7 +226,7 @@ If a builder allows it, people attach files to a question in every channel: the 
 
 A question can have 3 files of 10 MB, and the files of a conversation 1,000,000 characters together. Only names and text are kept, and only if the question was answered. They are not in Qdrant, so nothing outside the conversation finds them. Scanned pages are refused.
 
-Up to 50,000 characters are used as a whole. If the files of a conversation are longer together, `assistants/excerpts.py` gives each passage a vector once, with the search model of the assistant's first knowledge base. The vectors are kept in PostgreSQL beside the file. For each question, the passages are scored like those of the knowledge, with the assistant's keyword weight, and the best 20,000 characters are used. The three newest files always keep their first passage, because it says what they are about.
+Up to 50,000 characters are used as a whole. If the files of a conversation are longer together, `assistants/excerpts.py` gives each passage a vector once, with the embedding model of the assistant's first knowledge base. The vectors are kept in PostgreSQL beside the file. For each question, the passages are scored like those of the knowledge, with the assistant's keyword weight, and the best 20,000 characters are used. The three newest files always keep their first passage, because it says what they are about.
 
 Programs send the files again with every request, like the rest of the conversation. A bot replies with the reason if a file cannot be used, and asks for the question if a message has only files.
 

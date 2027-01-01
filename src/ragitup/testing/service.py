@@ -78,7 +78,7 @@ def cost_of_run(db: Connection, assistant: Row, tests: int, thorough: bool) -> C
     return Cost(
         # One to answer, one to judge, and one between two searches to choose the next one.
         answer=(2 + helps * searches + searches - 1) * tests,
-        search=(store.count_search_models(db, assistant["id"]) + reranks) * searches * tests,
+        search=(store.count_embedding_models(db, assistant["id"]) + reranks) * searches * tests,
         filter=searches * tests if thorough and assistant["filter_model"] else 0,
         free_model="free" in (assistant["llm"] or defaults.get("llm", "")),
     )

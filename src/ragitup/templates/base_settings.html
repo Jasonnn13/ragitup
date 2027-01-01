@@ -69,7 +69,7 @@
         <input name="part_size" type="number" min="0" max="1024" value="{{ form.part_size }}" aria-describedby="part-help" required>
         <small id="part-help">In tokens, such as 100. Helps to find details in long passages. 0 turns it off.</small>
       </label>
-      {% call more("small passages") %}Parts of this size are searched too, and the answer model gets the whole passage around them. This roughly doubles the text sent to the search model.{% endcall %}
+      {% call more("small passages") %}Parts of this size are searched too, and the answer model gets the whole passage around them. This roughly doubles the text sent to the embedding model.{% endcall %}
       <label>File name weight (%)
         <input name="name_weight" type="number" min="0" max="50" value="{{ form.name_weight }}" aria-describedby="name-help" required>
         <small id="name-help">How much the name of a file counts when its passages are searched. Use 0 if the names say nothing, such as scan0012.</small>
@@ -112,23 +112,23 @@
 </div>
 <aside class="margin">
 <section>
-  <h2>Search model</h2>
+  <h2>Embedding model</h2>
   {% for problem in models_problems %}<p class="message problem">{{ problem }}</p>{% endfor %}
   {% if models %}
   <p>It finds passages by meaning. You can change it until this knowledge base has its first passages. Files you already added are then processed again.</p>
   <form method="post" action="/knowledge/{{ base.id }}/model" class="stack">
     <label>Model
-      <select name="model" required data-models>{{ model_options(models, base.embedding_model, search_model) }}</select>
+      <select name="model" required data-models>{{ model_options(models, base.embedding_model, embedding_label) }}</select>
     </label>
-    <button class="quiet">Change search model</button>
+    <button class="quiet">Change embedding model</button>
   </form>
   {% else %}
-  <p>{{ search_model }}. It can change only while there are no passages and no files are being processed. To use another one, create a new knowledge base.</p>
+  <p>{{ embedding_label }}. It can change only while there are no passages and no files are being processed. To use another one, create a new knowledge base.</p>
   {% endif %}
 </section>
 <section>
   <h2>Process all files again</h2>
-  <p>Applies the current settings to files you already added. Passages you edited, added or turned off by hand are replaced, and the search model is charged again.</p>
+  <p>Applies the current settings to files you already added. Passages you edited, added or turned off by hand are replaced, and the embedding model is charged again.</p>
   {% if writes %}<p>It sends about {{ "{:,}".format(chunks) }} {{ "request" if chunks == 1 else "requests" }} to the answer model. Passages it already wrote something for are not sent again.</p>{% endif %}
   {% if base.picture_limit %}<p>Pictures that the picture model already described are not sent again.</p>{% endif %}
   <form method="post" action="/knowledge/{{ base.id }}/process"><button class="quiet">Process all files again</button></form>

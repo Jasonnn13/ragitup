@@ -97,7 +97,7 @@
     {% if base.parser == "table" %}
     <h2>Labels from a column</h2>
     <p>Each row of a table can have its own value, such as its price. Rows of a table without this column use the value of their file.</p>
-    <p>A new or changed column counts after the files are processed again. This replaces passages you changed by hand, and the search model is charged again.</p>
+    <p>A new or changed column counts after the files are processed again. This replaces passages you changed by hand, and the embedding model is charged again.</p>
     <form method="post" action="/knowledge/{{ base.id }}/process"><button class="quiet">Process all files again</button></form>
     {% endif %}
     <h2>Filled in by the answer model</h2>

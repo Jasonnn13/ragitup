@@ -175,7 +175,7 @@ def long_pdf() -> bytes:
 
 
 def embedded(outside: Outside) -> list[list[str]]:
-    """Return the texts of each request to the search model."""
+    """Return the texts of each request to the embedding model."""
     paths = [item for item in outside.requests if item.url.path.endswith("/embeddings")]
     return [json.loads(item.content)["input"] for item in paths]
 
@@ -231,7 +231,7 @@ def test_short_files_become_long_together(
     assert page.count("Only the passages that fit the question were used.") == 1
 
 
-def test_changed_search_model_reads_long_files_again(
+def test_changed_embedding_model_reads_long_files_again(
     open_to_files: TestClient, outside: Outside, db: Connection
 ) -> None:
     token = attach(open_to_files, ("manual.pdf", long_pdf()))["conversation"]
@@ -243,7 +243,7 @@ def test_changed_search_model_reads_long_files_again(
     assert row["embedding_model"] != "1:acme/old"
 
 
-def test_failed_search_model_saves_no_long_file(
+def test_failed_embedding_model_saves_no_long_file(
     open_to_files: TestClient, outside: Outside, db: Connection
 ) -> None:
     def reply(request: httpx.Request) -> httpx.Response:

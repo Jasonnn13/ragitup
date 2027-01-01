@@ -111,7 +111,7 @@ The **Questions** tab of an assistant deletes a single conversation, all of them
 
 ## Use local models
 
-RagItUp works with Ollama, LM Studio, vLLM and other servers that follow the OpenAI API format. You need an answer model and a search model, also called an embedding model.
+RagItUp works with Ollama, LM Studio, vLLM and other servers that follow the OpenAI API format. You need an answer model and an embedding model.
 
 1. Start the server so that it accepts connections from outside itself. For Ollama, set `OLLAMA_HOST=0.0.0.0`. On a shared network, block its port for others.
 2. In Ollama, set the context length to 16,000 or more, for example with `OLLAMA_CONTEXT_LENGTH=16000`. With less, it drops passages without saying so.

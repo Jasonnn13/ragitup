@@ -43,7 +43,7 @@ def test_file_is_left_out_and_found_again_at_once(builder: TestClient, outside: 
     assert names(builder, "/knowledge/1?status=ready") == ["office.txt"]
     switch(builder, 1, "enable")
     assert RULES.decode() in passages(ask(builder, "refunds paid", threshold="0"))
-    # Only the two questions were sent to the search model, so nothing was processed again.
+    # Only the two questions were sent to the embedding model, so nothing was processed again.
     embedded = [item for item in outside.requests if item.url.path.endswith("/embeddings")]
     assert len(embedded) == 2
 

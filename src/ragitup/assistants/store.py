@@ -215,8 +215,8 @@ def list_attached_files(db: Connection, conversation_id: int) -> list[AttachedFi
     ]
 
 
-def search_model(db: Connection, knowledge_base_ids: list[int]) -> str:
-    """Return the search model for attached files: that of the knowledge, or the default."""
+def embedding_model(db: Connection, knowledge_base_ids: list[int]) -> str:
+    """Return the embedding model for attached files: that of the knowledge, or the default."""
     row = db.execute(
         "SELECT embedding_model FROM knowledge_base WHERE id = ANY(%s) ORDER BY id LIMIT 1",
         (knowledge_base_ids,),

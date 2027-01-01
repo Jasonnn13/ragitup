@@ -17,7 +17,7 @@ from ragitup.providers.client import MODEL_TYPES, Client, Messages, Model, Provi
 
 LABELS = {
     "llm": "Answer model",
-    "embedding": "Search model",
+    "embedding": "Embedding model",
     "rerank": "Ranking model",
     "picture": "Picture model",
 }

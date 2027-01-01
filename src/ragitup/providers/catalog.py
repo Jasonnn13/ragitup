@@ -49,7 +49,7 @@ WELL_KNOWN = {
     ),
     "openai": Provider(
         "OpenAI",
-        "Answer and search models",
+        "Answer and embedding models",
         "https://api.openai.com/v1",
         key_url="https://platform.openai.com/api-keys",
     ),
@@ -63,14 +63,14 @@ WELL_KNOWN = {
     ),
     "gemini": Provider(
         "Google Gemini",
-        "Answer and search models",
+        "Answer and embedding models",
         "https://generativelanguage.googleapis.com/v1beta/openai",
         Gemini,
         "https://aistudio.google.com/apikey",
     ),
     "mistral": Provider(
         "Mistral",
-        "Answer and search models",
+        "Answer and embedding models",
         "https://api.mistral.ai/v1",
         Mistral,
         "https://console.mistral.ai/api-keys",
@@ -147,7 +147,7 @@ WELL_KNOWN = {
 MORE = {
     "302ai": Provider(
         "302.AI",
-        "Answer and search models of many companies with one key",
+        "Answer and embedding models of many companies with one key",
         "https://api.302.ai/v1",
         Other,
         "https://302.ai",
@@ -161,7 +161,7 @@ MORE = {
     ),
     "aimlapi": Provider(
         "AI/ML API",
-        "Answer and search models of many companies with one key",
+        "Answer and embedding models of many companies with one key",
         "https://api.aimlapi.com/v1",
         OpenList,
         "https://aimlapi.com/app/keys",
@@ -211,7 +211,7 @@ MORE = {
     ),
     "baichuan": Provider(
         "Baichuan",
-        "Answer and search models",
+        "Answer and embedding models",
         "https://api.baichuan-ai.com/v1",
         Other,
         "https://platform.baichuan-ai.com/console/apikey",
@@ -246,21 +246,21 @@ MORE = {
     ),
     "cometapi": Provider(
         "CometAPI",
-        "Answer and search models of many companies with one key",
+        "Answer and embedding models of many companies with one key",
         "https://api.cometapi.com/v1",
         Other,
         "https://www.cometapi.com",
     ),
     "deepinfra": Provider(
         "DeepInfra",
-        "Answer and search models of many companies with one key",
+        "Answer and embedding models of many companies with one key",
         "https://api.deepinfra.com/v1/openai",
         Other,
         "https://deepinfra.com/dash/api_keys",
     ),
     "deerapi": Provider(
         "DeerAPI",
-        "Answer and search models of many companies with one key",
+        "Answer and embedding models of many companies with one key",
         "https://api.deerapi.com/v1",
         Other,
         "https://api.deerapi.com/token",
@@ -310,7 +310,7 @@ MORE = {
     ),
     "hostinger": Provider(
         "Hostinger Router",
-        "Answer and search models of many companies with one key",
+        "Answer and embedding models of many companies with one key",
         "https://router.hostinger.com/v1",
         Other,
         "https://hpanel.hostinger.com/ai-router",
@@ -324,7 +324,7 @@ MORE = {
     ),
     "hubris": Provider(
         "Hubris",
-        "Answer and search models of many companies with one key",
+        "Answer and embedding models of many companies with one key",
         "https://api.hubris.pw/v1",
         Other,
         "https://hubris.pro",
@@ -413,7 +413,7 @@ MORE = {
     ),
     "nvidia": Provider(
         "NVIDIA",
-        "Answer and search models of many companies with one key",
+        "Answer and embedding models of many companies with one key",
         "https://integrate.api.nvidia.com/v1",
         Nvidia,
         "https://build.nvidia.com/settings/api-keys",
@@ -427,7 +427,7 @@ MORE = {
     ),
     "opper": Provider(
         "Opper",
-        "Answer and search models of many companies with one key",
+        "Answer and embedding models of many companies with one key",
         "https://api.opper.ai/v3/compat",
         Other,
         "https://platform.opper.ai",
@@ -463,7 +463,7 @@ MORE = {
     ),
     "runcrate": Provider(
         "Runcrate",
-        "Answer and search models of many companies with one key",
+        "Answer and embedding models of many companies with one key",
         "https://api.runcrate.ai/v1",
         Other,
         "https://www.runcrate.ai/dashboard/api-keys",
@@ -500,7 +500,7 @@ MORE = {
     ),
     "hunyuan": Provider(
         "Tencent Hunyuan",
-        "Answer and search models",
+        "Answer and embedding models",
         "https://tokenhub.tencentmaas.com/v1",
         Other,
         "https://console.cloud.tencent.com/hunyuan/api-key",
@@ -528,7 +528,7 @@ MORE = {
     ),
     "upstage": Provider(
         "Upstage",
-        "Answer and search models",
+        "Answer and embedding models",
         "https://api.upstage.ai/v1",
         Other,
         "https://console.upstage.ai/api-keys",

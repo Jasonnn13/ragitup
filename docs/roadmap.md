@@ -186,7 +186,7 @@ Requested by the project owner during phase 7. The rest of that phase waits for 
 - [X] Show a saved key only masked
 - [X] Choose default models across all connections ([0019](decisions/0019-models-named-with-their-connection.md))
 - [X] Add a model that a provider does not list
-- [X] Change the search model of a knowledge base that has no passages yet ([0021](decisions/0021-search-model-changes-while-empty.md))
+- [X] Change the embedding model of a knowledge base that has no passages yet ([0021](decisions/0021-search-model-changes-while-empty.md))
 - [X] Langfuse: host, keys and connection test ([0020](decisions/0020-langfuse-over-opentelemetry.md))
 - [X] Langfuse: send the passages, answer, models and times of each question
 

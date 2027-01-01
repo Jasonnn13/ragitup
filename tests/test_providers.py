@@ -121,7 +121,7 @@ def test_default_models_survive_a_restart(
     ("change", "message"),
     [
         ({"llm": ""}, "Choose a model for “Answer model”"),
-        ({"embedding": "1:acme/chat"}, "is not in the list of “OpenRouter” for “Search model”"),
+        ({"embedding": "1:acme/chat"}, "is not in the list of “OpenRouter” for “Embedding model”"),
     ],
 )
 def test_bad_model_choice_is_explained(

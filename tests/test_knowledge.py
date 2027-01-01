@@ -472,7 +472,7 @@ def test_long_file_list_is_split_into_pages(
     assert "first.txt" in page and "third.txt" not in page
 
 
-def test_search_model_can_change_until_there_are_passages(
+def test_embedding_model_can_change_until_there_are_passages(
     builder: TestClient, outside: Outside
 ) -> None:
     builder.post("/models/connections/1/models", data={"type": "embedding", "model": "acme/new"})
@@ -485,7 +485,7 @@ def test_search_model_can_change_until_there_are_passages(
     outside.reply = reply
     page = upload(builder, "rules.txt", RULES)
     assert "The provider says: “DEGRADED”" in page
-    assert "Change search model" in builder.get("/knowledge/1/settings").text
+    assert "Change embedding model" in builder.get("/knowledge/1/settings").text
     unknown = builder.post("/knowledge/1/model", data={"model": "1:acme/unknown"})
     assert "is not in the list" in unknown.text
     # The failed file is processed again with the new model.
@@ -495,13 +495,13 @@ def test_search_model_can_change_until_there_are_passages(
 
     page = builder.get("/knowledge/1/settings").text
     assert "acme/new (OpenRouter)" in page
-    assert "Change search model" not in page
+    assert "Change embedding model" not in page
     outside.reply = openrouter
     late = builder.post("/knowledge/1/model", data={"model": "1:acme/embed"})
     assert "only while there are no passages" in late.text
 
 
-def test_search_model_cannot_change_during_processing(
+def test_embedding_model_cannot_change_during_processing(
     builder: TestClient, outside: Outside
 ) -> None:
     outside.reply = lambda r: (

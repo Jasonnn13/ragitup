@@ -36,9 +36,9 @@ class ModelChanged(IndexUnavailable):
 
     def __init__(self) -> None:
         super().__init__(
-            "The search model now gives vectors of another length, so it does not fit the files"
+            "The embedding model now gives vectors of another length, so it does not fit the files"
             " that it processed before. Use its earlier version, or add the files to a new"
-            " knowledge base with another search model."
+            " knowledge base with another embedding model."
         )
 
 

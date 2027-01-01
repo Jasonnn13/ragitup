@@ -59,7 +59,7 @@ class AttachedFile:
     picture: bytes = b""
     # None until it is saved.
     id: int | None = None
-    # Only for long files: a vector for each passage, and the search model that made them.
+    # Only for long files: a vector for each passage, and the embedding model that made them.
     embedding_model: str = ""
     vectors: bytes = b""
 

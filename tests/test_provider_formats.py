@@ -172,7 +172,7 @@ def test_texts_are_sent_in_batches_and_stay_in_order() -> None:
         ("openai", {}, {}),
     ],
 )
-def test_search_models_are_told_what_they_get(
+def test_embedding_models_are_told_what_they_get(
     kind: str, document: dict[str, str], query: dict[str, str]
 ) -> None:
     sent = []
